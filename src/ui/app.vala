@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Wave {
 
@@ -98,7 +98,7 @@ namespace Singularity.Apps.Wave {
             PcmSource.prune_cache(14);
             about_version = "0.1.0";
             about_license = _("GNU General Public License, version 3 only");
-            Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_resource_path("/dev/sinty/wave/icons");
+            Sit.IconTheme.get_for_display(Gdk.Display.get_default()).add_resource_path("/dev/sinty/wave/icons");
             Singularity.Application.add_app_css(CSS);
             devices = new InputDevices();
             string[] actions = { "new-session", "new-podcast", "new-surround", "open", "quit", "settings", "batch", "match-loudness" };
@@ -282,7 +282,7 @@ namespace Singularity.Apps.Wave {
                 }
                 break;
             case "quit":
-                var list = new Gee.ArrayList<Gtk.Window>();
+                var list = new Gee.ArrayList<Sit.Window>();
                 foreach (var w in get_windows().copy()) list.add(w);
                 foreach (var w in list) w.close();
                 break;
@@ -353,11 +353,11 @@ namespace Singularity.Apps.Wave {
         public async void restore_model(Variant model) throws Error {
         }
 
-        public string window_kind(Gtk.Window w) {
+        public string window_kind(Sit.Window w) {
             return (w is WaveWindow) ? "wave" : "";
         }
 
-        public Variant save_window(Gtk.Window w) {
+        public Variant save_window(Sit.Window w) {
             return ((WaveWindow) w).save_migration();
         }
 
@@ -371,7 +371,7 @@ namespace Singularity.Apps.Wave {
             return all;
         }
 
-        public async Gtk.Window? rebuild_window(string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window(string kind, Variant data) throws Error {
             if (kind != "wave") return null;
             var w = new WaveWindow(this);
             yield w.restore_migration(data);

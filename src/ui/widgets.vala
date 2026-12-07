@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Wave {
@@ -16,10 +16,10 @@ namespace Singularity.Apps.Wave {
             hex(cr, Singularity.Style.StyleManager.get_default().accent_hex, alpha);
         }
 
-        private Gtk.Label? probe = null;
+        private Sit.Label? probe = null;
 
         public Gdk.RGBA token(string name) {
-            if (probe == null) probe = new Gtk.Label("");
+            if (probe == null) probe = new Sit.Label("");
             Gdk.RGBA c;
             if (!probe.get_style_context().lookup_color(name, out c)) {
                 c = Gdk.RGBA();

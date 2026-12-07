@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Wave {
 
@@ -50,9 +50,9 @@ namespace Singularity.Apps.Wave {
             unref();
         }
 
-        private static Gtk.Widget? find_label(Gtk.Widget w, string text) {
-            if (w is Gtk.Button && ((Gtk.Button) w).label == text && w.is_visible()) return w;
-            if (w is Gtk.Label && ((Gtk.Label) w).label == text && w.is_visible()) return w;
+        private static Sit.Widget? find_label(Sit.Widget w, string text) {
+            if (w is Sit.Button && ((Sit.Button) w).label == text && w.is_visible()) return w;
+            if (w is Sit.Label && ((Sit.Label) w).label == text && w.is_visible()) return w;
             for (var c = w.get_first_child(); c != null; c = c.get_next_sibling()) {
                 var r = find_label(c, text);
                 if (r != null) return r;
@@ -67,8 +67,8 @@ namespace Singularity.Apps.Wave {
             Process.spawn_sync(null, argv, null, SpawnFlags.SEARCH_PATH, null, null, null, out status);
         }
 
-        private static Gtk.Widget? find_anywhere(string text) {
-            foreach (var tl in Gtk.Window.list_toplevels()) {
+        private static Sit.Widget? find_anywhere(string text) {
+            foreach (var tl in Sit.Window.list_toplevels()) {
                 if (!tl.is_visible()) continue;
                 var r = find_label(tl, text);
                 if (r != null) return r;
@@ -243,7 +243,7 @@ namespace Singularity.Apps.Wave {
             case "click":
                 var w = find_anywhere(rest);
                 if (w == null) throw new IOError.NOT_FOUND("no widget %s".printf(rest));
-                if (w is Gtk.Button) ((Gtk.Button) w).clicked();
+                if (w is Sit.Button) ((Sit.Button) w).clicked();
                 return 900;
             case "shot":
                 shot(a[1]);

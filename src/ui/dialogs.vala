@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Wave {
@@ -19,7 +19,7 @@ namespace Singularity.Apps.Wave {
             return { "wave", "wav", "bwf", "flac", "mp3", "ogg", "oga", "opus", "m4a", "aac", "aif", "aiff", "aifc", "caf", "mp4", "mkv", "mov", "webm", "sesx", "otio", "cue", "montage" };
         }
 
-        public static async File? save(Gtk.Window parent, string title, string suggested, string filter_name, string[] suffixes) {
+        public static async File? save(Sit.Window parent, string title, string suggested, string filter_name, string[] suffixes) {
             var d = new FileDialog();
             d.title = title;
             d.initial_name = suggested;
@@ -31,7 +31,7 @@ namespace Singularity.Apps.Wave {
             }
         }
 
-        public static async File? open(Gtk.Window parent, string title, string filter_name, string[] suffixes) {
+        public static async File? open(Sit.Window parent, string title, string filter_name, string[] suffixes) {
             var d = new FileDialog();
             d.title = title;
             d.filters = filters(filter_name, suffixes);
@@ -42,7 +42,7 @@ namespace Singularity.Apps.Wave {
             }
         }
 
-        public static async GLib.ListModel? open_many(Gtk.Window parent, string title) {
+        public static async GLib.ListModel? open_many(Sit.Window parent, string title) {
             var d = new FileDialog();
             d.title = title;
             d.filters = filters(_("Audio files"), audio_suffixes());
@@ -53,7 +53,7 @@ namespace Singularity.Apps.Wave {
             }
         }
 
-        public static async File? folder(Gtk.Window parent, string title) {
+        public static async File? folder(Sit.Window parent, string title) {
             var d = new FileDialog();
             d.title = title;
             try {
@@ -67,7 +67,7 @@ namespace Singularity.Apps.Wave {
             return path.down().has_suffix("." + suffix) ? path : path + "." + suffix;
         }
 
-        public static void confirm(Gtk.Window parent, string title, string body, string action, owned ConfirmedFunc done, bool destructive = true) {
+        public static void confirm(Sit.Window parent, string title, string body, string action, owned ConfirmedFunc done, bool destructive = true) {
             var dlg = new ConfirmDialog(parent.application, title, null, body, action, destructive ? ConfirmDialog.ActionStyle.DESTRUCTIVE : ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = parent;
             dlg.response.connect((r) => {
@@ -76,7 +76,7 @@ namespace Singularity.Apps.Wave {
             dlg.present();
         }
 
-        public static AppDialog form(Gtk.Window parent, string title, string action, out Box body, owned ConfirmedFunc done, int width = 460) {
+        public static AppDialog form(Sit.Window parent, string title, string action, out Box body, owned ConfirmedFunc done, int width = 460) {
             var dlg = new AppDialog(parent.application, true, false);
             dlg.set_title(title);
             dlg.transient_for = parent;
@@ -112,7 +112,7 @@ namespace Singularity.Apps.Wave {
             return dlg;
         }
 
-        private static int max_body_height(Gtk.Window parent) {
+        private static int max_body_height(Sit.Window parent) {
             var surface = parent.get_surface();
             var display = parent.get_display();
             Gdk.Monitor? mon = surface != null ? display.get_monitor_at_surface(surface) : null;
