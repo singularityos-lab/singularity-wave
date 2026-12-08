@@ -219,7 +219,7 @@ namespace Singularity.Apps.Wave {
                 yield ex.export(src, path, o);
                 win.toast(_("Exported %s").printf(Path.get_basename(path)));
             } catch (Error e) {
-                win.show_error(_("Could Not Export"), e.message);
+                win.show_error(_("Can't Export"), e.message);
             }
             win.set_busy(false);
         }
@@ -246,7 +246,7 @@ namespace Singularity.Apps.Wave {
                     yield new Exporter().export(s, Path.build_filename(dir, "%02d %s.wav".printf(++n, t.name.replace("/", "-"))), o);
                 }
             } catch (Error e) {
-                win.show_error(_("Could Not Export"), e.message);
+                win.show_error(_("Can't Export"), e.message);
             }
             s.mixer.only_track = null;
             s.mixer.skip_master_rack = false;
@@ -325,7 +325,7 @@ namespace Singularity.Apps.Wave {
             });
             body.append(g);
             var p = new PreferencesGroup(_("Processing"));
-            chain = Dialogs.choice_row(p, _("Effects Chain"), chain_names, 0, _("Rack presets saved from the Effects panel appear here"));
+            chain = Dialogs.choice_row(p, _("Effects Chain"), chain_names, 0, _("No rack presets"));
             norm = Dialogs.switch_row(p, _("Match Loudness"), true);
             string[] tl = {};
             foreach (var lt in LoudnessTarget.all()) tl += lt.label;

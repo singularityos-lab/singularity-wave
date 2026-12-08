@@ -42,7 +42,7 @@ namespace Singularity.Apps.Wave {
                     return;
                 }
             } catch (Error e) {
-                window.show_error(_("Could Not Save"), e.message);
+                window.show_error(_("Can't Save"), e.message);
                 return;
             }
             var cloud = yield CloudFileDialog.save(window, source, name);

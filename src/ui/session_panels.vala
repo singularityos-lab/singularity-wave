@@ -66,7 +66,7 @@ namespace Singularity.Apps.Wave {
                     try {
                         c.prepare_render();
                     } catch (Error e) {
-                        win.show_error(_("Could Not Render"), e.message);
+                        win.show_error(_("Can't Render"), e.message);
                     }
                     win.session_page.edited(_("Stretch Clip"));
                 });
@@ -473,7 +473,7 @@ namespace Singularity.Apps.Wave {
                     FileUtils.set_contents(f.get_path(), t.srt());
                     win.toast(_("Subtitles exported"));
                 } catch (Error e) {
-                    win.show_error(_("Could Not Export"), e.message);
+                    win.show_error(_("Can't Export"), e.message);
                 }
             });
         }

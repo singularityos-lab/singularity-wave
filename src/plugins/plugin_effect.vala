@@ -116,7 +116,7 @@ namespace Singularity.Apps.Wave {
             instance = null;
             string? error;
             instance = WavePlug.Instance.open(info.kind, info.path, rate, channels, MAX_BLOCK, isolated, out error);
-            load_error = instance == null ? (error ?? _("The plugin could not be loaded")) : null;
+            load_error = instance == null ? (error ?? _("Couldn't load the plugin")) : null;
             if (instance == null) {
                 warning("Plugin %s: %s", info.name, load_error);
                 return;

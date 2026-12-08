@@ -117,12 +117,12 @@ namespace Singularity.Apps.Wave {
 
         public Session import_sesx(string path) throws Error {
             Xml.Doc* doc = Xml.Parser.read_file(path, null, Xml.ParserOption.NONET);
-            if (doc == null) throw new IOError.INVALID_DATA(_("This Audition session cannot be read"));
+            if (doc == null) throw new IOError.INVALID_DATA(_("Can't read this Audition session"));
             Xml.Node* root = doc->get_root_element();
             Xml.Node* sess = child(root, "session");
             if (sess == null) {
                 delete doc;
-                throw new IOError.INVALID_DATA(_("This Audition session cannot be read"));
+                throw new IOError.INVALID_DATA(_("Can't read this Audition session"));
             }
             int rate = (int) attr_int(sess, "sampleRate", 48000);
             var s = new Session(rate, 2);

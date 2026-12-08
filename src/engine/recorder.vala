@@ -150,7 +150,7 @@ namespace Singularity.Apps.Wave {
             pipeline = new Gst.Pipeline("wave-recorder");
             pipeline.add_many(src, tail);
             var bin = (Gst.Bin) tail;
-            if (!src.link(tail)) throw new IOError.FAILED(_("The audio input cannot be used"));
+            if (!src.link(tail)) throw new IOError.FAILED(_("Can't use the audio input"));
             appsink = (Gst.App.Sink) bin.get_by_name("sink");
             appsink.new_sample.connect(on_sample);
             writer = new SourceWriter(rate, channels, target_path);
@@ -170,7 +170,7 @@ namespace Singularity.Apps.Wave {
             });
             if (pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE) {
                 abort();
-                throw new IOError.FAILED(_("The audio input cannot be opened"));
+                throw new IOError.FAILED(_("Can't open the audio input"));
             }
             recording = true;
         }
