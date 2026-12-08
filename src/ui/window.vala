@@ -817,7 +817,7 @@ namespace Singularity.Apps.Wave {
             }
             set_busy(false);
             if (err != null) {
-                show_error(_("Could Not Open"), err.message);
+                show_error(_("Can't Open"), err.message);
                 return;
             }
             bind_session(s);
@@ -847,7 +847,7 @@ namespace Singularity.Apps.Wave {
                 set_document(Document.from_media(media));
             } catch (Error e) {
                 set_busy(false);
-                show_error(_("Could Not Open"), e.message);
+                show_error(_("Can't Open"), e.message);
             }
         }
 
@@ -887,7 +887,7 @@ namespace Singularity.Apps.Wave {
                 session.checkpoint(_("Import"));
                 after_edit();
             } catch (Error e) {
-                show_error(_("Could Not Import"), e.message);
+                show_error(_("Can't Import"), e.message);
             }
         }
 
@@ -941,7 +941,7 @@ namespace Singularity.Apps.Wave {
                 var src = PcmSource.from_samples(new float[0], app.rate_setting(), 2);
                 set_document(Document.from_source(src, _("Untitled")));
             } catch (Error e) {
-                show_error(_("Could Not Create"), e.message);
+                show_error(_("Can't Create"), e.message);
             }
         }
 
@@ -963,7 +963,7 @@ namespace Singularity.Apps.Wave {
                 set_document(d);
                 editing_clip = c;
             } catch (Error e) {
-                show_error(_("Could Not Open the Clip"), e.message);
+                show_error(_("Can't Open the Clip"), e.message);
             }
         }
 
@@ -981,7 +981,7 @@ namespace Singularity.Apps.Wave {
                 SessionFile.pool(session).id_for(src, "");
                 session.checkpoint(_("Edit Clip"));
             } catch (Error e) {
-                show_error(_("Could Not Update the Clip"), e.message);
+                show_error(_("Can't Update the Clip"), e.message);
             }
             editing_clip = null;
             doc = null;
@@ -996,7 +996,7 @@ namespace Singularity.Apps.Wave {
             }
             bool dirty = (view_name == "waveform" && doc != null && doc.modified) || (view_name != "waveform" && session != null && session.modified);
             if (dirty) {
-                Dialogs.confirm(this, _("Close Without Saving?"), _("Your changes will be lost."), _("Close"), () => do_close_document());
+                Dialogs.confirm(this, _("Close Without Saving?"), _("Unsaved changes will be lost."), _("Close"), () => do_close_document());
                 return;
             }
             do_close_document();
@@ -1069,7 +1069,7 @@ namespace Singularity.Apps.Wave {
                 try {
                     session.mixer.prepare_clips();
                 } catch (Error e) {
-                    show_error(_("Could Not Render Clips"), e.message);
+                    show_error(_("Can't Render Clips"), e.message);
                 }
                 session.mixer.include_metronome = true;
                 player.open(session);
@@ -1189,7 +1189,7 @@ namespace Singularity.Apps.Wave {
             try {
                 op();
             } catch (Error e) {
-                show_error(_("Could Not Process"), e.message);
+                show_error(_("Can't Process"), e.message);
             }
             after_edit();
         }
@@ -1373,7 +1373,7 @@ namespace Singularity.Apps.Wave {
                     yield new Exporter().export(doc, Path.build_filename(dir, name.replace("/", "-")), o);
                     n++;
                 } catch (Error e) {
-                    show_error(_("Could Not Export"), e.message);
+                    show_error(_("Can't Export"), e.message);
                     break;
                 }
             }
@@ -1411,7 +1411,7 @@ namespace Singularity.Apps.Wave {
                     }
                     toast(_("Markers exported"));
                 } catch (Error e) {
-                    show_error(_("Could Not Export"), e.message);
+                    show_error(_("Can't Export"), e.message);
                 }
             });
         }
@@ -1444,7 +1444,7 @@ namespace Singularity.Apps.Wave {
                 FileUtils.set_contents(f.get_path(), Interchange.export_otio(session));
                 toast(_("Timeline exported"));
             } catch (Error e) {
-                show_error(_("Could Not Export"), e.message);
+                show_error(_("Can't Export"), e.message);
             }
         }
 
@@ -1459,7 +1459,7 @@ namespace Singularity.Apps.Wave {
                 Interchange.return_to_montage(montage, mix, session.length * Gst.SECOND / session.rate);
                 toast(_("The mix is back in Montage"));
             } catch (Error e) {
-                show_error(_("Could Not Send Back"), e.message);
+                show_error(_("Can't Send Back"), e.message);
             }
             set_busy(false);
         }
@@ -1496,7 +1496,7 @@ namespace Singularity.Apps.Wave {
                 CloudActions.sync_back(this, File.new_for_path(target));
                 toast(_("Saved"));
             } catch (Error e) {
-                show_error(_("Could Not Save"), e.message);
+                show_error(_("Can't Save"), e.message);
             }
             update_title();
         }
@@ -1518,7 +1518,7 @@ namespace Singularity.Apps.Wave {
                 toast(_("Saved"));
             } catch (Error e) {
                 FileUtils.unlink(tmp);
-                show_error(_("Could Not Save"), e.message);
+                show_error(_("Can't Save"), e.message);
             }
             set_busy(false);
             update_title();

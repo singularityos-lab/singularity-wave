@@ -132,7 +132,7 @@ namespace Singularity.Apps.Wave {
                             Error e;
                             string dbg;
                             msg.parse_error(out e, out dbg);
-                            throw new IOError.FAILED(_("This file cannot be opened: %s").printf(e.message));
+                            throw new IOError.FAILED(_("Can't open this file: %s").printf(e.message));
                         }
                         Gst.TagList tags;
                         msg.parse_tag(out tags);
