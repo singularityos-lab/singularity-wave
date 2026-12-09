@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Accounts;
 using Singularity.Widgets;
 
@@ -11,7 +11,7 @@ namespace Singularity.Apps.Wave {
             return { "application/x-wave-session", "application/zip", "audio/x-wav", "audio/flac", "audio/mpeg", "audio/ogg", "audio/mp4", "audio/x-aiff" };
         }
 
-        public static async void open(Gtk.Window window, owned CloudFileFunc open_file) {
+        public static async void open(Sit.Window window, owned CloudFileFunc open_file) {
             var file = yield CloudFileDialog.open(window, mime_types());
             if (file != null) open_file(file.local);
         }

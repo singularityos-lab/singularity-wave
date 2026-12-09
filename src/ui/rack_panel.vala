@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Wave {
@@ -15,7 +15,7 @@ namespace Singularity.Apps.Wave {
         private Box list;
         private PreferencesGroup? group = null;
         private bool can_apply = false;
-        private Gtk.Window? window_ref = null;
+        private Sit.Window? window_ref = null;
 
         public RackPanel() {
             Object(orientation: Orientation.VERTICAL, spacing: 12);
@@ -138,8 +138,8 @@ namespace Singularity.Apps.Wave {
             return list;
         }
 
-        private Gtk.Window? win() {
-            return get_root() as Gtk.Window;
+        private Sit.Window? win() {
+            return get_root() as Sit.Window;
         }
 
         private void save_effect_preset(Effect e) {
