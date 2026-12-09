@@ -62,7 +62,7 @@ namespace Singularity.Apps.Wave {
 
         private void shot(string name) throws Error {
             string dir = Environment.get_variable("WAVE_SHOTS") ?? Environment.get_tmp_dir();
-            string[] argv = { "grim", Path.build_filename(dir, name + ".png") };
+            string[] argv = { "grim", GLib.Path.build_filename(dir, name + ".png") };
             int status;
             Process.spawn_sync(null, argv, null, SpawnFlags.SEARCH_PATH, null, null, null, out status);
         }
@@ -193,7 +193,7 @@ namespace Singularity.Apps.Wave {
                     var t = win.session.tracks[int.parse(a[1])];
                     var c = win.session.add_clip(t, Decoder.decode_sync(a[3]).source, a[3], (int64) (sec(a[2]) * win.session.rate));
                     SessionFile.pool(win.session).id_for(c.source, a[3]);
-                    c.name = Path.get_basename(a[3]);
+                    c.name = GLib.Path.get_basename(a[3]);
                     win.session.checkpoint(_("Import"));
                     win.after_edit();
                 }

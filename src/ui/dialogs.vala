@@ -115,7 +115,7 @@ namespace Singularity.Apps.Wave {
         private static int max_body_height(Sit.Window parent) {
             var surface = parent.get_surface();
             var display = parent.get_display();
-            Gdk.Monitor? mon = surface != null ? display.get_monitor_at_surface(surface) : null;
+            Sit.Monitor? mon = surface != null ? display.get_monitor_at_surface(surface) : null;
             if (mon == null) return 560;
             return int.max(240, mon.geometry.height - 260);
         }
@@ -217,7 +217,7 @@ namespace Singularity.Apps.Wave {
             Graphene.Rect bounds;
             Widget rel = menu.get_parent() ?? relative;
             if (anchor.compute_bounds(rel, out bounds)) {
-                var rect = Gdk.Rectangle();
+                var rect = Sit.Rectangle();
                 rect.x = (int) bounds.origin.x;
                 rect.y = (int) bounds.origin.y;
                 rect.width = (int) bounds.size.width;
@@ -233,7 +233,7 @@ namespace Singularity.Apps.Wave {
         }
 
         public static void popup_point(ContextMenu menu, double x, double y) {
-            var rect = Gdk.Rectangle();
+            var rect = Sit.Rectangle();
             rect.x = (int) x;
             rect.y = (int) y;
             rect.width = 1;

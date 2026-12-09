@@ -98,7 +98,7 @@ namespace Singularity.Apps.Wave {
             PcmSource.prune_cache(14);
             about_version = "0.1.0";
             about_license = _("GNU General Public License, version 3 only");
-            Sit.IconTheme.get_for_display(Gdk.Display.get_default()).add_resource_path("/dev/sinty/wave/icons");
+            Sit.IconTheme.get_for_display(Sit.Display.get_default()).add_resource_path("/dev/sinty/wave/icons");
             Singularity.Application.add_app_css(CSS);
             devices = new InputDevices();
             string[] actions = { "new-session", "new-podcast", "new-surround", "open", "quit", "settings", "batch", "match-loudness" };
@@ -395,7 +395,7 @@ namespace Singularity.Apps.Wave {
             string locale_dir = "/usr/share/locale";
             try {
                 string exe = GLib.FileUtils.read_link("/proc/self/exe");
-                locale_dir = Path.build_filename(Path.get_dirname(Path.get_dirname(exe)), "share", "locale");
+                locale_dir = GLib.Path.build_filename(GLib.Path.get_dirname(GLib.Path.get_dirname(exe)), "share", "locale");
             } catch (GLib.Error e) {
             }
             Intl.bindtextdomain("singularity-wave", locale_dir);

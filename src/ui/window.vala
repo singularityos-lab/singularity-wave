@@ -71,9 +71,9 @@ namespace Singularity.Apps.Wave {
                 show_error(_("Recording Failed"), msg);
             });
             close_request.connect(on_close_request);
-            var drop = new DropTarget(typeof(Gdk.FileList), Gdk.DragAction.COPY);
+            var drop = new DropTarget(typeof(Sit.FileList), Sit.DragAction.COPY);
             drop.drop.connect((value, x, y) => {
-                var list = (Gdk.FileList) value.get_boxed();
+                var list = (Sit.FileList) value.get_boxed();
                 foreach (var f in list.get_files()) {
                     if (session != null && view_name != "waveform") import_into_session(f.get_path(), session_page.playhead_frame());
                     else open_file(f);
@@ -839,7 +839,7 @@ namespace Singularity.Apps.Wave {
                     var t = session_page.selected_track ?? (session.tracks.size > 0 ? session.tracks[0] : session.add_track(_("Track 1")));
                     var c = session.add_clip(t, media.source, path, session_page.playhead_frame());
                     SessionFile.pool(session).id_for(media.source, path);
-                    c.name = Path.get_basename(path);
+                    c.name = GLib.Path.get_basename(path);
                     session.checkpoint(_("Import"));
                     after_edit();
                     return;
@@ -874,7 +874,7 @@ namespace Singularity.Apps.Wave {
                         }
                     }
                 }
-                if (t == null) t = session.add_track(Path.get_basename(path));
+                if (t == null) t = session.add_track(GLib.Path.get_basename(path));
                 if (media.has_video && session.video_track() == null) {
                     var vt = session.add_track(_("Video"), TrackKind.VIDEO);
                     vt.video_segments.add(new VideoSegment(File.new_for_path(path).get_uri(), at, 0, media.source.frames * 1000 / media.source.rate));
@@ -883,7 +883,7 @@ namespace Singularity.Apps.Wave {
                 }
                 var c = session.add_clip(t, media.source, path, at);
                 SessionFile.pool(session).id_for(media.source, path);
-                c.name = Path.get_basename(path);
+                c.name = GLib.Path.get_basename(path);
                 session.checkpoint(_("Import"));
                 after_edit();
             } catch (Error e) {
@@ -1370,7 +1370,7 @@ namespace Singularity.Apps.Wave {
                 o.end = edges[i + 1];
                 string name = "%02d %s.wav".printf(i + 1, i > 0 && i - 1 < doc.markers.size ? doc.markers[i - 1].name : doc.title.replace(".wav", ""));
                 try {
-                    yield new Exporter().export(doc, Path.build_filename(dir, name.replace("/", "-")), o);
+                    yield new Exporter().export(doc, GLib.Path.build_filename(dir, name.replace("/", "-")), o);
                     n++;
                 } catch (Error e) {
                     show_error(_("Can't Export"), e.message);
@@ -1405,7 +1405,7 @@ namespace Singularity.Apps.Wave {
                 try {
                     if (kind == "cue") {
                         string audio = f.get_path().substring(0, f.get_path().length - 4) + ".wav";
-                        Interchange.write_cue(audio, Path.get_basename(audio), ExportFormat.WAV, current_metadata(), list, current_rate());
+                        Interchange.write_cue(audio, GLib.Path.get_basename(audio), ExportFormat.WAV, current_metadata(), list, current_rate());
                     } else {
                         Interchange.write_chapters_json(f.get_path(), list, current_rate());
                     }
@@ -1451,7 +1451,7 @@ namespace Singularity.Apps.Wave {
         private async void return_montage() {
             if (session == null || !session.template.has_prefix("montage:")) return;
             string montage = session.template.substring(8);
-            string mix = Path.build_filename(Path.get_dirname(montage), Path.get_basename(montage).replace(".montage", "") + " Wave Mix.wav");
+            string mix = GLib.Path.build_filename(GLib.Path.get_dirname(montage), GLib.Path.get_basename(montage).replace(".montage", "") + " Wave Mix.wav");
             set_busy(true);
             try {
                 var o = export_defaults(ExportFormat.WAV);
@@ -1492,7 +1492,7 @@ namespace Singularity.Apps.Wave {
             }
             try {
                 SessionFile.save(session, target);
-                session.title = Path.get_basename(target).replace(".wave", "");
+                session.title = GLib.Path.get_basename(target).replace(".wave", "");
                 CloudActions.sync_back(this, File.new_for_path(target));
                 toast(_("Saved"));
             } catch (Error e) {
@@ -1513,7 +1513,7 @@ namespace Singularity.Apps.Wave {
                 FileUtils.rename(tmp, path);
                 doc.modified = false;
                 doc.path = path;
-                doc.title = Path.get_basename(path);
+                doc.title = GLib.Path.get_basename(path);
                 CloudActions.sync_back(this, File.new_for_path(path));
                 toast(_("Saved"));
             } catch (Error e) {

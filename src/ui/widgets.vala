@@ -4,11 +4,11 @@ using Singularity.Widgets;
 namespace Singularity.Apps.Wave {
 
     namespace Paint {
-        public Gdk.RGBA fg(Widget w) {
+        public Sit.RGBA fg(Widget w) {
             return w.get_color();
         }
 
-        public void set(Cairo.Context cr, Gdk.RGBA c, double alpha = 1) {
+        public void set(Cairo.Context cr, Sit.RGBA c, double alpha = 1) {
             cr.set_source_rgba(c.red, c.green, c.blue, c.alpha * alpha);
         }
 
@@ -18,11 +18,11 @@ namespace Singularity.Apps.Wave {
 
         private Sit.Label? probe = null;
 
-        public Gdk.RGBA token(string name) {
+        public Sit.RGBA token(string name) {
             if (probe == null) probe = new Sit.Label("");
-            Gdk.RGBA c;
+            Sit.RGBA c;
             if (!probe.get_style_context().lookup_color(name, out c)) {
-                c = Gdk.RGBA();
+                c = Sit.RGBA();
                 c.parse(name == "success_color" ? "#2ec27e" : name == "error_color" ? "#e01b24" : "#e5a50a");
             }
             return c;
@@ -34,7 +34,7 @@ namespace Singularity.Apps.Wave {
         }
 
         public void hex(Cairo.Context cr, string color, double alpha = 1) {
-            var c = Gdk.RGBA();
+            var c = Sit.RGBA();
             if (!c.parse(color)) c.parse("#3584e4");
             cr.set_source_rgba(c.red, c.green, c.blue, alpha);
         }

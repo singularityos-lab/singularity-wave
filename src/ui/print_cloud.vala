@@ -29,14 +29,14 @@ namespace Singularity.Apps.Wave {
             try {
                 if (window.view_name == "waveform" && window.doc != null) {
                     name = window.doc.title.down().has_suffix(".wav") || window.doc.title.down().has_suffix(".flac") ? window.doc.title : window.doc.title + ".wav";
-                    source = GLib.File.new_for_path(Path.build_filename(dir, name));
+                    source = GLib.File.new_for_path(GLib.Path.build_filename(dir, name));
                     var o = window.export_defaults(name.down().has_suffix(".flac") ? ExportFormat.FLAC : ExportFormat.WAV);
                     o.metadata = window.doc.metadata;
                     o.markers = window.doc.markers;
                     Exporter.export_sync(window.doc, source.get_path(), o);
                 } else if (window.session != null) {
                     name = (window.session.title != "" ? window.session.title : _("Untitled")) + ".wave";
-                    source = GLib.File.new_for_path(Path.build_filename(dir, name));
+                    source = GLib.File.new_for_path(GLib.Path.build_filename(dir, name));
                     SessionFile.save(window.session, source.get_path());
                 } else {
                     return;
@@ -178,7 +178,7 @@ namespace Singularity.Apps.Wave {
                     double lane = h / int.max(1, session.tracks.size);
                     for (int t = 0; t < session.tracks.size; t++) {
                         var tr = session.tracks[t];
-                        var col = Gdk.RGBA();
+                        var col = Sit.RGBA();
                         col.parse(tr.color);
                         cr.set_source_rgba(col.red, col.green, col.blue, 0.6);
                         foreach (var c in tr.clips) cr.rectangle(x + w * c.position / len, y + t * lane + 2, double.max(1, w * c.length / len), lane - 4);

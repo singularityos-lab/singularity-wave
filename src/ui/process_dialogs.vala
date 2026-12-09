@@ -115,8 +115,8 @@ namespace Singularity.Apps.Wave {
             }
             win.run_doc(() => {
                 string dir = DirUtils.make_tmp("wave-separate-XXXXXX");
-                string input = Path.build_filename(dir, "in.wav");
-                string output = Path.build_filename(dir, "voice.wav");
+                string input = GLib.Path.build_filename(dir, "in.wav");
+                string output = GLib.Path.build_filename(dir, "voice.wav");
                 var o = new ExportOptions();
                 o.format = ExportFormat.WAV;
                 o.is_float = true;
@@ -217,7 +217,7 @@ namespace Singularity.Apps.Wave {
             try {
                 if (src is Session) ((Session) src).mixer.prepare_clips();
                 yield ex.export(src, path, o);
-                win.toast(_("Exported %s").printf(Path.get_basename(path)));
+                win.toast(_("Exported %s").printf(GLib.Path.get_basename(path)));
             } catch (Error e) {
                 win.show_error(_("Can't Export"), e.message);
             }
@@ -243,7 +243,7 @@ namespace Singularity.Apps.Wave {
                     s.mixer.skip_master_rack = true;
                     s.mixer.reset();
                     var o = win.export_defaults(ExportFormat.WAV);
-                    yield new Exporter().export(s, Path.build_filename(dir, "%02d %s.wav".printf(++n, t.name.replace("/", "-"))), o);
+                    yield new Exporter().export(s, GLib.Path.build_filename(dir, "%02d %s.wav".printf(++n, t.name.replace("/", "-"))), o);
                 }
             } catch (Error e) {
                 win.show_error(_("Can't Export"), e.message);
@@ -291,7 +291,7 @@ namespace Singularity.Apps.Wave {
                 int done = 0;
                 job.file_done.connect((i, o, e) => {
                     done++;
-                    if (e != null) win.toast("%s: %s".printf(Path.get_basename(i), e));
+                    if (e != null) win.toast("%s: %s".printf(GLib.Path.get_basename(i), e));
                 });
                 job.run.begin((obj, res) => {
                     int ok = job.run.end(res);
@@ -392,7 +392,7 @@ namespace Singularity.Apps.Wave {
                     for (uint i = 0; i < list.get_n_items(); i++) files.add(((File) list.get_item(i)).get_path());
                     entries = LoudnessMatch.analyze(files);
                     g.clear();
-                    foreach (var e in entries) g.add_row(new ActionRow(Path.get_basename(e.path), e.error ?? "%s, %s".printf(LoudnessResult.format_lufs(e.before.integrated), LoudnessResult.format_db(e.before.true_peak, "dBTP"))));
+                    foreach (var e in entries) g.add_row(new ActionRow(GLib.Path.get_basename(e.path), e.error ?? "%s, %s".printf(LoudnessResult.format_lufs(e.before.integrated), LoudnessResult.format_db(e.before.true_peak, "dBTP"))));
                 });
             });
             var p = new PreferencesGroup(_("Target"));

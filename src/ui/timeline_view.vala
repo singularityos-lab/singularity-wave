@@ -137,11 +137,11 @@ namespace Singularity.Apps.Wave {
             var scroll = new EventControllerScroll(EventControllerScrollFlags.HORIZONTAL | EventControllerScrollFlags.VERTICAL);
             scroll.scroll.connect((dx, dy) => {
                 var st = scroll.get_current_event_state();
-                if ((st & Gdk.ModifierType.CONTROL_MASK) != 0) {
+                if ((st & Sit.ModifierType.CONTROL_MASK) != 0) {
                     page.zoom(dy > 0 ? 1.25 : 0.8);
                     return true;
                 }
-                if (Math.fabs(dx) > 0 || (st & Gdk.ModifierType.SHIFT_MASK) != 0) {
+                if (Math.fabs(dx) > 0 || (st & Sit.ModifierType.SHIFT_MASK) != 0) {
                     page.scroll_by((Math.fabs(dx) > 0 ? dx : dy) * 40 * page.fpp);
                     return true;
                 }
@@ -472,7 +472,7 @@ namespace Singularity.Apps.Wave {
                 }
                 cr.fill();
                 Paint.set(cr, Paint.fg(this), 0.9);
-                Paint.text(cr, this, Path.get_basename(File.new_for_uri(v.uri).get_path() ?? v.uri), x0 + 8, y + 24, 9, true);
+                Paint.text(cr, this, GLib.Path.get_basename(File.new_for_uri(v.uri).get_path() ?? v.uri), x0 + 8, y + 24, 9, true);
             }
         }
 

@@ -535,7 +535,7 @@ namespace Singularity.Apps.Wave {
             last_seek = ms;
             var flags = Gst.SeekFlags.FLUSH | (win.player.playing ? Gst.SeekFlags.KEY_UNIT | Gst.SeekFlags.SNAP_NEAREST : Gst.SeekFlags.ACCURATE);
             if (playbin != null) ((Gst.Element) playbin).seek_simple(Gst.Format.TIME, flags, ms * Gst.MSECOND);
-            info.subtitle = "%s, %s".printf(Path.get_basename(File.new_for_uri(seg.uri).get_path() ?? seg.uri), Timecode.format(ms * s.rate / 1000, s.rate));
+            info.subtitle = "%s, %s".printf(GLib.Path.get_basename(File.new_for_uri(seg.uri).get_path() ?? seg.uri), Timecode.format(ms * s.rate / 1000, s.rate));
         }
 
         private void open(string uri) {

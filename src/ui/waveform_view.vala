@@ -73,7 +73,7 @@ namespace Singularity.Apps.Wave {
         private Marker? drag_marker = null;
         private int64 fade_preview = 0;
         private Gee.ArrayList<double?> lasso = new Gee.ArrayList<double?>();
-        private Gdk.Texture? spec_tex = null;
+        private Sit.Texture? spec_tex = null;
         private string spec_key = "";
         private bool spec_busy = false;
         private uint spec_timer = 0;
@@ -347,7 +347,7 @@ namespace Singularity.Apps.Wave {
             spectral_sel = null;
             var state = drag_gesture.get_current_event_state();
             int64 f = frame_at(x).clamp(0, doc.length);
-            if ((state & Gdk.ModifierType.SHIFT_MASK) != 0 && has_selection) {
+            if ((state & Sit.ModifierType.SHIFT_MASK) != 0 && has_selection) {
                 drag_anchor = (f - sel_a).abs() < (f - sel_b).abs() ? sel_b : sel_a;
                 set_selection(drag_anchor, snap(f));
             } else {
@@ -541,7 +541,7 @@ namespace Singularity.Apps.Wave {
             if (doc == null) return false;
             fit_mode = false;
             var state = c.get_current_event_state();
-            if ((state & Gdk.ModifierType.CONTROL_MASK) != 0) {
+            if ((state & Sit.ModifierType.CONTROL_MASK) != 0) {
                 double px = get_width() / 2.0;
                 zoom(dy > 0 ? 1.25 : 0.8, px);
                 return true;
@@ -764,9 +764,9 @@ namespace Singularity.Apps.Wave {
         }
 
         private Cairo.ImageSurface? cached_surface = null;
-        private Gdk.Texture? cached_for = null;
+        private Sit.Texture? cached_for = null;
 
-        private Cairo.ImageSurface? texture_surface(Gdk.Texture tex) {
+        private Cairo.ImageSurface? texture_surface(Sit.Texture tex) {
             if (cached_for == tex && cached_surface != null) return cached_surface;
             var surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, tex.get_width(), tex.get_height());
             tex.download(surface.get_data(), surface.get_stride());
@@ -809,7 +809,7 @@ namespace Singularity.Apps.Wave {
             spec_busy = false;
             if (pixels != null) {
                 var bytes = new Bytes.take((owned) pixels);
-                spec_tex = new Gdk.MemoryTexture(cols, rows, Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED, bytes, cols * 4);
+                spec_tex = new Sit.MemoryTexture(cols, rows, Sit.MemoryFormat.B8G8R8A8_PREMULTIPLIED, bytes, cols * 4);
                 spec_key = key;
             }
             queue_draw();
