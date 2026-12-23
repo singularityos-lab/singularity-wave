@@ -11,6 +11,7 @@ import sinty.values
 import wave
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct propertiesPanelData {
@@ -287,7 +288,7 @@ fn NewPropertiesPanel(win WaveWindow) PropertiesPanel {
 }
 
 struct valueFuncData {
-    run fn(f64) void
+    run shared.Shared<fn(f64) void>
 }
 
 struct ValueFunc implements cells.Handle<ValueFunc> {
@@ -301,14 +302,15 @@ struct ValueFunc implements cells.Handle<ValueFunc> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, v f64) void { self.cell.With(fn(data valueFuncData) void capture(v) { runValueFunc(data.run, v) }) }
+    fn Call(self, v f64) void {
+        const held = cells.Read(self.cell, fn(data valueFuncData) shared.Shared<fn(f64) void> { data.run.Clone() })
+        held.With(fn(run fn(f64) void) void capture(v) { run(v) })
+    }
 }
 
 fn NoValueFunc() ValueFunc { ValueFunc { cell = cells.NullCell<valueFuncData>() } }
 
-fn NewValueFunc($run fn(f64) void) ValueFunc { ValueFunc { cell = cells.NewCell<valueFuncData>(valueFuncData { run = run }) } }
-
-fn runValueFunc(call fn(f64) void, v f64) void { call(v) }
+fn NewValueFunc($run fn(f64) void) ValueFunc { ValueFunc { cell = cells.NewCell<valueFuncData>(valueFuncData { run = shared.New<fn(f64) void>($run) }) } }
 
 struct essentialPanelData {
     win weakWaveWindow
@@ -720,12 +722,10 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
 
     /// Cuts the words marked as deleted and keeps the words that are left.
     fn cutWords(self, onDocument bool) i32 {
-        const doc = self.Win().Doc()
-        const session = self.Win().Session()
-        cells.Change<transcriptPanelData, i32>(self.cell, fn(&data transcriptPanelData) i32 capture(onDocument, doc, session) {
-            if onDocument return wave.CutWordsFromDocument(doc, &data.transcript)
-            wave.CutWordsFromSession(session, &data.transcript)
-        })
+        var left = self.Transcript()
+        const made = if onDocument { wave.CutWordsFromDocument(self.Win().Doc(), &left) } else { wave.CutWordsFromSession(self.Win().Session(), &left) }
+        self.SetTranscript(left)
+        made
     }
 
     fn Highlight(self, frame i64) void {
@@ -971,24 +971,11 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
     /// Shows the first exact frame at a time, or the nearest key frame while the session plays.
     fn seek(self, milliseconds i64) void {
         const flags = media.SeekFlush() | (media.SeekKeyUnit() | media.SeekSnapNearest() if self.Win().Player().Playing() else media.SeekAccurate())
-        self.cell.With(fn(data videoPanelData) void capture(milliseconds, flags) {
-            wave.Peek<videoPlayer>(data.player, fn(known videoPlayer) void capture(milliseconds, flags) {
-                discard known.playbin.Seek(1.0, flags, milliseconds * 1000000, -1)
-            })
-        })
+        const playbin = cells.Read(self.cell, fn(data videoPanelData) Option<media.Element> {
+            wave.Ask<videoPlayer, Option<media.Element>>(data.player, .None, fn(known videoPlayer) Option<media.Element> { .Some(known.playbin.Share()) })
+        }) else { return }
+        discard playbin.Seek(1.0, flags, milliseconds * 1000000, -1)
     }
-
-    fn CurrentUri(self) String { cells.Read(self.cell, fn(data videoPanelData) String { strings.Copy(data.currentUri) }) }
-
-    fn SetCurrentUri(self, value String) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.currentUri = strings.Copy(value) }) }
-
-    fn Info(self) sinty.ActionRow { cells.Read(self.cell, fn(data videoPanelData) sinty.ActionRow { values.Must(data.info) }) }
-
-    fn SetInfo(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.info = .Some(value) }) }
-
-    fn LastSeek(self) i64 { cells.Read(self.cell, fn(data videoPanelData) i64 { data.lastSeek }) }
-
-    fn SetLastSeek(self, value i64) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.lastSeek = value }) }
 
     fn Refresh(self) void {
         const s = self.Win().Session()
@@ -1022,8 +1009,13 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
         self.Info().SetSubtitle(values.BaseName(cells.Or(platform.FileForUri(seg.Uri).GetPath(), seg.Uri)) + ", " + wave.FormatTime(ms * i64.From(s.Rate()) / 1000, s.Rate(), true))
     }
 
+    fn closePlayer(self) void {
+        const old = cells.Change<videoPanelData, Option<videoPlayer>>(self.cell, fn(&data videoPanelData) Option<videoPlayer> { replace data.player with .None })
+        discard old
+    }
+
     fn Open(self, uri String) void {
-        self.cell.Edit(fn(&data videoPanelData) void { data.player = .None })
+        self.closePlayer()
         const made = newVideoPlayer(uri) else {
             self.Info().SetSubtitle(i18n.TrIn("singularity-wave", "Video playback is not available on this system"))
             return

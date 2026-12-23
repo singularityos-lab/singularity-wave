@@ -1096,7 +1096,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
             if hz > f64.From(self.Doc().Rate() / 2) continue
             const y = f64.From(top) + WaveformViewFreqToUnit(hz, self.Doc().Rate(), self.FreqScale()) * f64.From(height)
             cr.SetSourceRgba(1.0, 1.0, 1.0, 0.75)
-            Text(cr, self.base().AsWidget(), values.General(hz / 1000.0, 6) + "k" if hz >= 1000.0 else values.General(hz, 6), 3.0, y - 6.0, 8.0, false)
+            Text(cr, self.base().AsWidget(), i18n.FormatGeneral(hz / 1000.0, 6) + "k" if hz >= 1000.0 else i18n.FormatGeneral(hz, 6), 3.0, y - 6.0, 8.0, false)
         }
     }
 

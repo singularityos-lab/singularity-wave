@@ -4,6 +4,7 @@ import sinty.cells
 import sinty.collections as col
 import sinty.fibers
 import sinty.values
+import sit
 import wave
 import std.text as strings
 
@@ -12,6 +13,18 @@ fn Watch(signal wave.Signal, $handler fn() void) i32 {
     signal.Connect(fn(event wave.Event) void capture($handler) {
         discard event
         handler()
+    })
+}
+
+/// Calls the handler each time the engine tells something, until the widget has left its window.
+fn WatchIn(widget sit.Widget, signal wave.Signal, $handler fn() void) void {
+    const id = Watch(signal, $handler)
+    const shown = widget.AsWidget()
+    discard widget.OnUnrealize(fn() void capture(shown, signal, id) {
+        discard sit.AddIdle(200, fn() bool capture(shown, signal, id) {
+            if shown.GetRoot().IsNone() { signal.Disconnect(id) }
+            false
+        })
     })
 }
 

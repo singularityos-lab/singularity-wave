@@ -649,7 +649,7 @@ fn NewEqGraph(eq wave.Effect) EqGraph {
     made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
     made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Equalizer curve")))
     const owner2 = made.Clone()
-    discard Watch(eq.Changed, fn() void capture($owner2) {
+    WatchIn(made.base(), eq.Changed, fn() void capture($owner2) {
         owner2.base().QueueDraw()
     })
     const owner3 = made.Clone()
@@ -781,7 +781,7 @@ fn NewDynamicsGraph(fx wave.Effect) DynamicsGraph {
     made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
     made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Transfer curve and gain reduction")))
     const owner2 = made.Clone()
-    discard Watch(fx.Changed, fn() void capture($owner2) {
+    WatchIn(made.base(), fx.Changed, fn() void capture($owner2) {
         owner2.base().QueueDraw()
     })
     const owner3 = made.Clone()
@@ -988,7 +988,7 @@ fn NewParamRow(knob Knob) ParamRow {
         }
     }
     const owner = made.Clone()
-    discard Watch(knob.Effect.Changed, fn() void capture($owner) { owner.Sync() })
+    WatchIn(made.base(), knob.Effect.Changed, fn() void capture($owner) { owner.Sync() })
     made.Sync()
     made
 }

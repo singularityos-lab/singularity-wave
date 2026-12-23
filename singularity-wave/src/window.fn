@@ -16,11 +16,12 @@ import sinty.values
 import wave
 import sit
 import std.format
+import std.shared
 import std.text as strings
 import texts
 
 struct sourceFuncData {
-    run fn() bool
+    run shared.Shared<fn() bool>
 }
 
 struct SourceFunc implements cells.Handle<SourceFunc> {
@@ -34,21 +35,21 @@ struct SourceFunc implements cells.Handle<SourceFunc> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+    fn Call(self) bool {
+        const held = cells.Read(self.cell, fn(data sourceFuncData) shared.Shared<fn() bool> { data.run.Clone() })
+        var given Option<bool> = .None
+        held.With(fn(run fn() bool) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
 
-fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
-
-fn runSourceFunc(call fn() bool) bool { call() }
-
-fn runLoader(run fn() Result<wave.Session, wave.Fault>) Result<wave.Session, wave.Fault> { run() }
-
-fn runDocOp(run fn() Result<bool, values.Fault>) Result<bool, values.Fault> { run() }
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = shared.New<fn() bool>($run) }) } }
 
 struct sessionLoaderData {
-    run fn() Result<wave.Session, wave.Fault>
+    run shared.Shared<fn() Result<wave.Session, wave.Fault>>
 }
 
 struct SessionLoader implements cells.Handle<SessionLoader> {
@@ -62,15 +63,21 @@ struct SessionLoader implements cells.Handle<SessionLoader> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) Result<wave.Session, wave.Fault> { cells.Read(self.cell, fn(data sessionLoaderData) Result<wave.Session, wave.Fault> { runLoader(data.run) }) }
+    fn Call(self) Result<wave.Session, wave.Fault> {
+        const held = cells.Read(self.cell, fn(data sessionLoaderData) shared.Shared<fn() Result<wave.Session, wave.Fault>> { data.run.Clone() })
+        var given Option<Result<wave.Session, wave.Fault>> = .None
+        held.With(fn(run fn() Result<wave.Session, wave.Fault>) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoSessionLoader() SessionLoader { SessionLoader { cell = cells.NullCell<sessionLoaderData>() } }
 
-fn NewSessionLoader($run fn() Result<wave.Session, wave.Fault>) SessionLoader { SessionLoader { cell = cells.NewCell<sessionLoaderData>(sessionLoaderData { run = run }) } }
+fn NewSessionLoader($run fn() Result<wave.Session, wave.Fault>) SessionLoader { SessionLoader { cell = cells.NewCell<sessionLoaderData>(sessionLoaderData { run = shared.New<fn() Result<wave.Session, wave.Fault>>($run) }) } }
 
 struct docOpData {
-    run fn() Result<bool, values.Fault>
+    run shared.Shared<fn() Result<bool, values.Fault>>
 }
 
 struct DocOp implements cells.Handle<DocOp> {
@@ -84,12 +91,18 @@ struct DocOp implements cells.Handle<DocOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data docOpData) Result<bool, values.Fault> { runDocOp(data.run) }) }
+    fn Call(self) Result<bool, values.Fault> {
+        const held = cells.Read(self.cell, fn(data docOpData) shared.Shared<fn() Result<bool, values.Fault>> { data.run.Clone() })
+        var given Option<Result<bool, values.Fault>> = .None
+        held.With(fn(run fn() Result<bool, values.Fault>) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoDocOp() DocOp { DocOp { cell = cells.NullCell<docOpData>() } }
 
-fn NewDocOp($run fn() Result<bool, values.Fault>) DocOp { DocOp { cell = cells.NewCell<docOpData>(docOpData { run = run }) } }
+fn NewDocOp($run fn() Result<bool, values.Fault>) DocOp { DocOp { cell = cells.NewCell<docOpData>(docOpData { run = shared.New<fn() Result<bool, values.Fault>>($run) }) } }
 
 struct weakWaveWindow {
     native Option<sinty.AppWindow>
