@@ -1,0 +1,415 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.media as media
+import sinty.numeric as num
+import sit
+import sit.gio as gio
+import std.text as text
+
+/// Description of the sink that replaces the sound output, or an empty text.
+fn OverrideSink() String { gio.Getenv("SINGULARITY_WAVE_AUDIO_SINK") }
+
+/// The sound output; with a latency in samples it keeps the buffers that small.
+fn MakeSink(latency i32, rate i32) Result<media.Element, Fault> {
+    const wanted = OverrideSink()
+    if !text.IsEmpty(wanted) {
+        match media.ParseBin(wanted) {
+            Ok(bin): {
+                return .Ok(bin)
+            }
+            Err(problem): {
+                return .Err(FaultOf($problem))
+            }
+        }
+    }
+    const sink = media.NewElement("autoaudiosink") else {
+        return .Err(FaultOf(i18n.Tr("No audio output is available on this system")))
+    }
+    if latency > 0 {
+        discard sink.SetState(.Ready)
+        Tune(sink, latency, rate)
+    }
+    .Ok(sink)
+}
+
+/// Asks an element, and what sits inside it, for buffers of that many samples.
+fn Tune(element media.Element, latency i32, rate i32) void {
+    if element.IsBin() {
+        element.Children().Each(fn(index i32, child media.Element) void capture(latency, rate) {
+            discard index
+            Tune(child, latency, rate)
+        })
+        return
+    }
+    const micros = wide(latency) * 1000000 / wide(rate)
+    if element.HasProperty("samplesperbuffer") {
+        discard element.SetWhole("samplesperbuffer", wide(latency))
+    }
+    if element.HasProperty("buffer-time") {
+        discard element.SetWhole("buffer-time", micros * 2)
+    }
+    if element.HasProperty("latency-time") {
+        discard element.SetWhole("latency-time", micros)
+    }
+    if element.HasProperty("stream-properties") {
+        discard element.Set("stream-properties", "props,node.latency=(string)\"" + wholeInt(latency) + "/" + wholeInt(rate) + "\"")
+    }
+}
+
+/// One block the player sent, with the time it plays and the frame it starts at.
+struct playedBlock implements col.Cloner<playedBlock> {
+    pts i64
+    frame i64
+
+    fn Clone(self) playedBlock { playedBlock { pts = self.pts frame = self.frame } }
+}
+
+/// What the feeding thread and the interface share.
+struct playerState {
+    source Option<Renderable>
+    graph Option<media.Element>
+    run i64
+    playing bool
+    looping bool
+    endless bool
+    loopStart i64
+    loopEnd i64
+    stopAt i64
+    position i64
+    cursor i64
+    pushed i64
+    rate i32
+    channels i32
+    played col.Vec<playedBlock>
+    timer u32
+}
+
+/// The next block to render.
+struct feedStep {
+    source Renderable
+    cursor i64
+    count i32
+    rewind bool
+}
+
+/// Changes a block before it plays; it runs away from the interface.
+struct playerHook {
+    work Option<fn(&Samples, i32, i64) void>
+}
+
+/// Plays anything that renders sound. Copies of the handle drive the same player.
+struct Player {
+    state Held<playerState>
+    hook Held<playerHook>
+    after Held<playerHook>
+    Meter LiveMeter
+    Ended Signal
+    Tick Signal
+
+    fn Clone(self) Player {
+        Player {
+            state = self.state.Clone()
+            hook = self.hook.Clone()
+            after = self.after.Clone()
+            Meter = self.Meter.Clone()
+            Ended = self.Ended
+            Tick = self.Tick
+        }
+    }
+
+    fn Playing(self) bool { Look<playerState, bool>(self.state, fn(s playerState) bool { s.playing }) }
+    fn Position(self) i64 { Look<playerState, i64>(self.state, fn(s playerState) i64 { s.position }) }
+    fn SetPosition(self, frame i64) void { self.state.Edit(fn(&s playerState) void capture(frame) { s.position = frame }) }
+    fn Looping(self) bool { Look<playerState, bool>(self.state, fn(s playerState) bool { s.looping }) }
+    fn SetLooping(self, value bool) void { self.state.Edit(fn(&s playerState) void capture(value) { s.looping = value }) }
+    fn LoopStart(self) i64 { Look<playerState, i64>(self.state, fn(s playerState) i64 { s.loopStart }) }
+    fn LoopEnd(self) i64 { Look<playerState, i64>(self.state, fn(s playerState) i64 { s.loopEnd }) }
+
+    fn SetLoop(self, start i64, end i64) void {
+        self.state.Edit(fn(&s playerState) void capture(start, end) {
+            s.loopStart = start
+            s.loopEnd = end
+        })
+    }
+
+    fn StopAt(self) i64 { Look<playerState, i64>(self.state, fn(s playerState) i64 { s.stopAt }) }
+    fn SetStopAt(self, frame i64) void { self.state.Edit(fn(&s playerState) void capture(frame) { s.stopAt = frame }) }
+    fn SetEndless(self, value bool) void { self.state.Edit(fn(&s playerState) void capture(value) { s.endless = value }) }
+
+    /// Runs work on each block before the meter hears it.
+    fn SetHook(self, $work fn(&Samples, i32, i64) void) void { storeHook(self.hook, .Some($work)) }
+
+    fn ClearHook(self) void { storeHook(self.hook, .None) }
+
+    /// Runs work on each block after the meter heard it.
+    fn SetPostHook(self, $work fn(&Samples, i32, i64) void) void { storeHook(self.after, .Some($work)) }
+
+    fn ClearPostHook(self) void { storeHook(self.after, .None) }
+
+    fn Open(self, source Renderable) void {
+        self.Stop()
+        const rate = source.Rate()
+        const channels = source.Channels()
+        self.state.Edit(fn(&s playerState) void capture(source, rate, channels) {
+            s.source = .Some(source.Clone())
+            s.rate = rate
+            s.channels = channels
+        })
+        self.Meter.Configure(rate, channels)
+    }
+
+    fn Current(self) Option<Renderable> { Look<playerState, Option<Renderable>>(self.state, sourceOf) }
+
+    fn Play(self, from i64) void {
+        const source = self.Current() else { return }
+        self.stopPipeline()
+        const total = maxWide(0, source.Frames())
+        var start = clampWide(from, 0, total)
+        if self.Looping() && self.LoopEnd() > self.LoopStart() && (start < self.LoopStart() || start >= self.LoopEnd()) {
+            start = self.LoopStart()
+        }
+        source.SeekHint(start)
+        var run i64 = 0
+        self.state.Edit(fn(&s playerState) void capture(start, &run) {
+            s.cursor = start
+            s.position = start
+            s.pushed = 0
+            s.played.Clear()
+            s.run += 1
+            run = s.run
+        })
+        match self.launch(run) {
+            Ok: {}
+            Err(fault): {
+                warn("Wave: playback: " + fault.Message)
+                self.stopPipeline()
+            }
+        }
+    }
+
+    fn launch(self, run i64) Result<void, Fault> {
+        const sink = match MakeSink(0, 48000) {
+            Ok(made): made
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const graph = media.NewPipeline("wave-player") else { return .Err(FaultOf("GStreamer is not available")) }
+        const front = match media.ParseBin("appsrc name=src format=time block=true ! audioconvert ! audioresample") {
+            Ok(made): made
+            Err(problem): {
+                return .Err(FaultOf($problem))
+            }
+        }
+        const input = front.Find("src") else { return .Err(FaultOf("no player input")) }
+        const rate = Look<playerState, i32>(self.state, fn(s playerState) i32 { s.rate })
+        const channels = Look<playerState, i32>(self.state, fn(s playerState) i32 { s.channels })
+        discard input.Set("caps", rawCaps(rate, channels, true))
+        discard input.SetWhole("max-bytes", wide(rate) * wide(channels) * 4 / 5)
+        discard graph.Add(front)
+        discard graph.Add(sink)
+        if !front.Link(sink) return .Err(FaultOf(i18n.Tr("No audio output is available on this system")))
+        const bus = graph.Bus() else { return .Err(FaultOf("no player bus")) }
+        discard graph.SetState(.Playing)
+        const player = self.Clone()
+        const timer = sit.AddTimeout(sit.PriorityDefault(), 30, fn() bool capture($player, $bus, run) { player.watch(bus, run) })
+        const kept = graph.Share()
+        self.state.Edit(fn(&s playerState) void capture(kept, timer) {
+            s.graph = .Some(kept.Share())
+            s.playing = true
+            s.timer = timer
+        })
+        const feeder = self.Clone()
+        RunApart(fn() void capture($feeder, $input, run) { feeder.feed(input, run) }, fn() void {})
+        .Ok
+    }
+
+    /// Follows the bus and the position; false ends the timer.
+    fn watch(self, bus media.Bus, run i64) bool {
+        if Look<playerState, i64>(self.state, fn(s playerState) i64 { s.run }) != run || !self.Playing() return false
+        self.updatePosition()
+        while true {
+            const message = bus.Pop(0) else { return self.Playing() }
+            const name = message.Name()
+            const failed = text.Equal(name, "error")
+            if failed {
+                warn("Wave: playback: " + message.Problem().Text)
+            }
+            if failed || text.Equal(name, "eos") {
+                self.stopPipeline()
+                self.Ended.Emit()
+                return false
+            }
+        }
+        false
+    }
+
+    fn updatePosition(self) void {
+        const graph = self.graph() else { return }
+        const now = graph.Position() else { return }
+        var frame i64 = 0
+        self.state.Edit(fn(&s playerState) void capture(now, &frame) {
+            frame = s.position
+            const rate = wide(s.rate)
+            s.played.Each(fn(index i32, block playedBlock) void capture(now, rate, &frame) {
+                discard index
+                if block.pts <= now {
+                    frame = block.frame + (now - block.pts) * rate / 1000000000
+                }
+            })
+            s.position = frame
+        })
+        self.Tick.EmitWhole(frame)
+    }
+
+    fn graph(self) Option<media.Element> { Look<playerState, Option<media.Element>>(self.state, pipelineOf) }
+
+    /// Renders and sends blocks until the run ends.
+    fn feed(self, input media.Element, run i64) void {
+        while true {
+            var step Option<feedStep> = .None
+            var current = false
+            self.state.Edit(fn(&s playerState) void capture(run, &step, &current) {
+                current = s.run == run
+                if current {
+                    step = nextStep(&s)
+                }
+            })
+            if !current return
+            const next = step else {
+                discard input.PushEnd()
+                return
+            }
+            if next.rewind {
+                next.source.SeekHint(next.cursor)
+            }
+            const rate = next.source.Rate()
+            const channels = next.source.Channels()
+            var buffer = NewFrames(wide(next.count), channels)
+            next.source.Render(next.cursor, next.count, &buffer)
+            runHook(self.hook, &buffer, next.count, next.cursor)
+            self.Meter.Feed(buffer, wide(next.count))
+            runHook(self.after, &buffer, next.count, next.cursor)
+            var first i64 = -1
+            const cursor = next.cursor
+            const count = wide(next.count)
+            self.state.Edit(fn(&s playerState) void capture(run, cursor, count, rate, &first) {
+                if s.run != run return
+                first = s.pushed
+                s.played.Push(playedBlock { pts = nanoseconds(first, rate) frame = cursor })
+                while s.played.Len() > 512 {
+                    discard s.played.RemoveAt(0)
+                }
+                s.pushed += count
+                s.cursor = cursor + count
+            })
+            if first < 0 || !pushFrames(input, buffer, channels, first, rate) return
+        }
+    }
+
+    fn stopPipeline(self) void {
+        var timer u32 = 0
+        var old Option<media.Element> = .None
+        self.state.Edit(fn(&s playerState) void capture(&timer, &old) {
+            timer = s.timer
+            s.timer = 0
+            s.run += 1
+            s.playing = false
+            old = replace s.graph with .None
+        })
+        if timer != 0 {
+            discard sit.RemoveSource(timer)
+        }
+        match old {
+            Some(graph): { discard graph.SetState(.Null) }
+            None: {}
+        }
+    }
+
+    fn Stop(self) void { self.stopPipeline() }
+
+    fn Seek(self, frame i64) void {
+        if self.Playing() {
+            self.Play(frame)
+            return
+        }
+        self.SetPosition(frame)
+    }
+}
+
+fn sourceOf(s playerState) Option<Renderable> {
+    Ask<Renderable, Option<Renderable>>(s.source, .None, fn(source Renderable) Option<Renderable> { .Some(source.Clone()) })
+}
+
+fn pipelineOf(s playerState) Option<media.Element> {
+    Ask<media.Element, Option<media.Element>>(s.graph, .None, fn(graph media.Element) Option<media.Element> { .Some(graph.Share()) })
+}
+
+/// Decides the next block, or nothing at the end of the sound.
+fn nextStep(&s playerState) Option<feedStep> {
+    const source = sourceOf(s) else { return .None }
+    const loops = s.looping && s.loopEnd > s.loopStart
+    var limit = source.Frames()
+    if s.endless {
+        limit = 9223372036854775807
+    }
+    if s.stopAt >= 0 {
+        limit = minWide(limit, s.stopAt)
+    }
+    if loops {
+        limit = s.loopEnd
+    }
+    var count = minWide(2048, limit - s.cursor)
+    var rewind = false
+    if count <= 0 {
+        if !loops return .None
+        s.cursor = s.loopStart
+        rewind = true
+        count = minWide(2048, s.loopEnd - s.cursor)
+    }
+    .Some(feedStep { source = source cursor = s.cursor count = num.IntOf(count) rewind = rewind })
+}
+
+fn storeHook(hook Held<playerHook>, $work Option<fn(&Samples, i32, i64) void>) void {
+    var pending = playerHook { work = work }
+    hook.Edit(fn(&place playerHook) void capture(&pending) {
+        const fresh = replace pending.work with .None
+        place.work = fresh
+    })
+}
+
+fn runHook(hook Held<playerHook>, &buffer Samples, count i32, frame i64) void {
+    hook.Edit(fn(&place playerHook) void capture(&buffer, count, frame) {
+        Peek(place.work, fn(work fn(&Samples, i32, i64) void) void capture(&buffer, count, frame) { work(&buffer, count, frame) })
+    })
+}
+
+fn NewPlayer() Player {
+    Player {
+        state = Hold<playerState>(playerState {
+            source = .None
+            graph = .None
+            run = 0
+            playing = false
+            looping = false
+            endless = false
+            loopStart = 0
+            loopEnd = 0
+            stopAt = -1
+            position = 0
+            cursor = 0
+            pushed = 0
+            rate = 48000
+            channels = 2
+            played = col.NewVec<playedBlock>()
+            timer = 0
+        })
+        hook = Hold<playerHook>(playerHook { work = .None })
+        after = Hold<playerHook>(playerHook { work = .None })
+        Meter = NewLiveMeter(48000, 2)
+        Ended = NewSignal()
+        Tick = NewSignal()
+    }
+}

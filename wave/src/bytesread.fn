@@ -1,0 +1,45 @@
+package wave
+
+import sinty.numeric as num
+import std.text as text
+import texts
+
+fn little32(b Blob, at i64) u32 {
+    if at < 0 || at + 4 > b.Len() return 0
+    b.At(at) | (b.At(at + 1) << 8) | (b.At(at + 2) << 16) | (b.At(at + 3) << 24)
+}
+
+fn little16(b Blob, at i64) u32 {
+    if at < 0 || at + 2 > b.Len() return 0
+    b.At(at) | (b.At(at + 1) << 8)
+}
+
+fn big32(b Blob, at i64) u32 {
+    if at < 0 || at + 4 > b.Len() return 0
+    (b.At(at) << 24) | (b.At(at + 1) << 16) | (b.At(at + 2) << 8) | b.At(at + 3)
+}
+
+fn big64(b Blob, at i64) u64 {
+    (u64.From(big32(b, at)) << 32) | u64.From(big32(b, at + 4))
+}
+
+/// Reads text up to a zero byte or a length, trimmed.
+fn zeroText(b Blob, at i64, limit i64) String {
+    if at < 0 return ""
+    var end = at
+    while end - at < limit && end < b.Len() && b.At(end) != 0 {
+        end += 1
+    }
+    texts.Trim(b.Part(at, end).String())
+}
+
+/// Tells whether four bytes spell a chunk name.
+fn isTag(b Blob, at i64, name String) bool {
+    var index i64 = 0
+    const size = num.LongOf(text.ByteLen(name))
+    while index < size {
+        if at + index >= b.Len() || u64.From(b.At(at + index)) != texts.ByteAt(name, num.WideOf(index)) return false
+        index += 1
+    }
+    true
+}

@@ -1,0 +1,722 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.media as media
+import sinty.numeric as num
+import std.text as text
+import texts
+
+enum ExportFormat {
+    Wav
+    Bwf
+    Aiff
+    Caf
+    Flac
+    Mp3
+    Ogg
+    Opus
+    M4a
+}
+
+methods ExportFormat {
+    fn Extension(self) String {
+        match self {
+            Wav: "wav"
+            Bwf: "wav"
+            Aiff: "aiff"
+            Caf: "caf"
+            Flac: "flac"
+            Mp3: "mp3"
+            Ogg: "ogg"
+            Opus: "opus"
+            M4a: "m4a"
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Wav: "WAV"
+            Bwf: i18n.Tr("Broadcast Wave (BWF)")
+            Aiff: "AIFF"
+            Caf: i18n.Tr("Core Audio (CAF)")
+            Flac: "FLAC"
+            Mp3: "MP3"
+            Ogg: "Ogg Vorbis"
+            Opus: "Opus"
+            M4a: i18n.Tr("AAC (M4A)")
+        }
+    }
+
+    fn Id(self) String {
+        match self {
+            Bwf: "bwf"
+            _: self.Extension()
+        }
+    }
+
+    fn Lossless(self) bool {
+        match self {
+            Wav: true
+            Bwf: true
+            Aiff: true
+            Caf: true
+            Flac: true
+            _: false
+        }
+    }
+
+    /// Tells whether the encoder is installed.
+    fn Available(self) bool {
+        match self {
+            Flac: hasFactory("flacenc")
+            Mp3: hasFactory("lamemp3enc")
+            Ogg: hasFactory("vorbisenc") && hasFactory("oggmux")
+            Opus: hasFactory("opusenc") && hasFactory("oggmux")
+            M4a: !text.IsEmpty(aacEncoder()) && hasFactory("mp4mux")
+            _: true
+        }
+    }
+}
+
+fn hasFactory(name String) bool { !media.NewElement(name).IsNone() }
+
+/// The AAC encoder this system has, or an empty name.
+fn aacEncoder() String {
+    const known = ["fdkaacenc", "avenc_aac", "voaacenc", "faac"]
+    for name in known {
+        if hasFactory(name) return text.Copy(name)
+    }
+    ""
+}
+
+fn ExportFormats() col.Vec<ExportFormat> {
+    var list = col.NewVec<ExportFormat>()
+    const known [9]ExportFormat = [.Wav, .Bwf, .Aiff, .Caf, .Flac, .Mp3, .Ogg, .Opus, .M4a]
+    for format in known {
+        list.Push($format)
+    }
+    list
+}
+
+fn ExportFormatFrom(id String) ExportFormat {
+    var found ExportFormat = .Wav
+    ExportFormats().Each(fn(index i32, format ExportFormat) void capture(&found, id) {
+        discard index
+        if text.Equal(format.Id(), id) {
+            found = format
+        }
+    })
+    found
+}
+
+/// How a sound is written to a file; zero rate or channels keep those of the sound.
+struct ExportOptions implements col.Cloner<ExportOptions> {
+    Format ExportFormat
+    Bits i32
+    IsFloat bool
+    Dither bool
+    Rate i32
+    Channels i32
+    Bitrate i32
+    Metadata Metadata
+    Markers col.Vec<Marker>
+    Chapters bool
+    CueSheet bool
+    ChaptersJson bool
+    Start i64
+    End i64
+
+    fn Clone(self) ExportOptions {
+        ExportOptions {
+            Format = self.Format
+            Bits = self.Bits
+            IsFloat = self.IsFloat
+            Dither = self.Dither
+            Rate = self.Rate
+            Channels = self.Channels
+            Bitrate = self.Bitrate
+            Metadata = self.Metadata.Copy()
+            Markers = col.CloneVec(self.Markers)
+            Chapters = self.Chapters
+            CueSheet = self.CueSheet
+            ChaptersJson = self.ChaptersJson
+            Start = self.Start
+            End = self.End
+        }
+    }
+}
+
+fn NewExportOptions() ExportOptions {
+    ExportOptions {
+        Format = .Wav
+        Bits = 24
+        IsFloat = false
+        Dither = true
+        Rate = 0
+        Channels = 0
+        Bitrate = 192
+        Metadata = NewMetadata()
+        Markers = col.NewVec<Marker>()
+        Chapters = true
+        CueSheet = false
+        ChaptersJson = false
+        Start = 0
+        End = -1
+    }
+}
+
+/// Exports away from the interface and tells how far it is.
+struct Exporter {
+    Progress Signal
+    cancel Cancel
+
+    fn Cancel(self) void { self.cancel.Stop() }
+
+    fn Export(self, source Renderable, file String, options ExportOptions, $done fn($Result<void, Fault>) void) void {
+        const progress = self.Progress
+        const cancel = self.cancel.Clone()
+        const work = source.Clone()
+        const target = text.Copy(file)
+        const wanted = options.Clone()
+        RunFor<Result<void, Fault>>(
+            fn() Result<void, Fault> capture(progress, $cancel, $work, $target, $wanted) {
+                ExportFile(work, target, wanted, cancel, fn(fraction f64) void capture(progress) { progress.EmitReal(fraction) })
+            },
+            $done
+        )
+    }
+
+    fn drop(&self) void { self.Progress.Close() }
+}
+
+fn NewExporter() Exporter {
+    Exporter { Progress = NewSignal() cancel = NewCancel() }
+}
+
+fn chapterList(options ExportOptions, sourceRate i32, rate i32) col.Vec<Marker> {
+    var list = col.NewVec<Marker>()
+    options.Markers.Each(fn(index i32, known Marker) void capture(&list, options, sourceRate, rate) {
+        discard index
+        if known.Start < options.Start || (options.End >= 0 && known.Start >= options.End) return
+        var marker = known.Clone()
+        marker.Start = (known.Start - options.Start) * wide(rate) / wide(sourceRate)
+        marker.Length = known.Length * wide(rate) / wide(sourceRate)
+        list.Push($marker)
+    })
+    list.Sort(CompareMarkers)
+    list
+}
+
+/// Writes a sound to a file. It blocks: call it from a worker.
+fn ExportFile(source Renderable, file String, options ExportOptions, cancel Cancel, report fn(f64) void) Result<void, Fault> {
+    const sourceRate = source.Rate()
+    const sourceChannels = source.Channels()
+    const rate = options.Rate if options.Rate > 0 else sourceRate
+    const channels = options.Channels if options.Channels > 0 else sourceChannels
+    const total = source.Frames()
+    const first = clampWide(options.Start, 0, total)
+    var last = total
+    if options.End >= 0 {
+        last = clampWide(options.End, first, total)
+    }
+    const markers = chapterList(options, sourceRate, rate)
+    const expected = (last - first) * wide(rate) / wide(sourceRate)
+    var feed = match newBlockFeed(source, first, last, rate, channels) {
+        Ok(made): made
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    const outcome = match writerKind(options.Format) {
+        Some(kind): exportPcm(&feed, kind, file, options, rate, channels, markers, expected, cancel, report)
+        None: encodeStream(&feed, file, options, rate, channels, markers, expected, cancel, report)
+    }
+    feed.Stop()
+    match outcome {
+        Err(fault): {
+            removeFile(file)
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    if options.CueSheet {
+        match WriteCue(file, baseName(file), options.Format, options.Metadata, markers, rate) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+    }
+    if options.ChaptersJson {
+        match WriteChaptersJson(file + ".chapters.json", markers, rate) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+    }
+    report(1.0)
+    .Ok
+}
+
+fn writerKind(format ExportFormat) Option<TargetKind> {
+    match format {
+        Wav: .Some(.Wav)
+        Bwf: .Some(.Wav)
+        Aiff: .Some(.Aiff)
+        Caf: .Some(.Caf)
+        _: .None
+    }
+}
+
+fn exportPcm(&feed blockFeed, kind TargetKind, file String, options ExportOptions, rate i32, channels i32, markers col.Vec<Marker>, expected i64, cancel Cancel, report fn(f64) void) Result<void, Fault> {
+    var target = NewAudioTarget(kind)
+    target.Broadcast = options.Format == .Bwf
+    target.Bits = 32 if options.IsFloat else options.Bits
+    target.IsFloat = options.IsFloat
+    target.Dither = options.Dither
+    target.Metadata = options.Metadata.Copy()
+    if options.Chapters {
+        target.Markers = col.CloneVec(markers)
+    }
+    match target.Open(file, rate, channels) {
+        Err(fault): {
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    while true {
+        const block = feed.Next() else { break }
+        if cancel.Stopped() return .Err(CancelledFault())
+        match target.Write(block, block.Len() / wide(channels)) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+        report(realOf(target.Written) / realOf(maxWide(1, expected)))
+    }
+    target.Close()
+}
+
+fn rawCaps(rate i32, channels i32, masked bool) String {
+    const head = "audio/x-raw,format=F32LE,layout=interleaved,rate=" + wholeInt(rate) + ",channels=" + wholeInt(channels)
+    if !masked || channels <= 2 return head
+    head + ",channel-mask=(bitmask)0x" + texts.FormatUnsigned(u64.From(ChannelMask(channels)), 16)
+}
+
+fn encoderChain(options ExportOptions) String {
+    const thousands = wholeInt(options.Bitrate * 1000)
+    match options.Format {
+        Flac: {
+            const width = "S16LE" if options.Bits == 16 else "S24_32LE"
+            "audioconvert dithering=none noise-shaping=none ! audio/x-raw,format=" + width + " ! flacenc name=enc quality=8 ! filesink name=out"
+        }
+        Mp3: {
+            const muxer = "xingmux ! " if hasFactory("xingmux") else ""
+            "audioconvert ! lamemp3enc name=enc target=bitrate cbr=false bitrate=" + wholeInt(options.Bitrate) + " ! " + muxer + "filesink name=out"
+        }
+        Ogg: "audioconvert ! vorbisenc name=enc bitrate=" + thousands + " ! oggmux ! filesink name=out"
+        Opus: "audioconvert ! audioresample ! audio/x-raw,rate=48000 ! opusenc name=enc bitrate=" + thousands + " ! oggmux ! filesink name=out"
+        _: "audioconvert ! " + filled(aacEncoder(), "voaacenc") + " name=enc bitrate=" + thousands + " ! mp4mux name=mux ! filesink name=out"
+    }
+}
+
+/// Time of a frame in nanoseconds.
+fn nanoseconds(frame i64, rate i32) i64 {
+    const base = wide(rate)
+    frame / base * 1000000000 + frame % base * 1000000000 / base
+}
+
+fn pushFrames(target media.Element, block Samples, channels i32, start i64, rate i32) bool {
+    const frames = block.Len() / wide(channels)
+    const pts = nanoseconds(start, rate)
+    const duration = nanoseconds(start + frames, rate) - pts
+    // SAFETY: the block stays alive during the call, which copies it.
+    unsafe {
+        const address = u64.From(pointerAddress(pointerCast<*const void>(block.at(0))))
+        return target.PushMemory(address, num.WideOf(block.Len() * 4), num.WideOf(pts), num.WideOf(duration))
+    }
+}
+
+fn padded(value i32) String { zeroed(wide(value), 3) }
+
+fn encodeStream(&feed blockFeed, file String, options ExportOptions, rate i32, channels i32, markers col.Vec<Marker>, expected i64, cancel Cancel, report fn(f64) void) Result<void, Fault> {
+    const mp3 = options.Format == .Mp3
+    const written = file + ".part" if mp3 else text.Copy(file)
+    if !options.Format.Available() {
+        return .Err(FaultOf(i18n.Fill1(i18n.Tr("%s export needs an encoder that is not installed"), options.Format.Label())))
+    }
+    const graph = match media.ParsePipeline("appsrc name=src format=time ! " + encoderChain(options)) {
+        Ok(made): made
+        Err(problem): {
+            return .Err(FaultOf($problem))
+        }
+    }
+    const input = graph.Find("src") else { return .Err(FaultOf("no encoder input")) }
+    const output = graph.Find("out") else { return .Err(FaultOf("no encoder output")) }
+    const bus = graph.Bus() else { return .Err(FaultOf("no encoder bus")) }
+    discard input.Set("caps", rawCaps(rate, channels, true))
+    discard input.SetFlag("block", true)
+    discard input.SetWhole("max-bytes", wide(rate) * wide(channels) * 4)
+    discard output.SetText("location", written)
+    if !mp3 {
+        tagEncoder(graph, options, markers, rate)
+    }
+    discard graph.SetState(.Playing)
+    var pushed i64 = 0
+    const outcome = runEncoder(&feed, input, bus, rate, channels, expected, &pushed, cancel, report)
+    discard graph.SetState(.Null)
+    match outcome {
+        Err(fault): {
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    if !mp3 return .Ok
+    const sound = match readAll(written) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    removeFile(written)
+    var chapters = col.NewVec<Marker>()
+    if options.Chapters {
+        chapters = col.CloneVec(markers)
+    }
+    var tagged = BuildId3(options.Metadata, chapters, rate, pushed)
+    tagged.Append(sound)
+    writeAll(file, tagged)
+}
+
+fn tagEncoder(graph media.Element, options ExportOptions, markers col.Vec<Marker>, rate i32) void {
+    const names = ["enc", "mux"]
+    for name in names {
+        match graph.Find(name) {
+            None: {}
+            Some(element): {
+                const tags = options.Metadata.Tags()
+                var index = 0
+                while index + 1 < tags.Len() {
+                    discard element.AddTag(tags.At(index), tags.At(index + 1), false)
+                    index += 2
+                }
+                const spoken = options.Format == .Flac || options.Format == .Ogg || options.Format == .Opus
+                if options.Chapters && spoken {
+                    markers.Each(fn(place i32, marker Marker) void capture(element, rate) {
+                        const head = "CHAPTER" + padded(place + 1)
+                        discard element.AddTag("extended-comment", head + "=" + ClockTime(marker.Start, rate), true)
+                        discard element.AddTag("extended-comment", head + "NAME=" + marker.Name, true)
+                    })
+                }
+            }
+        }
+    }
+}
+
+fn runEncoder(&feed blockFeed, input media.Element, bus media.Bus, rate i32, channels i32, expected i64, &pushed i64, cancel Cancel, report fn(f64) void) Result<void, Fault> {
+    while true {
+        const block = feed.Next() else { break }
+        if cancel.Stopped() return .Err(CancelledFault())
+        const taken = pushFrames(input, block, channels, pushed, rate)
+        pushed += block.Len() / wide(channels)
+        if !taken break
+        report(num.Min(0.99, realOf(pushed) / realOf(maxWide(1, expected))))
+        match busFault(bus) {
+            Some(fault): {
+                return .Err(fault)
+            }
+            None: {}
+        }
+    }
+    discard input.PushEnd()
+    var left = 240
+    while left > 0 {
+        left -= 1
+        match bus.PopOutcome(500000000) {
+            None: {}
+            Some(message): {
+                const name = message.Name()
+                if text.Equal(name, "error") return .Err(FaultOf(text.Copy(message.Problem().Text)))
+                if text.Equal(name, "eos") return .Ok
+            }
+        }
+    }
+    .Err(FaultOf(i18n.Tr("The encoder did not finish")))
+}
+
+fn busFault(bus media.Bus) Option<Fault> {
+    while true {
+        const message = bus.Pop(0) else { return .None }
+        if text.Equal(message.Name(), "error") return .Some(FaultOf(text.Copy(message.Problem().Text)))
+    }
+    .None
+}
+
+/// Reads a sound block by block at another rate and layout.
+struct blockFeed {
+    source Renderable
+    position i64
+    end i64
+    rate i32
+    channels i32
+    converter Option<converterEnds>
+    finished bool
+    fed i64
+
+    fn renderNext(&self) Option<Samples> {
+        if self.position >= self.end return .None
+        const count = minWide(8192, self.end - self.position)
+        var block = NewFrames(count, self.source.Channels())
+        self.source.Render(self.position, num.IntOf(count), &block)
+        self.position += count
+        .Some(block)
+    }
+
+    fn Next(&self) Option<Samples> {
+        if self.converter.IsNone() return self.renderNext()
+        while true {
+            match self.pull() {
+                Some(block): {
+                    return .Some(block)
+                }
+                None: {}
+            }
+            if self.finished return .None
+            const fresh = self.renderNext()
+            const rate = self.source.Rate()
+            const channels = self.source.Channels()
+            match fresh {
+                None: {
+                    Peek(self.converter, fn(ends converterEnds) void { discard ends.input.PushEnd() })
+                    self.finished = true
+                }
+                Some(block): {
+                    const fed = self.fed
+                    Peek(self.converter, fn(ends converterEnds) void capture(block, channels, fed, rate) {
+                        discard pushFrames(ends.input, block, channels, fed, rate)
+                    })
+                    self.fed += block.Len() / wide(channels)
+                }
+            }
+        }
+        .None
+    }
+
+    fn pull(self) Option<Samples> {
+        const patience i64 = 2000000000 if self.finished else 0
+        Ask<converterEnds, Option<Samples>>(self.converter, .None, fn(ends converterEnds) Option<Samples> capture(patience) {
+            while true {
+                const sample = ends.output.Pull(patience) else { return .None }
+                const block = sampleFrames(sample)
+                if block.Len() > 0 return .Some(block)
+            }
+            .None
+        })
+    }
+
+    fn Stop(&self) void {
+        Peek(self.converter, fn(ends converterEnds) void { discard ends.graph.SetState(.Null) })
+        self.converter = .None
+    }
+}
+
+struct converterEnds {
+    graph media.Element
+    input media.Element
+    output media.Element
+}
+
+/// The samples of a buffer that holds 32 bit floats.
+fn sampleFrames(sample media.Sample) Samples {
+    const count = num.LongOf(sample.Size()) / 4
+    var block = NewSamples(count)
+    discard sample.WithData(fn(address u64, size u64) bool capture(&block) {
+        const kept = minWide(block.Len(), num.LongOf(size) / 4)
+        // SAFETY: the data stays mapped during the call and both runs hold the samples.
+        unsafe { copyMemory(pointerCast<*void>(block.at(0)), pointerFromAddress<*const void>(usize.From(address)), asSize(kept * 4)) }
+        true
+    })
+    block
+}
+
+fn newBlockFeed(source Renderable, start i64, end i64, rate i32, channels i32) Result<blockFeed, Fault> {
+    source.SeekHint(start)
+    var converter Option<converterEnds> = .None
+    if rate != source.Rate() || channels != source.Channels() {
+        const description = "appsrc name=src format=time block=true ! audioconvert ! audioresample quality=10 ! " + rawCaps(rate, channels, false) + " ! appsink name=sink sync=false"
+        const graph = match media.ParsePipeline(description) {
+            Ok(made): made
+            Err(problem): {
+                return .Err(FaultOf($problem))
+            }
+        }
+        const input = graph.Find("src") else { return .Err(FaultOf("no converter input")) }
+        const output = graph.Find("sink") else { return .Err(FaultOf("no converter output")) }
+        discard input.Set("caps", rawCaps(source.Rate(), source.Channels(), false))
+        discard input.SetWhole("max-bytes", 8192 * wide(source.Channels()) * 16)
+        discard graph.SetState(.Playing)
+        converter = .Some(converterEnds { graph = graph input = input output = output })
+    }
+    .Ok(blockFeed {
+        source = source.Clone()
+        position = start
+        end = end
+        rate = rate
+        channels = channels
+        converter = converter
+        finished = false
+        fed = 0
+    })
+}
+
+fn syncSafe(&w Blob, value u32) void {
+    w.U8((value >> 21) & 0x7F)
+    w.U8((value >> 14) & 0x7F)
+    w.U8((value >> 7) & 0x7F)
+    w.U8(value & 0x7F)
+}
+
+fn addFrame(&w Blob, id String, body Blob) void {
+    w.Tag(id)
+    syncSafe(&w, num.UnsignedOf(body.Len()))
+    w.U16(0)
+    w.Append(body)
+}
+
+fn addTextFrame(&w Blob, id String, value String) void {
+    var body = NewBlob(true)
+    body.U8(3)
+    body.Text(value)
+    addFrame(&w, id, body)
+}
+
+/// Builds the ID3 tag of an MP3 file.
+fn BuildId3(m Metadata, chapters col.Vec<Marker>, rate i32, total i64) Blob {
+    var frames = NewBlob(true)
+    const ids = ["TIT2", "TPE1", "TALB", "TCON", "TDRC", "TRCK", "TCOP", "TSRC", "TSSE"]
+    const values = [
+        text.Copy(m.Title),
+        text.Copy(m.Artist),
+        text.Copy(m.Album),
+        text.Copy(m.Genre),
+        text.Copy(m.Year),
+        text.Copy(m.Track),
+        text.Copy(m.Copyright),
+        text.Copy(m.Isrc),
+        "Singularity Wave"
+    ]
+    var field = 0
+    while field < 9 {
+        const place = asSize(wide(field))
+        if !text.IsEmpty(values[place]) {
+            addTextFrame(&frames, ids[place], values[place])
+        }
+        field += 1
+    }
+    if !text.IsEmpty(m.Comment) {
+        var body = NewBlob(true)
+        body.U8(3)
+        body.Text("eng")
+        body.U8(0)
+        body.Text(m.Comment)
+        addFrame(&frames, "COMM", body)
+    }
+    const count = num.MinInt(chapters.Len(), 255)
+    if count > 0 {
+        var toc = NewBlob(true)
+        toc.Text("toc")
+        toc.U8(0)
+        toc.U8(3)
+        toc.U8(num.UnsignedOf(wide(count)))
+        var index = 0
+        while index < count {
+            toc.Text("chp" + wholeInt(index))
+            toc.U8(0)
+            index += 1
+        }
+        addFrame(&frames, "CTOC", toc)
+        index = 0
+        while index < count {
+            const chapter = col.At(chapters, index)
+            var end = total
+            if index + 1 < chapters.Len() {
+                end = col.At(chapters, index + 1).Start
+            }
+            if chapter.Length > 0 {
+                end = chapter.End()
+            }
+            var body = NewBlob(true)
+            body.Text("chp" + wholeInt(index))
+            body.U8(0)
+            body.U32(num.UnsignedOf(chapter.Start * 1000 / wide(rate)))
+            body.U32(num.UnsignedOf(end * 1000 / wide(rate)))
+            body.U32(0xFFFFFFFF)
+            body.U32(0xFFFFFFFF)
+            addTextFrame(&body, "TIT2", chapter.Name)
+            addFrame(&frames, "CHAP", body)
+            index += 1
+        }
+    }
+    var head = NewBlob(true)
+    head.Text("ID3")
+    head.U8(4)
+    head.U8(0)
+    head.U8(0)
+    syncSafe(&head, num.UnsignedOf(frames.Len() + 512))
+    head.Append(frames)
+    head.Zeros(512)
+    head
+}
+
+fn id3Size(b Blob, at i64, version i64) i64 {
+    if version >= 4 return byteAt(b, at) * 2097152 + byteAt(b, at + 1) * 16384 + byteAt(b, at + 2) * 128 + byteAt(b, at + 3)
+    byteAt(b, at) * 16777216 + byteAt(b, at + 1) * 65536 + byteAt(b, at + 2) * 256 + byteAt(b, at + 3)
+}
+
+/// Reads the chapters of an ID3 tag.
+fn ReadId3Chapters(file String, rate i32) col.Vec<Marker> {
+    var list = col.NewVec<Marker>()
+    const data = readAll(file) else { return list }
+    if data.Len() < 10 || !isTag(data, 0, "ID3") return list
+    const version = byteAt(data, 3)
+    const end = minWide(10 + id3Size(data, 6, 4), data.Len())
+    var position i64 = 10
+    while position + 10 <= end && byteAt(data, position) != 0 {
+        const size = id3Size(data, position + 4, version)
+        const body = position + 10
+        if isTag(data, position, "CHAP") && body + size <= end {
+            list.Push(readChapter(data, body, size, version, rate))
+        }
+        position = body + size
+    }
+    list
+}
+
+fn readChapter(data Blob, body i64, size i64, version i64, rate i32) Marker {
+    const end = body + size
+    var at = body
+    while at < end && byteAt(data, at) != 0 {
+        at += 1
+    }
+    at += 1
+    if at + 16 > data.Len() return MarkerOf("", 0, 0, "chapter")
+    const start = i64.From(big32(data, at))
+    const stop = i64.From(big32(data, at + 4))
+    at += 16
+    var name = ""
+    while at + 10 <= end {
+        const length = id3Size(data, at + 4, version)
+        if isTag(data, at, "TIT2") && length > 1 {
+            var last = at + 11
+            while last < at + 10 + length && byteAt(data, last) != 0 {
+                last += 1
+            }
+            name = data.Part(at + 11, last).String()
+        }
+        at += 10 + length
+    }
+    MarkerOf($name, start * wide(rate) / 1000, (stop - start) * wide(rate) / 1000, "chapter")
+}

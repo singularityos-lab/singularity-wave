@@ -1,0 +1,183 @@
+package wave
+
+import sinty.collections as col
+import sinty.json as js
+import sinty.numeric as num
+import std.json as tree
+import std.text as text
+
+/// A control a plugin declares.
+struct PluginParamInfo implements col.Cloner<PluginParamInfo> {
+    Id String
+    Label String
+    Min f64
+    Max f64
+    Fallback f64
+    Toggle bool
+    Logarithmic bool
+    Integer bool
+    Choices col.Vec<String>
+    ChoiceValues col.Vec<f64>
+
+    fn Clone(self) PluginParamInfo {
+        var values = col.NewVec<f64>()
+        self.ChoiceValues.Each(fn(index i32, value f64) void capture(&values) {
+            discard index
+            values.Push(value)
+        })
+        PluginParamInfo {
+            Id = text.Copy(self.Id)
+            Label = text.Copy(self.Label)
+            Min = self.Min
+            Max = self.Max
+            Fallback = self.Fallback
+            Toggle = self.Toggle
+            Logarithmic = self.Logarithmic
+            Integer = self.Integer
+            Choices = col.CloneTexts(self.Choices)
+            ChoiceValues = values
+        }
+    }
+
+    /// Position of the choice closest to a value.
+    fn choiceIndex(self, value f64) i32 {
+        var best = 0
+        var distance = num.MaxReal()
+        self.ChoiceValues.Each(fn(index i32, known f64) void capture(&best, &distance, value) {
+            const gap = num.Abs(known - value)
+            if gap < distance {
+                distance = gap
+                best = index
+            }
+        })
+        best
+    }
+
+    fn toPlugin(self, value f64) f64 {
+        if self.Toggle return num.Real(flagOf(value >= 0.5))
+        if self.Choices.Len() > 0 {
+            return col.RealAt(self.ChoiceValues, num.ClampInt(num.RoundInt(value), 0, self.ChoiceValues.Len() - 1))
+        }
+        if self.Integer return num.Round(value)
+        value
+    }
+
+    fn fromPlugin(self, value f64) f64 {
+        if self.Toggle return num.Real(flagOf(value >= 0.5))
+        if self.Choices.Len() > 0 return num.Real(self.choiceIndex(value))
+        num.Clamp(value, self.Min, self.Max)
+    }
+}
+
+fn pluginParamFrom($source own tree.Object) PluginParamInfo {
+    var object = source
+    const id = js.TakeText(&object, "id", "")
+    const label = js.TakeText(&object, "label", id)
+    const low = takeReal(&object, "min", 0.0)
+    var labels = col.NewVec<String>()
+    var values = col.NewVec<f64>()
+    eachItem(js.TakeArray(&object, "choices"), fn($item tree.Value) void capture(&labels) {
+        const found = js.TextOf(item) else { return }
+        labels.Push($found)
+    })
+    eachItem(js.TakeArray(&object, "values"), fn($item tree.Value) void capture(&values) { values.Push(js.DoubleOf(item)) })
+    if labels.Len() != values.Len() {
+        labels.Clear()
+        values.Clear()
+    }
+    PluginParamInfo {
+        Id = id
+        Label = label
+        Min = low
+        Max = takeReal(&object, "max", 1.0)
+        Fallback = takeReal(&object, "default", low)
+        Toggle = js.TakeBool(&object, "toggle", false)
+        Logarithmic = js.TakeBool(&object, "log", false)
+        Integer = js.TakeBool(&object, "integer", false)
+        Choices = labels
+        ChoiceValues = values
+    }
+}
+
+/// Hands every value of an array to a visitor.
+fn eachItem($source Option<own tree.Array>, visit fn($tree.Value) void) void {
+    const given = source else { return }
+    var items = given
+    while true {
+        const item = items.PopFront() else { return }
+        visit($item)
+    }
+}
+
+/// Hands every object of an array to a visitor.
+fn eachObject($source Option<own tree.Array>, visit fn($own tree.Object) void) void {
+    eachItem($source, fn($item tree.Value) void capture(visit) {
+        match item {
+            Object(object): visit($object)
+            _: {}
+        }
+    })
+}
+
+/// An audio plugin found on this computer.
+struct PluginInfo implements col.Cloner<PluginInfo> {
+    Kind String
+    Name String
+    Format String
+    Vendor String
+    Path String
+    AudioInputs i32
+    AudioOutputs i32
+    HasNativeUi bool
+    Unsupported String
+    Params col.Vec<PluginParamInfo>
+
+    fn Clone(self) PluginInfo {
+        PluginInfo {
+            Kind = text.Copy(self.Kind)
+            Name = text.Copy(self.Name)
+            Format = text.Copy(self.Format)
+            Vendor = text.Copy(self.Vendor)
+            Path = text.Copy(self.Path)
+            AudioInputs = self.AudioInputs
+            AudioOutputs = self.AudioOutputs
+            HasNativeUi = self.HasNativeUi
+            Unsupported = text.Copy(self.Unsupported)
+            Params = cloneParams(self.Params)
+        }
+    }
+
+    fn Uri(self) String {
+        if starts(self.Kind, "lv2:") return part(self.Kind, 4, num.LongOf(text.ByteLen(self.Kind)))
+        text.Copy(self.Kind)
+    }
+}
+
+fn cloneParams(source col.Vec<PluginParamInfo>) col.Vec<PluginParamInfo> {
+    var result = col.NewVec<PluginParamInfo>()
+    source.Each(fn(index i32, param PluginParamInfo) void capture(&result) {
+        discard index
+        result.Push(param.Clone())
+    })
+    result
+}
+
+fn pluginFrom($source own tree.Object) PluginInfo {
+    var object = source
+    const kind = js.TakeText(&object, "kind", "")
+    const name = js.TakeText(&object, "name", kind)
+    var params = col.NewVec<PluginParamInfo>()
+    eachObject(js.TakeArray(&object, "params"), fn($item own tree.Object) void capture(&params) { params.Push(pluginParamFrom($item)) })
+    PluginInfo {
+        Kind = kind
+        Name = name
+        Format = js.TakeText(&object, "format", "")
+        Vendor = js.TakeText(&object, "vendor", "")
+        Path = js.TakeText(&object, "path", "")
+        AudioInputs = num.IntOf(js.TakeInt(&object, "audio_inputs", 0))
+        AudioOutputs = num.IntOf(js.TakeInt(&object, "audio_outputs", 0))
+        HasNativeUi = js.TakeBool(&object, "native_ui", false)
+        Unsupported = js.TakeText(&object, "unsupported", "")
+        Params = params
+    }
+}

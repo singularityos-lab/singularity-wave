@@ -1,0 +1,1006 @@
+package wave
+
+import gvariant as gv
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import std.json as tree
+import std.text as text
+
+/// Something that can be played, measured or exported.
+enum Renderable {
+    Wave(Document)
+    Mix(Session)
+}
+
+methods Renderable {
+    fn Clone(self) Renderable {
+        match self {
+            Wave(doc): .Wave(doc.Clone())
+            Mix(session): .Mix(session.Clone())
+        }
+    }
+
+    fn Rate(self) i32 {
+        match self {
+            Wave(doc): doc.Rate()
+            Mix(session): session.Rate()
+        }
+    }
+
+    fn Channels(self) i32 {
+        match self {
+            Wave(doc): doc.Channels()
+            Mix(session): session.Channels()
+        }
+    }
+
+    fn Frames(self) i64 {
+        match self {
+            Wave(doc): doc.Length()
+            Mix(session): session.Length()
+        }
+    }
+
+    fn Render(self, start i64, frames i32, &dest Samples) void {
+        match self {
+            Wave(doc): doc.Render(start, wide(frames), &dest, 0)
+            Mix(session): session.Mixer.Render(start, frames, &dest)
+        }
+    }
+
+    fn SeekHint(self, frame i64) void {
+        discard frame
+        match self {
+            Wave(doc): { discard doc.Key() }
+            Mix(session): session.Mixer.Reset()
+        }
+    }
+
+    fn Key(self) u64 {
+        match self {
+            Wave(doc): doc.Key()
+            Mix(session): session.Key()
+        }
+    }
+}
+
+/// A run of a sound, or of silence when there is no source.
+struct Segment implements col.Cloner<Segment> {
+    Source Option<PcmSource>
+    Offset i64
+    Length i64
+
+    fn Clone(self) Segment { self.Slice(0, self.Length) }
+
+    fn Slice(self, from i64, count i64) Segment {
+        Segment { Source = cloneSource(self.Source) Offset = self.Offset + from Length = count }
+    }
+
+    fn follows(self, last Segment) bool {
+        if last.Source.IsNone() return self.Source.IsNone()
+        sameSource(last.Source, self.Source) && last.Offset + last.Length == self.Offset
+    }
+}
+
+fn sameSource(a Option<PcmSource>, b Option<PcmSource>) bool {
+    const wanted = Ask<PcmSource, u64>(a, 0, fn(source PcmSource) u64 { source.Key() })
+    Ask<PcmSource, bool>(b, false, fn(source PcmSource) bool capture(wanted) { source.Key() == wanted })
+}
+
+fn cloneSource(source Option<PcmSource>) Option<PcmSource> {
+    match source {
+        Some(held): .Some(held.Clone())
+        None: .None
+    }
+}
+
+fn SilentSegment(length i64) Segment {
+    Segment { Source = .None Offset = 0 Length = length }
+}
+
+fn SegmentOf(source PcmSource, offset i64, length i64) Segment {
+    Segment { Source = .Some(source.Clone()) Offset = offset Length = length }
+}
+
+fn oneSegment($segment Segment) col.Vec<Segment> {
+    var list = col.NewVec<Segment>()
+    list.Push($segment)
+    list
+}
+
+/// One state of the edit history.
+struct Snapshot {
+    Label String
+    Segments col.Vec<Segment>
+    Markers col.Vec<Marker>
+}
+
+struct documentState {
+    path String
+    title String
+    rate i32
+    channels i32
+    length i64
+    metadata Metadata
+    modified bool
+    markers col.Vec<Marker>
+    history col.Vec<Snapshot>
+    index i32
+    transcript String
+    video bool
+    segments col.Vec<Segment>
+    changed Signal
+    markersChanged Signal
+
+    fn drop(&self) void {
+        self.changed.Close()
+        self.markersChanged.Close()
+    }
+
+    fn recount(&self) void {
+        var total i64 = 0
+        self.segments.Each(fn(index i32, segment Segment) void capture(&total) {
+            discard index
+            total += segment.Length
+        })
+        self.length = total
+    }
+
+    fn cut(self, from i64, to i64) col.Vec<Segment> {
+        var result = col.NewVec<Segment>()
+        var position i64 = 0
+        self.segments.Each(fn(index i32, segment Segment) void capture(&result, &position, from, to) {
+            discard index
+            const end = position + segment.Length
+            if end > from && position < to {
+                const first = maxWide(from, position)
+                const last = minWide(to, end)
+                result.Push(segment.Slice(first - position, last - first))
+            }
+            position = end
+        })
+        result
+    }
+
+    fn render(self, start i64, frames i64, &dest Samples, destFrame i64) void {
+        const channels = self.channels
+        const end = start + frames
+        var position i64 = 0
+        self.segments.Each(fn(index i32, segment Segment) void capture(&dest, &position, start, end, channels, destFrame) {
+            discard index
+            const segmentEnd = position + segment.Length
+            if position < end && segmentEnd > start {
+                const first = maxWide(start, position)
+                const last = minWide(end, segmentEnd)
+                const offset = segment.Offset + (first - position)
+                Peek(segment.Source, fn(source PcmSource) void capture(&dest, first, last, offset, destFrame, start, channels) {
+                    source.Read(offset, last - first, &dest, destFrame + first - start, channels)
+                })
+            }
+            position = segmentEnd
+        })
+    }
+
+    fn checkpoint(&self, label String) void {
+        self.history.Truncate(self.index + 1)
+        self.history.Push(Snapshot {
+            Label = text.Copy(label)
+            Segments = col.CloneVec(self.segments)
+            Markers = col.CloneVec(self.markers)
+        })
+        self.index = self.history.Len() - 1
+    }
+
+    /// Moves the markers after a change; tells whether any could move.
+    fn shiftMarkers(&self, from i64, to i64, inserted i64) bool {
+        const delta = inserted - (to - from)
+        if delta == 0 return false
+        var keep = col.NewVec<Marker>()
+        self.markers.Each(fn(index i32, known Marker) void capture(&keep, from, to, inserted, delta) {
+            discard index
+            var marker = known.Clone()
+            const inside = marker.Start >= from && delta < 0 && marker.Start < to
+            if inside {
+                if inserted == 0 && !marker.IsRange() return
+                marker.Start = from
+            }
+            if known.Start >= to {
+                marker.Start = known.Start + delta
+            }
+            if marker.IsRange() && marker.End() > from && marker.Start < from {
+                const change = delta if marker.End() >= to else from - marker.End()
+                marker.Length = maxWide(0, marker.Length + change)
+            }
+            keep.Push($marker)
+        })
+        self.markers = keep
+        true
+    }
+}
+
+fn merged(list col.Vec<Segment>) col.Vec<Segment> {
+    var result = col.NewVec<Segment>()
+    list.Each(fn(index i32, segment Segment) void capture(&result) {
+        discard index
+        const last = result.Len() - 1
+        var joinedUp = false
+        if last >= 0 {
+            result.Edit(last, fn(&before Segment) void capture(&joinedUp, segment) {
+                if segment.follows(before) {
+                    before.Length += segment.Length
+                    joinedUp = true
+                }
+            })
+        }
+        if !joinedUp {
+            result.Push(segment.Clone())
+        }
+    })
+    result
+}
+
+/// A sound opened for editing. Copies of the handle reach the same document.
+struct Document implements col.Cloner<Document> {
+    state Held<documentState>
+    Rack EffectRack
+    Noise NoiseCapture
+    Changed Signal
+    MarkersChanged Signal
+
+    fn Clone(self) Document {
+        Document {
+            state = self.state.Clone()
+            Rack = self.Rack.Clone()
+            Noise = self.Noise.Clone()
+            Changed = self.Changed
+            MarkersChanged = self.MarkersChanged
+        }
+    }
+
+    fn Same(self, other Document) bool { self.state.Same(other.state) }
+
+    fn Key(self) u64 { self.state.Id }
+
+    fn Path(self) String { Look<documentState, String>(self.state, fn(s documentState) String { text.Copy(s.path) }) }
+
+    fn SetPath(self, path String) void {
+        self.state.Edit(fn(&s documentState) void capture(path) { s.path = text.Copy(path) })
+    }
+
+    fn Title(self) String { Look<documentState, String>(self.state, fn(s documentState) String { text.Copy(s.title) }) }
+
+    fn SetTitle(self, title String) void {
+        self.state.Edit(fn(&s documentState) void capture(title) { s.title = text.Copy(title) })
+    }
+
+    fn Rate(self) i32 { Look<documentState, i32>(self.state, fn(s documentState) i32 { s.rate }) }
+
+    fn Channels(self) i32 { Look<documentState, i32>(self.state, fn(s documentState) i32 { s.channels }) }
+
+    fn Length(self) i64 { Look<documentState, i64>(self.state, fn(s documentState) i64 { s.length }) }
+
+    fn Metadata(self) Metadata {
+        Look<documentState, Metadata>(self.state, fn(s documentState) Metadata { s.metadata.Copy() })
+    }
+
+    fn SetMetadata(self, metadata Metadata) void {
+        self.state.Edit(fn(&s documentState) void capture(metadata) { s.metadata = metadata.Copy() })
+    }
+
+    fn Modified(self) bool { Look<documentState, bool>(self.state, fn(s documentState) bool { s.modified }) }
+
+    fn SetModified(self, modified bool) void {
+        self.state.Edit(fn(&s documentState) void capture(modified) { s.modified = modified })
+    }
+
+    fn Transcript(self) String {
+        Look<documentState, String>(self.state, fn(s documentState) String { text.Copy(s.transcript) })
+    }
+
+    fn SetTranscript(self, transcript String) void {
+        self.state.Edit(fn(&s documentState) void capture(transcript) { s.transcript = text.Copy(transcript) })
+    }
+
+    fn HasVideo(self) bool { Look<documentState, bool>(self.state, fn(s documentState) bool { s.video }) }
+
+    fn SetHasVideo(self, video bool) void {
+        self.state.Edit(fn(&s documentState) void capture(video) { s.video = video })
+    }
+
+    fn MarkerVec(self) col.Vec<Marker> {
+        Look<documentState, col.Vec<Marker>>(self.state, fn(s documentState) col.Vec<Marker> { col.CloneVec(s.markers) })
+    }
+
+    /// Replaces the markers without touching the history.
+    fn SetMarkers(self, markers col.Vec<Marker>) void {
+        self.state.Edit(fn(&s documentState) void capture(markers) { s.markers = col.CloneVec(markers) })
+    }
+
+    /// Changes a marker without touching the history.
+    fn EditMarker(self, index i32, change fn(&Marker) void) void {
+        self.state.Edit(fn(&s documentState) void capture(index, change) {
+            if index >= 0 && index < s.markers.Len() {
+                s.markers.Edit(index, change)
+            }
+        })
+    }
+
+    fn SegmentVec(self) col.Vec<Segment> {
+        Look<documentState, col.Vec<Segment>>(self.state, fn(s documentState) col.Vec<Segment> { col.CloneVec(s.segments) })
+    }
+
+    fn LabelVec(self) col.Vec<String> {
+        Look<documentState, col.Vec<String>>(self.state, fn(s documentState) col.Vec<String> {
+            var labels = col.NewVec<String>()
+            s.history.Each(fn(index i32, snapshot Snapshot) void capture(&labels) {
+                discard index
+                labels.Push(text.Copy(snapshot.Label))
+            })
+            labels
+        })
+    }
+
+    fn HistoryIndex(self) i32 { Look<documentState, i32>(self.state, fn(s documentState) i32 { s.index }) }
+
+    /// Renders frames into a buffer, silence outside the sound.
+    fn Render(self, start i64, frames i64, &dest Samples, destFrame i64) void {
+        const channels = wide(self.Channels())
+        dest.silenceFrom(destFrame * channels, frames * channels)
+        self.state.Edit(fn(&s documentState) void capture(&dest, start, frames, destFrame) { s.render(start, frames, &dest, destFrame) })
+    }
+
+    fn Read(self, start i64, frames i64) Samples {
+        var result = NewSamples(maxWide(0, frames) * wide(self.Channels()))
+        self.Render(start, maxWide(0, frames), &result, 0)
+        result
+    }
+
+    fn RangeVec(self, from i64, to i64) col.Vec<Segment> {
+        Look<documentState, col.Vec<Segment>>(self.state, fn(s documentState) col.Vec<Segment> capture(from, to) {
+            s.cut(clampWide(from, 0, s.length), clampWide(to, 0, s.length))
+        })
+    }
+
+    fn Replace(self, from i64, to i64, fresh col.Vec<Segment>, label String) void {
+        var shifted = false
+        self.state.Edit(fn(&s documentState) void capture(from, to, fresh, label, &shifted) {
+            const first = clampWide(from, 0, s.length)
+            const last = clampWide(to, first, s.length)
+            var next = s.cut(0, first)
+            var inserted i64 = 0
+            fresh.Each(fn(index i32, segment Segment) void capture(&next, &inserted) {
+                discard index
+                if segment.Length > 0 {
+                    next.Push(segment.Clone())
+                    inserted += segment.Length
+                }
+            })
+            s.cut(last, s.length).Each(fn(index i32, segment Segment) void capture(&next) {
+                discard index
+                next.Push(segment.Clone())
+            })
+            s.segments = merged(next)
+            shifted = s.shiftMarkers(first, last, inserted)
+            s.recount()
+            s.modified = true
+            s.checkpoint(label)
+        })
+        if shifted {
+            self.MarkersChanged.Emit()
+        }
+        self.Changed.Emit()
+    }
+
+    fn DeleteRange(self, from i64, to i64) void { self.Replace(from, to, col.NewVec<Segment>(), i18n.Tr("Delete")) }
+
+    fn Paste(self, at i64, clip col.Vec<Segment>) void { self.Insert(at, clip, i18n.Tr("Paste")) }
+
+    fn Insert(self, at i64, clip col.Vec<Segment>, label String) void { self.Replace(at, at, clip, label) }
+
+    fn Silence(self, from i64, to i64) void {
+        self.Replace(from, to, oneSegment(SilentSegment(to - from)), i18n.Tr("Silence"))
+    }
+
+    fn InsertSilence(self, at i64, frames i64) void {
+        self.Replace(at, at, oneSegment(SilentSegment(frames)), i18n.Tr("Insert Silence"))
+    }
+
+    fn TrimTo(self, from i64, to i64) void {
+        self.state.Edit(fn(&s documentState) void capture(from, to) {
+            s.segments = s.cut(clampWide(from, 0, s.length), clampWide(to, 0, s.length))
+            var moved = col.NewVec<Marker>()
+            s.markers.Each(fn(index i32, known Marker) void capture(&moved, from, to) {
+                discard index
+                if known.Start >= from && known.Start < to {
+                    var marker = known.Clone()
+                    marker.Start -= from
+                    moved.Push($marker)
+                }
+            })
+            s.markers = moved
+            s.recount()
+            s.modified = true
+            s.checkpoint(i18n.Tr("Crop"))
+        })
+        self.Changed.Emit()
+        self.MarkersChanged.Emit()
+    }
+
+    /// Runs work on a range, or on everything for an empty one, and keeps the result.
+    fn Process(self, from i64, to i64, label String, work fn(&Samples, i64, i32, i32) Result<void, Fault>) Result<void, Fault> {
+        const length = self.Length()
+        var first = clampWide(from, 0, length)
+        var last = clampWide(to, first, length)
+        if last <= first {
+            first = 0
+            last = length
+        }
+        var buffer = self.Read(first, last - first)
+        match work(&buffer, last - first, self.Channels(), self.Rate()) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+        self.ProcessReplace(first, last, label, buffer, last - first)
+    }
+
+    /// Puts processed samples in the place of a range.
+    fn ProcessReplace(self, from i64, to i64, label String, result Samples, frames i64) Result<void, Fault> {
+        match SourceFromSamples(result, self.Rate(), self.Channels()) {
+            Err(fault): .Err(fault)
+            Ok(source): {
+                self.Replace(from, to, oneSegment(SegmentOf(source, 0, minWide(source.Frames, frames))), label)
+                .Ok
+            }
+        }
+    }
+
+    fn Convert(self, rate i32, channels i32, label String) Result<void, Fault> {
+        const before = self.Rate()
+        const old = self.Channels()
+        var frames = self.Length()
+        var data = self.Read(0, frames)
+        if channels != old {
+            data = remixed(data, frames, old, channels)
+        }
+        if rate != before {
+            const Resampling { Data, Frames } = Resampled(data, frames, channels, before, rate)
+            data = Data
+            frames = Frames
+        }
+        const source = match SourceFromSamples(data, rate, channels) {
+            Ok(made): made
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const divisor = maxWide(1, wide(before))
+        self.Rack.Configure(rate, channels)
+        self.state.Edit(fn(&s documentState) void capture(rate, channels, label, divisor, source, frames) {
+            var moved = col.NewVec<Marker>()
+            s.markers.Each(fn(index i32, known Marker) void capture(&moved, rate, divisor) {
+                discard index
+                var marker = known.Clone()
+                marker.Start = marker.Start * wide(rate) / divisor
+                marker.Length = marker.Length * wide(rate) / divisor
+                moved.Push($marker)
+            })
+            s.markers = moved
+            s.rate = rate
+            s.channels = channels
+            s.segments = oneSegment(SegmentOf(source, 0, frames))
+            s.recount()
+            s.modified = true
+            s.checkpoint(label)
+        })
+        self.Changed.Emit()
+        .Ok
+    }
+
+    fn Checkpoint(self, label String) void {
+        self.state.Edit(fn(&s documentState) void capture(label) { s.checkpoint(label) })
+    }
+
+    fn MarkerCheckpoint(self, label String) void {
+        self.state.Edit(fn(&s documentState) void capture(label) {
+            s.modified = true
+            s.checkpoint(label)
+        })
+        self.MarkersChanged.Emit()
+    }
+
+    fn CanUndo(self) bool { Look<documentState, bool>(self.state, fn(s documentState) bool { s.index > 0 }) }
+
+    fn CanRedo(self) bool {
+        Look<documentState, bool>(self.state, fn(s documentState) bool { s.index < s.history.Len() - 1 })
+    }
+
+    fn Restore(self, wanted i32) void {
+        var done = false
+        self.state.Edit(fn(&s documentState) void capture(wanted, &done) {
+            if wanted < 0 || wanted >= s.history.Len() return
+            var segments = col.NewVec<Segment>()
+            var markers = col.NewVec<Marker>()
+            s.history.Visit(wanted, fn(snapshot Snapshot) void capture(&segments, &markers) {
+                segments = col.CloneVec(snapshot.Segments)
+                markers = col.CloneVec(snapshot.Markers)
+            })
+            s.segments = segments
+            s.markers = markers
+            s.index = wanted
+            s.recount()
+            s.modified = true
+            done = true
+        })
+        if done {
+            self.Changed.Emit()
+            self.MarkersChanged.Emit()
+        }
+    }
+
+    fn Undo(self) void {
+        if self.CanUndo() {
+            self.Restore(self.HistoryIndex() - 1)
+        }
+    }
+
+    fn Redo(self) void {
+        if self.CanRedo() {
+            self.Restore(self.HistoryIndex() + 1)
+        }
+    }
+
+    /// Closest place where the sound crosses zero; a negative radius means a hundredth of a second.
+    fn SnapZero(self, frame i64, radius i64) i64 {
+        const reach = wide(self.Rate() / 100) if radius < 0 else radius
+        const length = self.Length()
+        const channels = wide(self.Channels())
+        const first = maxWide(0, frame - reach)
+        const last = minWide(length - 1, frame + reach)
+        if last <= first return clampWide(frame, 0, length)
+        const buffer = self.Read(first, last - first + 1)
+        var best = frame
+        var distance i64 = 9223372036854775807
+        var index i64 = 0
+        while index < last - first {
+            var here = 0.0
+            var next = 0.0
+            var channel i64 = 0
+            while channel < channels {
+                here += buffer.At(index * channels + channel)
+                next += buffer.At((index + 1) * channels + channel)
+                channel += 1
+            }
+            if (here <= 0.0 && next > 0.0) || (here >= 0.0 && next < 0.0) || here == 0.0 {
+                const at = first + index if num.Abs(here) <= num.Abs(next) else first + index + 1
+                const gap = maxWide(at - frame, frame - at)
+                if gap < distance {
+                    distance = gap
+                    best = at
+                }
+            }
+            index += 1
+        }
+        clampWide(best, 0, length)
+    }
+
+    fn AddMarker(self, marker Marker) void {
+        self.state.Edit(fn(&s documentState) void capture(marker) {
+            s.markers.Push(marker.Clone())
+            s.markers.Sort(CompareMarkers)
+        })
+        self.MarkerCheckpoint(i18n.Tr("Add Marker"))
+    }
+
+    fn RemoveMarker(self, index i32) void {
+        self.state.Edit(fn(&s documentState) void capture(index) {
+            if index >= 0 && index < s.markers.Len() {
+                discard s.markers.RemoveAt(index)
+            }
+        })
+        self.MarkerCheckpoint(i18n.Tr("Remove Marker"))
+    }
+
+    fn SplitVec(self) col.Vec<i64> {
+        const length = self.Length()
+        var points = col.NewVec<i64>()
+        self.MarkerVec().Each(fn(index i32, marker Marker) void capture(&points, length) {
+            discard index
+            if marker.Start > 0 && marker.Start < length {
+                points.Push(marker.Start)
+            }
+        })
+        points
+    }
+
+    /// Fills the lowest and highest sample of each pixel of one channel.
+    fn Peaks(self, start i64, perPixel f64, pixels i32, channel i32, &low Samples, &high Samples) void {
+        low.Silence(wide(pixels))
+        high.Silence(wide(pixels))
+        if perPixel < num.Real(peakBase()) {
+            self.samplePeaks(start, perPixel, pixels, channel, &low, &high)
+            return
+        }
+        var position i64 = 0
+        self.SegmentVec().Each(fn(index i32, segment Segment) void capture(&position, &low, &high, start, perPixel, pixels, channel) {
+            discard index
+            const from = position
+            const end = position + segment.Length
+            position = end
+            const firstPixel = realOf(from - start) / perPixel
+            const lastPixel = realOf(end - start) / perPixel
+            if lastPixel < 0.0 || firstPixel >= num.Real(pixels) return
+            const source = cloneSource(segment.Source) else { return }
+            const channels = wide(source.Channels)
+            const lane = minWide(wide(channel), channels - 1)
+            const offset = segment.Offset
+            source.WithPeaks(fn(peaks Peaks) void capture(&low, &high, from, end, start, perPixel, pixels, firstPixel, lastPixel, channels, lane, offset) {
+                peaks.Levels.Visit(peaks.LevelFor(perPixel), fn(level PeakLevel) void capture(&low, &high, from, end, start, perPixel, pixels, firstPixel, lastPixel, channels, lane, offset) {
+                    const block = wide(level.Block)
+                    const last = num.Int64(num.Min(num.Real(pixels), num.Ceil(lastPixel)))
+                    var pixel = num.Int64(num.Max(0.0, num.Floor(firstPixel)))
+                    while pixel < last {
+                        const first = maxWide(from, start + num.Int64(realOf(pixel) * perPixel))
+                        const after = minWide(end, start + num.Int64(realOf(pixel + 1) * perPixel))
+                        if after > first {
+                            var bucket = (offset + first - from) / block
+                            const stop = minWide(level.Count, (offset + after - from + block - 1) / block)
+                            var least = low.At(pixel)
+                            var most = high.At(pixel)
+                            while bucket < stop {
+                                const at = (bucket * channels + lane) * 2
+                                least = num.Min(least, level.Data.At(at))
+                                most = num.Max(most, level.Data.At(at + 1))
+                                bucket += 1
+                            }
+                            low.Set(pixel, least)
+                            high.Set(pixel, most)
+                        }
+                        pixel += 1
+                    }
+                })
+            })
+        })
+    }
+
+    fn samplePeaks(self, start i64, perPixel f64, pixels i32, channel i32, &low Samples, &high Samples) void {
+        const count = num.Int64(num.Ceil(perPixel * num.Real(pixels))) + 2
+        const channels = wide(self.Channels())
+        const length = self.Length()
+        const buffer = self.Read(start, count)
+        var pixel i64 = 0
+        while pixel < wide(pixels) {
+            const first = num.Int64(num.Floor(realOf(pixel) * perPixel))
+            const after = maxWide(first + 1, num.Int64(num.Floor(realOf(pixel + 1) * perPixel)))
+            var least = num.MaxReal()
+            var most = -num.MaxReal()
+            var frame = first
+            while frame < after && frame < count {
+                if start + frame >= 0 && start + frame < length {
+                    const value = buffer.At(frame * channels + wide(channel))
+                    least = num.Min(least, value)
+                    most = num.Max(most, value)
+                }
+                frame += 1
+            }
+            if least <= most {
+                low.Set(pixel, least)
+                high.Set(pixel, most)
+            }
+            pixel += 1
+        }
+    }
+
+    fn WriteJson(self, &writer js.Writer) void {
+        writer.BeginObject()
+        writeText(&writer, "title", self.Title())
+        writeInt(&writer, "rate", wide(self.Rate()))
+        writeInt(&writer, "channels", wide(self.Channels()))
+        writer.SetMemberName("metadata")
+        self.Metadata().WriteJson(&writer)
+        writer.SetMemberName("markers")
+        writeMarkers(self.MarkerVec(), &writer)
+        writer.SetMemberName("rack")
+        self.Rack.WriteJson(&writer)
+        writer.EndObject()
+    }
+
+    /// Packs the edits; the sounds they need are added to the list.
+    fn SaveEdits(self, &sources col.Vec<PcmSource>) gv.Variant {
+        var description = js.NewWriter(false)
+        self.WriteJson(&description)
+        var fields = gv.NewTuple()
+        fields.Add(gv.String(description.Text()))
+        self.state.Edit(fn(&s documentState) void capture(&fields, &sources) {
+            fields.Add(saveSegments(s.segments, &sources))
+            var snapshots = gv.NewArray()
+            s.history.Each(fn(index i32, snapshot Snapshot) void capture(&snapshots, &sources) {
+                discard index
+                var marks = gv.NewArray()
+                snapshot.Markers.Each(fn(place i32, marker Marker) void capture(&marks) {
+                    discard place
+                    var writer = js.NewWriter(false)
+                    marker.WriteJson(&writer)
+                    marks.Add(gv.String(writer.Text()))
+                })
+                var entry = gv.NewTuple()
+                entry.Add(gv.String(snapshot.Label))
+                entry.Add(saveSegments(snapshot.Segments, &sources))
+                entry.Add(marks.Array("s"))
+                snapshots.Add(entry.Tuple())
+            })
+            fields.Add(snapshots.Array("(sa(ixx)as)"))
+            fields.Add(gv.Int32(s.index))
+            fields.Add(gv.Bool(s.modified))
+            fields.Add(gv.Bool(s.video))
+            fields.Add(gv.String(s.transcript))
+        })
+        fields.Tuple()
+    }
+}
+
+fn writeMarkers(markers col.Vec<Marker>, &writer js.Writer) void {
+    writer.BeginArray()
+    markers.Each(fn(index i32, marker Marker) void capture(&writer) {
+        discard index
+        marker.WriteJson(&writer)
+    })
+    writer.EndArray()
+}
+
+fn takeMarkers(&object tree.Object) col.Vec<Marker> {
+    var markers = col.NewVec<Marker>()
+    eachObject(js.TakeArray(&object, "markers"), fn($item own tree.Object) void capture(&markers) { markers.Push(markerFrom($item)) })
+    markers
+}
+
+fn remixed(data Samples, frames i64, old i32, channels i32) Samples {
+    var result = NewSamples(frames * wide(channels))
+    const from = wide(old)
+    const to = wide(channels)
+    var frame i64 = 0
+    while frame < frames {
+        if to == 1 {
+            var sum = 0.0
+            var channel i64 = 0
+            while channel < from {
+                sum += data.At(frame * from + channel)
+                channel += 1
+            }
+            result.Set(frame, sum / realOf(from))
+        } else {
+            var channel i64 = 0
+            while channel < to {
+                if from == 1 {
+                    result.Set(frame * to + channel, data.At(frame))
+                }
+                if from != 1 && channel < from {
+                    result.Set(frame * to + channel, data.At(frame * from + channel))
+                }
+                channel += 1
+            }
+        }
+        frame += 1
+    }
+    result
+}
+
+fn NewDocument(rate i32, channels i32) Document {
+    const changed = NewSignal()
+    const markers = NewSignal()
+    const state = Hold<documentState>(documentState {
+        path = ""
+        title = ""
+        rate = rate
+        channels = channels
+        length = 0
+        metadata = NewMetadata()
+        modified = false
+        markers = col.NewVec<Marker>()
+        history = col.NewVec<Snapshot>()
+        index = -1
+        transcript = ""
+        video = false
+        segments = col.NewVec<Segment>()
+        changed = changed
+        markersChanged = markers
+    })
+    Document {
+        state = state
+        Rack = NewEffectRack(rate, channels)
+        Noise = NewNoiseCapture()
+        Changed = changed
+        MarkersChanged = markers
+    }
+}
+
+fn DocumentFromMedia(media DecodedMedia) Document {
+    const doc = NewDocument(media.Source.Rate, media.Source.Channels)
+    doc.state.Edit(fn(&s documentState) void capture(media) {
+        s.path = text.Copy(media.Path)
+        s.title = baseName(media.Path)
+        s.metadata = media.Metadata.Copy()
+        s.video = media.HasVideo
+        s.segments = oneSegment(SegmentOf(media.Source, 0, media.Source.Frames))
+        s.length = media.Source.Frames
+        s.markers = col.CloneVec(media.Markers)
+        s.checkpoint(i18n.Tr("Open"))
+    })
+    doc
+}
+
+fn DocumentFromSource(source PcmSource, title String) Document {
+    const doc = NewDocument(source.Rate, source.Channels)
+    doc.state.Edit(fn(&s documentState) void capture(source, title) {
+        s.title = text.Copy(title)
+        s.segments = oneSegment(SegmentOf(source, 0, source.Frames))
+        s.length = source.Frames
+        s.checkpoint(i18n.Tr("New"))
+    })
+    doc
+}
+
+fn saveSegments(list col.Vec<Segment>, &sources col.Vec<PcmSource>) gv.Variant {
+    var rows = gv.NewArray()
+    list.Each(fn(place i32, segment Segment) void capture(&rows, &sources) {
+        discard place
+        var index = -1
+        Peek(segment.Source, fn(source PcmSource) void capture(&sources, &index) {
+            sources.Each(fn(at i32, known PcmSource) void capture(&index, source) {
+                if index < 0 && known.Same(source) {
+                    index = at
+                }
+            })
+            if index < 0 {
+                sources.Push(source.Clone())
+                index = sources.Len() - 1
+            }
+        })
+        var row = gv.NewTuple()
+        row.Add(gv.Int32(index))
+        row.Add(gv.Int64(segment.Offset))
+        row.Add(gv.Int64(segment.Length))
+        rows.Add(row.Tuple())
+    })
+    rows.Array("(ixx)")
+}
+
+fn loadSegments(list gv.Variant, sources col.Vec<PcmSource>) Result<col.Vec<Segment>, Fault> {
+    var result = col.NewVec<Segment>()
+    var place u64 = 0
+    while place < list.Len() {
+        const row = list.Child(place)
+        const index = num.IntOf(row.Child(0).Signed())
+        if index >= sources.Len() return .Err(FaultOf(i18n.Tr("The audio of this recording is missing")))
+        var source Option<PcmSource> = .None
+        if index >= 0 {
+            source = .Some(col.At(sources, index))
+        }
+        result.Push(Segment { Source = source Offset = row.Child(1).Signed() Length = row.Child(2).Signed() })
+        place += 1
+    }
+    .Ok(result)
+}
+
+/// Rebuilds a document from its packed edits.
+fn LoadEdits(state gv.Variant, sources col.Vec<PcmSource>) Result<Document, Fault> {
+    if !state.Is("(sa(ixx)a(sa(ixx)as)ibbs)") return .Err(FaultOf("invalid edits"))
+    const described = parseObject(state.Child(0).Text()) else { return .Err(FaultOf("invalid edits")) }
+    var object = described
+    const doc = NewDocument(num.IntOf(js.TakeInt(&object, "rate", 48000)), num.IntOf(js.TakeInt(&object, "channels", 2)))
+    doc.SetTitle(js.TakeText(&object, "title", ""))
+    doc.SetMetadata(metadataOf(js.TakeObject(&object, "metadata")))
+    doc.SetMarkers(takeMarkers(&object))
+    doc.Rack.LoadObject(js.TakeObject(&object, "rack"))
+    var segments = match loadSegments(state.Child(1), sources) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    var history = col.NewVec<Snapshot>()
+    const saved = state.Child(2)
+    var place u64 = 0
+    while place < saved.Len() {
+        const entry = saved.Child(place)
+        place += 1
+        const kept = match loadSegments(entry.Child(1), sources) {
+            Ok(found): found
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        var markers = col.NewVec<Marker>()
+        const marks = entry.Child(2)
+        var at u64 = 0
+        while at < marks.Len() {
+            const mark = parseObject(marks.Child(at).Text()) else { return .Err(FaultOf("invalid edits")) }
+            markers.Push(markerFrom($mark))
+            at += 1
+        }
+        history.Push(Snapshot { Label = entry.Child(0).Text() Segments = kept Markers = markers })
+    }
+    doc.state.Edit(fn(&s documentState) void capture(&segments, &history, state) {
+        s.segments = replace segments with col.NewVec<Segment>()
+        s.recount()
+        s.history = replace history with col.NewVec<Snapshot>()
+        s.index = num.ClampInt(num.IntOf(state.Child(3).Signed()), -1, s.history.Len() - 1)
+        s.modified = state.Child(4).Bool()
+        s.video = state.Child(5).Bool()
+        s.transcript = state.Child(6).Text()
+    })
+    .Ok(doc)
+}
+
+struct noiseState {
+    profile *void
+
+    fn drop(&self) void {
+        if isNull(self.profile) return
+        // SAFETY: the profile came from the matching constructor.
+        unsafe { dspNoiseFree(self.profile) }
+    }
+}
+
+/// The noise print a document learned.
+struct NoiseCapture implements col.Cloner<NoiseCapture> {
+    state Held<noiseState>
+
+    fn Clone(self) NoiseCapture { NoiseCapture { state = self.state.Clone() } }
+
+    fn Ready(self) bool {
+        Look<noiseState, bool>(self.state, fn(s noiseState) bool {
+            if isNull(s.profile) return false
+            // SAFETY: the profile lives as long as the state.
+            unsafe { return dspNoiseReady(s.profile) != 0 }
+        })
+    }
+
+    fn Learn(self, buffer Samples, frames i64, channels i32) void {
+        self.state.Edit(fn(&s noiseState) void capture(buffer, frames, channels) {
+            // SAFETY: the buffer holds the frames and the old profile is not used again.
+            unsafe {
+                const fresh = dspNoiseNew(4096)
+                dspNoiseLearn(fresh, buffer.at(0), frames, channels)
+                if !isNull(s.profile) {
+                    dspNoiseFree(s.profile)
+                }
+                s.profile = fresh
+            }
+        })
+    }
+
+    fn Curve(self) Samples {
+        var held Option<Samples> = .None
+        self.state.Edit(fn(&s noiseState) void capture(&held) {
+            if isNull(s.profile) return
+            // SAFETY: the run holds as many values as the profile reports.
+            unsafe {
+                var curve = NewSamples(wide(dspNoiseSize(s.profile)))
+                dspNoiseGet(s.profile, curve.at(0))
+                held = .Some(curve)
+            }
+        })
+        match held {
+            Some(curve): curve
+            None: NewSamples(0)
+        }
+    }
+
+    /// Takes the learned noise out of a sound.
+    fn Reduce(self, &buffer Samples, frames i64, channels i32, reduction f64, sensitivity f64, smoothing f64) void {
+        self.state.Edit(fn(&s noiseState) void capture(&buffer, frames, channels, reduction, sensitivity, smoothing) {
+            if isNull(s.profile) return
+            // SAFETY: the buffer holds the frames.
+            unsafe { dspNoiseReduce(s.profile, buffer.at(0), frames, channels, narrow(reduction), narrow(sensitivity), narrow(smoothing)) }
+        })
+    }
+}
+
+fn NewNoiseCapture() NoiseCapture {
+    // SAFETY: a null profile stands for no print.
+    unsafe { return NoiseCapture { state = Hold<noiseState>(noiseState { profile = null<*void>() }) } }
+}

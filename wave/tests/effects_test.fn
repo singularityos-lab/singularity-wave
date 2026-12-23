@@ -1,0 +1,73 @@
+package wave
+
+import sinty.collections as col
+import sinty.json as js
+import sinty.numeric as num
+import std.text as text
+
+fn effectText(effect Effect) String {
+    var writer = js.NewWriter(false)
+    effect.WriteJson(&writer)
+    writer.Text()
+}
+
+test "every effect runs and comes back from JSON" {
+    discard scratch("")
+    const kinds = BuiltinEffects()
+    var index = 0
+    while index < kinds.Len() {
+        var kind = ""
+        kinds.Visit(index, fn(known EffectKind) void capture(&kind) { kind = text.Copy(known.Kind) })
+        index += 1
+        const effect = effectOf(kind)
+        expect(check(!text.IsEmpty(effect.Title()), "create " + kind))
+        effect.Prepare(48000, 2)
+        var buffer = sine(48000, 2, 0.2, 440.0, 0.3)
+        effect.Run(&buffer, buffer.Len() / 2)
+        var finite = true
+        var at i64 = 0
+        while at < buffer.Len() {
+            if !num.IsFinite(buffer.At(at)) {
+                finite = false
+            }
+            at += 1
+        }
+        expect(check(finite, kind + " output is finite"))
+        const object = parseObject(effectText(effect)) else { panic("effect JSON") }
+        const copy = effectFrom($object, false) else { panic("effect from JSON") }
+        expect(check(copy.ParamCount() == effect.ParamCount(), kind + " round trips as JSON"))
+    }
+}
+
+test "equalizer and compressor report what they do" {
+    const eq = effectOf("eq")
+    eq.Prepare(48000, 1)
+    eq.SetValue("b3_on", 1.0)
+    eq.SetValue("b3_freq", 1000.0)
+    eq.SetValue("b3_gain", 6.0)
+    expect(check(near(eq.Response(SamplesOf([1000.0])).At(0), 6.0, 0.2), "parametric EQ response"))
+    const compressor = effectOf("compressor")
+    compressor.Prepare(48000, 2)
+    compressor.SetValue("threshold", -30.0)
+    compressor.SetValue("ratio", 4.0)
+    var loud = sine(48000, 2, 0.5, 440.0, 0.9)
+    compressor.Run(&loud, loud.Len() / 2)
+    expect(check(compressor.Reduction() > 6.0, "compressor reports gain reduction"))
+}
+
+test "a rack applies its effects and presets are kept" {
+    discard scratch("")
+    const rack = NewEffectRack(48000, 2)
+    const gain = effectOf("utility")
+    rack.Add(gain, -1)
+    gain.SetValue("gain", -6.0)
+    var buffer = sine(48000, 2, 0.1, 440.0, 0.5)
+    rack.Process(&buffer, buffer.Len() / 2)
+    expect(check(near(PeakOf(buffer, buffer.Len()), 0.25, 0.01), "rack applies gain"))
+    gain.SetBypass(true)
+    var untouched = sine(48000, 2, 0.1, 440.0, 0.5)
+    rack.Process(&untouched, untouched.Len() / 2)
+    expect(check(near(PeakOf(untouched, untouched.Len()), 0.5, 0.001), "bypass passes audio"))
+    expect(worked(SavePreset("utility", "Half", effectText(gain))))
+    expect(check(col.HasText(ListPresets("utility"), "Half") && !LoadPreset("utility", "Half").IsNone(), "effect presets saved and listed"))
+}

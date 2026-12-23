@@ -1,0 +1,301 @@
+package wave
+
+import sinty
+import sinty.collections as col
+import sinty.numeric as num
+import sit
+import sit.gio as gio
+import std.text as text
+import texts
+
+fn build(output String, sources texts.List) void {
+    var command = texts.NewList()
+    command.Add(filled(gio.Getenv("CC"), "cc"))
+    command.Add("-shared")
+    command.Add("-fPIC")
+    command.Add("-w")
+    command.Add("-Inative/plugins")
+    command.Add("-o")
+    command.Add(output)
+    var index = 0
+    while index < sources.Len() {
+        command.Add(sources.At(index))
+        index += 1
+    }
+    finish(command)
+}
+
+fn finish(command texts.List) void {
+    match sinty.RunCommand(command, sinty.CommandFlagsCapture()) {
+        Ok(result): expect(check(result.Succeeded, result.ErrorOutput))
+        Err(problem): panic(problem)
+    }
+}
+
+/// Folder with the test plugins, built here unless the build already did it.
+fn pluginFixtures() void {
+    const home = scratch("plugin-home")
+    makeDirectories(joined(home, ".lv2"), 493)
+    discard gio.Setenv("HOME", home, true)
+    discard gio.Setenv("LV2_PATH", "", true)
+    discard gio.Setenv("LADSPA_PATH", "", true)
+    discard gio.Setenv("CLAP_PATH", "", true)
+    if !text.IsEmpty(filled(gio.Getenv("SINGULARITY_WAVE_PLUGIN_PATH"), "")) return
+    const directory = scratch("plugins")
+    const bundle = joined(directory, "wavetestgain.lv2")
+    makeDirectories(bundle, 493)
+    const source = "tests/plugins/wavetestgain.lv2/"
+    build(joined(bundle, "wavetestgain.so"), texts.ListOf([source + "wavetestgain.c"]))
+    build(joined(bundle, "wavetestgain_ui.so"), texts.ListOf([source + "wavetestgain_ui.c"]))
+    copyFixture(source + "manifest.ttl", joined(bundle, "manifest.ttl"))
+    copyFixture(source + "wavetestgain.ttl", joined(bundle, "wavetestgain.ttl"))
+    build(joined(directory, "wavetest_ladspa.so"), texts.ListOf(["tests/plugins/ladspa_gain.c"]))
+    build(joined(directory, "wavetest_crash.so"), texts.ListOf(["tests/plugins/ladspa_crash.c"]))
+    build(joined(directory, "wavetest_scancrash.so"), texts.ListOf(["tests/plugins/ladspa_scancrash.c"]))
+    build(joined(directory, "wavetest_gain.clap"), texts.ListOf(["tests/plugins/clap_gain.c"]))
+    const host = joined(directory, "singularity-wave-plugin-host")
+    const parts = ["-w", "-Inative/plugins", "-o", host, "native/plugins/host_main.c", "native/plugins/ttl.c", "native/plugins/wp_util.c", "native/plugins/lv2.c", "native/plugins/ladspa.c", "native/plugins/clap.c", "native/plugins/plugin.c", "native/plugins/instance.c", "native/plugins/presets.c", "-ldl", "-lm", "-lpthread"]
+    var command = texts.NewList()
+    command.Add(filled(gio.Getenv("CC"), "cc"))
+    for piece in parts {
+        command.Add(piece)
+    }
+    finish(command)
+    discard gio.Setenv("SINGULARITY_WAVE_PLUGIN_HOST", host, true)
+    discard gio.Setenv("SINGULARITY_WAVE_PLUGIN_PATH", directory, true)
+}
+
+fn copyFixture(source String, target String) void {
+    match readAll(source) {
+        Ok(data): expect(worked(writeAll(target, data)))
+        Err(fault): panic(fault.Message)
+    }
+}
+
+fn makeSignal(frames i64, channels i32, seed f64) Samples {
+    var buffer = NewFrames(frames, channels)
+    var index i64 = 0
+    while index < buffer.Len() {
+        const at = realOf(index)
+        buffer.Set(index, num.Sin(at * 0.013 + seed) * 0.5 + num.Sin(at * 0.0021) * 0.25)
+        index += 1
+    }
+    buffer
+}
+
+fn scaled(input Samples, output Samples, factor f32) bool {
+    var index i64 = 0
+    while index < input.Len() {
+        const expected = input.single(index) * factor
+        if output.single(index) != expected {
+            warn("sample " + whole(index) + ": " + num.Fixed(f64.From(output.single(index)), 9) + " is not " + num.Fixed(f64.From(expected), 9))
+            return false
+        }
+        index += 1
+    }
+    true
+}
+
+fn runScaled(effect Effect, factor f32, frames i64) bool {
+    const input = makeSignal(frames, 2, realOf(frames))
+    var buffer = input.Copy()
+    effect.Run(&buffer, frames)
+    scaled(input, buffer, factor)
+}
+
+fn waitUntil(condition fn() bool, ms i64) bool {
+    var left = ms
+    while !condition() && left > 0 {
+        runLoop(5)
+        left -= 5
+    }
+    condition()
+}
+
+fn pluginNamed(name String) PluginInfo {
+    var found Option<PluginInfo> = .None
+    PluginsOf("").Each(fn(index i32, info PluginInfo) void capture(&found, name) {
+        discard index
+        if text.Equal(info.Name, name) {
+            found = .Some(info.Clone())
+        }
+    })
+    match found {
+        Some(info): info
+        None: panic("no plugin " + name)
+    }
+}
+
+fn paramIds(info PluginInfo) String {
+    var ids = ""
+    info.Params.Each(fn(index i32, p PluginParamInfo) void capture(&ids) {
+        ids = ids + ("," if index > 0 else "") + p.Id
+    })
+    ids
+}
+
+fn choicesOf(info PluginInfo, index i32) String {
+    var all = ""
+    col.At(info.Params, index).Choices.Each(fn(place i32, label String) void capture(&all) {
+        all = all + ("," if place > 0 else "") + label
+    })
+    all
+}
+
+fn ends(value String, tail String) bool { text.EndsWith(value, tail) }
+
+test "the scan lists every plugin and survives a crash" {
+    pluginFixtures()
+    RescanPlugins()
+    expect(check(PluginsOf("").Len() == 4, "scan finds the four test plugins (" + wholeInt(PluginsOf("").Len()) + ")"))
+    var seen = false
+    PluginProblems().Each(fn(index i32, problem String) void capture(&seen) {
+        discard index
+        if contains(problem, "wavetest_scancrash") && contains(problem, "crashed") {
+            seen = true
+        }
+    })
+    expect(check(seen, "a plugin crashing during the scan is reported and does not stop the scan"))
+    const lv2 = pluginNamed("Wave Test Gain")
+    const ladspa = pluginNamed("Wave Test Gain (LADSPA)")
+    const clap = pluginNamed("Wave Test Gain (CLAP)")
+    const crash = pluginNamed("Wave Test Crash")
+    const named = text.Equal(lv2.Format, "LV2") && text.Equal(lv2.Kind, "lv2:urn:singularity:wave-test:gain") && text.Equal(lv2.Vendor, "Singularity")
+    expect(check(named, "LV2 kind, format and vendor from Turtle"))
+    expect(check(text.Equal(paramIds(lv2), "gain,invert,mode") && lv2.AudioInputs == 1 && lv2.AudioOutputs == 1, "LV2 control ports become parameters in index order"))
+    const gain = col.At(lv2.Params, 0)
+    expect(check(gain.Max == 4.0 && gain.Fallback == 1.0 && gain.Logarithmic, "LV2 range, default and logarithmic property"))
+    expect(check(col.At(lv2.Params, 1).Toggle, "LV2 toggled property"))
+    expect(check(text.Equal(choicesOf(lv2, 2), "Clean,Warm,Bright"), "LV2 enumeration scale points sorted by value"))
+    expect(check(lv2.HasNativeUi, "LV2 external UI detected"))
+    const kind = text.Equal(ladspa.Format, "LADSPA") && ends(ladspa.Kind, "wavetest_ladspa.so#4242")
+    expect(check(kind && ladspa.AudioInputs == 2 && ladspa.AudioOutputs == 2, "LADSPA kind and stereo ports"))
+    const control = col.At(ladspa.Params, 0)
+    const hinted = text.Equal(paramIds(ladspa), "0") && text.Equal(control.Label, "Gain") && control.Fallback == 1.0 && control.Max == 4.0
+    expect(check(hinted, "LADSPA control port hints"))
+    const clapKind = text.Equal(clap.Format, "CLAP") && ends(clap.Kind, "wavetest_gain.clap#dev.sinty.wave.test.gain")
+    expect(check(clapKind && clap.AudioInputs == 2, "CLAP kind and audio ports"))
+    expect(check(text.Equal(paramIds(clap), "7,9") && text.Equal(choicesOf(clap, 1), "Clean,Warm,Bright"), "CLAP parameters and enum labels"))
+    expect(check(crash.Params.Len() == 2 && col.At(crash.Params, 1).Toggle, "crash plugin parameters"))
+}
+
+fn checkGain(info PluginInfo, isolated bool) void {
+    const mode = info.Format + (" isolated" if isolated else " in-process")
+    const effect = PluginEffect(info, isolated)
+    const id = col.At(info.Params, 0).Id
+    effect.SetPluginValue(id, 0.5)
+    effect.Prepare(48000, 2)
+    expect(check(text.IsEmpty(effect.LoadError()), mode + " loads " + effect.LoadError()))
+    expect(check(runScaled(effect, 0.5, 10000), mode + " applies exact gain 0.5 over 10000 stereo frames"))
+    effect.SetPluginValue(id, 2.0)
+    expect(check(runScaled(effect, 2.0, 777), mode + " follows a parameter change to 2.0"))
+    if text.Equal(info.Format, "LV2") {
+        expect(check(effect.Latency() == 3, mode + " reports latency from the reportsLatency port"))
+        effect.SetPluginValue("invert", 1.0)
+        expect(check(runScaled(effect, -2.0, 300), mode + " toggle parameter inverts"))
+    }
+    if isolated {
+        expect(check(effect.HostPid() > 0, mode + " runs in a helper process"))
+    }
+}
+
+test "plugins process inside and outside the program" {
+    pluginFixtures()
+    RescanPlugins()
+    for name in ["Wave Test Gain", "Wave Test Gain (LADSPA)", "Wave Test Gain (CLAP)"] {
+        checkGain(pluginNamed(name), false)
+        checkGain(pluginNamed(name), true)
+    }
+}
+
+test "a crashing plugin passes the audio and restarts" {
+    pluginFixtures()
+    RescanPlugins()
+    const effect = PluginEffect(pluginNamed("Wave Test Crash"), true)
+    effect.SetPluginValue("0", 2.0)
+    effect.Prepare(48000, 2)
+    expect(check(runScaled(effect, 2.0, 1000), "crash plugin works before the crash (dual mono)"))
+    const crashed = Hold<bool>(false)
+    const mark = crashed.Clone()
+    discard effect.Crashed.Connect(fn(event Event) void capture($mark) {
+        discard event
+        mark.Edit(fn(&place bool) void { place = true })
+    })
+    const first = effect.HostPid()
+    effect.SetPluginValue("1", 1.0)
+    expect(check(runScaled(effect, 1.0, 1000), "audio passes through unchanged for the block where the plugin crashed"))
+    expect(check(waitUntil(fn() bool capture(crashed) { Look<bool, bool>(crashed, fn(place bool) bool { place }) }, 3000), "crashed signal fires"))
+    effect.SetPluginValue("1", 0.0)
+    expect(check(runScaled(effect, 2.0, 1000), "next block works after automatic restart"))
+    expect(check(effect.HostPid() > 0 && effect.HostPid() != first, "the helper was restarted"))
+}
+
+test "LV2 presets are saved, listed and loaded" {
+    pluginFixtures()
+    RescanPlugins()
+    const lv2 = pluginNamed("Wave Test Gain")
+    const effect = PluginEffect(lv2, false)
+    effect.Prepare(48000, 2)
+    effect.SetPluginValue("gain", 0.75)
+    effect.SetPluginValue("invert", 1.0)
+    effect.SetPluginValue("mode", 2.0)
+    const saved = match SaveLv2Preset(effect, "Quiet Night", joined(scratch("plugin-home"), ".lv2")) {
+        Ok(uri): uri
+        Err(fault): panic(fault.Message)
+    }
+    expect(check(ends(saved, "quiet_night.ttl"), "LV2 preset saved as " + saved))
+    expect(check(col.HasText(Lv2PresetNames(lv2.Uri()), "Quiet Night"), "saved preset is listed"))
+    effect.SetPluginValue("gain", 1.0)
+    effect.SetPluginValue("invert", 0.0)
+    effect.SetPluginValue("mode", 0.0)
+    expect(check(LoadLv2Preset(effect, "Quiet Night"), "preset loads by label"))
+    const restored = effect.PluginValue("gain") == 0.75 && effect.PluginValue("invert") == 1.0 && effect.PluginValue("mode") == 2.0
+    expect(check(restored, "preset restores gain, toggle and enumeration"))
+    expect(check(runScaled(effect, -0.75, 500), "restored preset is applied to the audio"))
+    effect.SetPluginValue("gain", 1.0)
+    expect(check(LoadLv2Preset(effect, saved) && effect.PluginValue("gain") == 0.75, "preset loads by URI"))
+}
+
+test "CLAP state goes through the isolated host and JSON" {
+    pluginFixtures()
+    RescanPlugins()
+    const clap = pluginNamed("Wave Test Gain (CLAP)")
+    const effect = PluginEffect(clap, true)
+    effect.Prepare(48000, 2)
+    effect.SetPluginValue("7", 1.5)
+    effect.SetPluginValue("9", 1.0)
+    discard runScaled(effect, 1.5, 64)
+    const state = effect.SaveState() else { panic("no state") }
+    expect(check(text.StartsWith(state.Part(0, 14).String(), "wave-test-gain"), "CLAP state saved through the isolated host"))
+    effect.SetPluginValue("7", 1.0)
+    effect.SetPluginValue("9", 0.0)
+    discard runScaled(effect, 1.0, 64)
+    expect(check(effect.LoadState($state), "CLAP state loads"))
+    expect(check(effect.PluginValue("7") == 1.5 && effect.PluginValue("9") == 1.0, "CLAP state restores parameter values"))
+    expect(check(runScaled(effect, 1.5, 256), "CLAP restored state is applied to the audio"))
+    const written = effectText(effect)
+    expect(check(contains(written, "\"state\"") && contains(written, "wavetest_gain.clap"), "effect JSON keeps kind and plugin state"))
+    const copy = PluginEffect(clap, false)
+    const object = parseObject(written) else { panic("effect JSON") }
+    copy.LoadJson($object)
+    copy.Prepare(44100, 2)
+    expect(check(runScaled(copy, 1.5, 256), "effect JSON round trip restores the plugin"))
+}
+
+fn checkWindow(info PluginInfo, isolated bool) void {
+    const mode = "isolated" if isolated else "in-process"
+    const effect = PluginEffect(info, isolated)
+    effect.Prepare(48000, 2)
+    expect(check(effect.HasNativeUi() && effect.ShowNativeUi(true), mode + " external UI shown"))
+    expect(check(waitUntil(fn() bool capture(effect) { effect.PluginValue("gain") == 0.25 }, 3000), mode + " external UI writes a parameter back"))
+    expect(check(runScaled(effect, 0.25, 400), mode + " value written by the UI reaches the audio"))
+    expect(check(effect.ShowNativeUi(false), mode + " external UI hidden"))
+}
+
+test "a plugin window writes back into the program" {
+    pluginFixtures()
+    RescanPlugins()
+    const info = pluginNamed("Wave Test Gain")
+    checkWindow(info, true)
+    checkWindow(info, false)
+}

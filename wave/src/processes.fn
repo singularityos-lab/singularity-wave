@@ -1,0 +1,282 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.numeric as num
+import std.text as text
+
+/// What a brush does to the spectrum.
+enum SpectralMode {
+    Attenuate
+    Amplify
+    Heal
+}
+
+/// Value of one parameter of an effect.
+struct ParamValue {
+    Id String
+    Value f64
+}
+
+fn Amplify(doc Document, a i64, b i64, db f64) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Amplify"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(db) {
+        discard rate
+        ApplyGain(&buf, frames * wide(channels), db)
+        .Ok
+    })
+}
+
+fn NormalizePeakOf(doc Document, a i64, b i64, target f64, perChannel bool) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Normalize"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(target, perChannel) {
+        discard rate
+        NormalizePeak(&buf, frames, channels, target, perChannel)
+        .Ok
+    })
+}
+
+fn MatchLoudness(doc Document, a i64, b i64, lufs f64, ceiling f64) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Match Loudness"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(lufs, ceiling) {
+        NormalizeLoudness(&buf, frames, channels, rate, lufs, ceiling)
+        .Ok
+    })
+}
+
+fn Invert(doc Document, a i64, b i64) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Invert"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
+        discard rate
+        var index i64 = 0
+        while index < frames * wide(channels) {
+            buf.Set(index, -buf.At(index))
+            index += 1
+        }
+        .Ok
+    })
+}
+
+fn Reverse(doc Document, a i64, b i64) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Reverse"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
+        discard rate
+        const lanes = wide(channels)
+        var first i64 = 0
+        var last = frames - 1
+        while first < last {
+            var channel i64 = 0
+            while channel < lanes {
+                const held = buf.At(first * lanes + channel)
+                buf.Set(first * lanes + channel, buf.At(last * lanes + channel))
+                buf.Set(last * lanes + channel, held)
+                channel += 1
+            }
+            first += 1
+            last -= 1
+        }
+        .Ok
+    })
+}
+
+fn Fade(doc Document, a i64, b i64, fadeIn bool, curve i32) Result<void, Fault> {
+    const label = i18n.Tr("Fade In") if fadeIn else i18n.Tr("Fade Out")
+    doc.Process(a, b, label, fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(fadeIn, curve) {
+        discard rate
+        ApplyFade(&buf, frames, channels, fadeIn, curve)
+        .Ok
+    })
+}
+
+fn RemoveDc(doc Document, a i64, b i64) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Remove DC Offset"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
+        discard rate
+        const lanes = wide(channels)
+        var channel i64 = 0
+        while channel < lanes {
+            var sum = 0.0
+            var frame i64 = 0
+            while frame < frames {
+                sum += buf.At(frame * lanes + channel)
+                frame += 1
+            }
+            const mean = sum / realOf(maxWide(frames, 1))
+            frame = 0
+            while frame < frames {
+                buf.Set(frame * lanes + channel, buf.At(frame * lanes + channel) - mean)
+                frame += 1
+            }
+            channel += 1
+        }
+        .Ok
+    })
+}
+
+fn ApplyEffect(doc Document, a i64, b i64, effect Effect) Result<void, Fault> {
+    doc.Process(a, b, effect.Title(), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(effect) {
+        effect.Prepare(rate, channels)
+        if effect.OfflineOnly() {
+            effect.Run(&buf, frames)
+            return .Ok
+        }
+        const rack = NewEffectRack(rate, channels)
+        rack.Add(effect, -1)
+        rack.ProcessAll(&buf, frames)
+        .Ok
+    })
+}
+
+fn ApplyRack(doc Document, a i64, b i64, rack EffectRack) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Apply Effects"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(rack) {
+        const copy = rack.Copy()
+        copy.Configure(rate, channels)
+        copy.ProcessAll(&buf, frames)
+        .Ok
+    })
+}
+
+fn ReduceNoise(doc Document, a i64, b i64, reduction f64, sensitivity f64, smoothing f64) Result<void, Fault> {
+    const noise = doc.Noise.Clone()
+    if !noise.Ready() return .Err(FaultOf(i18n.Tr("Capture a noise print first")))
+    doc.Process(a, b, i18n.Tr("Noise Reduction"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(noise, reduction, sensitivity, smoothing) {
+        discard rate
+        noise.Reduce(&buf, frames, channels, reduction, sensitivity, smoothing)
+        .Ok
+    })
+}
+
+fn CaptureNoise(doc Document, a i64, b i64) void {
+    if b <= a return
+    const buffer = doc.Read(a, b - a)
+    doc.Noise.Learn(buffer, b - a, doc.Channels())
+}
+
+/// Runs a restoration effect with the given values.
+fn Restore(doc Document, a i64, b i64, kind String, values col.Vec<ParamValue>) Result<void, Fault> {
+    const effect = CreateEffect(kind, true) else { return .Err(FaultOf("unknown effect " + kind)) }
+    values.Each(fn(index i32, entry ParamValue) void capture(effect) {
+        discard index
+        effect.SetValue(entry.Id, entry.Value)
+    })
+    if text.Equal(kind, "denoise") {
+        effect.SetProfile(doc.Noise.Curve())
+    }
+    ApplyEffect(doc, a, b, effect)
+}
+
+fn EnhanceSpeech(doc Document, a i64, b i64, amount f64) Result<void, Fault> {
+    doc.Process(a, b, i18n.Tr("Enhance Speech"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(amount) {
+        RunSpeechChain(&buf, frames, channels, rate, amount)
+        .Ok
+    })
+}
+
+fn TimeStretch(doc Document, a i64, b i64, ratio f64, semitones f64) Result<void, Fault> {
+    var first = a
+    var last = b
+    if last <= first {
+        first = 0
+        last = doc.Length()
+    }
+    const buffer = doc.Read(first, last - first)
+    const made = Stretched(buffer, last - first, doc.Channels(), doc.Rate(), ratio, semitones)
+    const label = i18n.Tr("Stretch") if ratio != 1.0 else i18n.Tr("Change Pitch")
+    doc.ProcessReplace(first, last, label, made.Data, made.Frames)
+}
+
+/// Changes the painted part of the spectrum.
+fn EditSpectrum(doc Document, start i64, mask Samples, columns i32, bins i32, size i32, hop i32, mode SpectralMode, gain f64) Result<void, Fault> {
+    if mask.Len() < wide(columns) * wide(bins) {
+        panic("mask smaller than its columns")
+    }
+    const a = maxWide(0, start - wide(size))
+    const b = minWide(doc.Length(), start + wide(columns) * wide(hop) + wide(size) * 2)
+    const label = match mode {
+        Heal: i18n.Tr("Spectral Repair")
+        Amplify: i18n.Tr("Spectral Boost")
+        Attenuate: i18n.Tr("Spectral Attenuate")
+    }
+    const code = match mode {
+        Attenuate: 0
+        Amplify: 1
+        Heal: 2
+    }
+    doc.Process(a, b, label, fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(start, a, mask, columns, bins, size, hop, code, gain) {
+        discard rate
+        // SAFETY: the buffer holds the frames and the mask one value for each bin of each column.
+        unsafe { dspSpectralApply(buf.at(0), frames, channels, size, hop, start - a, mask.at(0), columns, bins, code, narrow(gain)) }
+        .Ok
+    })
+}
+
+/// Repairs short noises in a range; tells how many spots it changed.
+fn SpotHeal(doc Document, a i64, b i64, low f64, high f64) Result<i32, Fault> {
+    var healed = 0
+    const pad = wide(doc.Rate() / 2)
+    const first = maxWide(0, a - pad)
+    const last = minWide(doc.Length(), b + pad)
+    const outcome = doc.Process(first, last, i18n.Tr("Spot Healing"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(&healed, a, b, first, low, high) {
+        // SAFETY: the buffer holds the frames.
+        unsafe { healed = dspSpotHeal(buf.at(0), frames, channels, rate, a - first, b - first, narrow(low), narrow(high)) }
+        .Ok
+    })
+    match outcome {
+        Ok: .Ok(healed)
+        Err(fault): .Err(fault)
+    }
+}
+
+fn GenerateTone(doc Document, at i64, seconds f64, frequency f64, level f64) Result<void, Fault> {
+    const rate = num.Real(doc.Rate())
+    const lanes = wide(doc.Channels())
+    const count = num.Int64(seconds * rate)
+    var buffer = NewSamples(count * lanes)
+    const strength = num.Pow(10.0, level / 20.0)
+    var frame i64 = 0
+    while frame < count {
+        const value = strength * num.Sin(2.0 * num.Pi() * frequency * realOf(frame) / rate)
+        var channel i64 = 0
+        while channel < lanes {
+            buffer.Set(frame * lanes + channel, value)
+            channel += 1
+        }
+        frame += 1
+    }
+    match SourceFromSamples(buffer, doc.Rate(), doc.Channels()) {
+        Err(fault): .Err(fault)
+        Ok(source): {
+            doc.Insert(at, oneSegment(SegmentOf(source, 0, count)), i18n.Tr("Generate Tone"))
+            .Ok
+        }
+    }
+}
+
+/// Cleans and evens out a voice.
+fn RunSpeechChain(&buf Samples, frames i64, channels i32, rate i32, strength f64) void {
+    if frames * wide(channels) > buf.Len() {
+        panic("frames outside the buffer")
+    }
+    const amount = num.Clamp(strength, 0.0, 1.0)
+    // SAFETY: the buffer was checked to hold the frames.
+    unsafe {
+        dspDenoiseAdaptive(buf.at(0), frames, channels, rate, narrow(6.0 + 14.0 * amount), 6.0)
+        dspDereverb(buf.at(0), frames, channels, rate, narrow(0.25 + 0.4 * amount))
+    }
+    const eq = newEffect("eq", buildEq)
+    eq.SetValue("b0_on", 1.0)
+    eq.SetValue("b0_type", 3.0)
+    eq.SetValue("b0_freq", 75.0)
+    eq.SetValue("b1_on", 1.0)
+    eq.SetValue("b1_freq", 300.0)
+    eq.SetValue("b1_gain", -2.0 * amount)
+    eq.SetValue("b1_q", 1.0)
+    eq.SetValue("b4_on", 1.0)
+    eq.SetValue("b4_freq", 4000.0)
+    eq.SetValue("b4_gain", 3.0 * amount)
+    eq.SetValue("b4_q", 0.7)
+    const deesser = newEffect("deesser", buildDynamics)
+    const compressor = newEffect("compressor", buildDynamics)
+    compressor.SetValue("threshold", -24.0)
+    compressor.SetValue("ratio", 2.5 + 1.5 * amount)
+    compressor.SetValue("makeup", 3.0)
+    const rack = NewEffectRack(rate, channels)
+    rack.Add(eq, -1)
+    rack.Add(deesser, -1)
+    rack.Add(compressor, -1)
+    rack.ProcessAll(&buf, frames)
+}

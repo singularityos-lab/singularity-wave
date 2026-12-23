@@ -1,0 +1,151 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import sit.gio as gio
+import std.json as tree
+import std.text as text
+import texts
+
+extern c fn presetList(uri *const u8) *u8 as wp_lv2_presets_json
+
+struct presetValue {
+    id String
+    value f64
+}
+
+/// Settings an LV2 plugin ships or the user saved.
+struct Lv2Preset {
+    Uri String
+    Label String
+    Bundle String
+    values col.Vec<presetValue>
+}
+
+fn ReadLv2Presets(uri String) col.Vec<Lv2Preset> {
+    var list = col.NewVec<Lv2Preset>()
+    const native = texts.NewCText(uri)
+    var listing = ""
+    // SAFETY: the name stays alive during the call and the result is a text the caller frees.
+    unsafe { listing = texts.TextFromMalloc(presetList(native.Pointer())) }
+    eachObject(parseArray(listing), fn($item own tree.Object) void capture(&list) {
+        var object = item
+        const name = js.TakeText(&object, "uri", "")
+        const label = js.TakeText(&object, "label", name)
+        var values = col.NewVec<presetValue>()
+        match js.TakeObject(&object, "values") {
+            None: {}
+            Some(found): {
+                var members = found
+                while true {
+                    const entry = members.PopFront() else { break }
+                    const tree.ObjectEntry { Key, Value } = entry
+                    values.Push(presetValue { id = Key value = js.DoubleOf(Value) })
+                }
+            }
+        }
+        list.Push(Lv2Preset { Uri = name Label = label Bundle = js.TakeText(&object, "bundle", "") values = values })
+    })
+    list.Sort(fn(a Lv2Preset, b Lv2Preset) i32 { collate(a.Label, b.Label) })
+    list
+}
+
+fn Lv2PresetNames(uri String) col.Vec<String> {
+    var names = col.NewVec<String>()
+    ReadLv2Presets(uri).Each(fn(index i32, preset Lv2Preset) void capture(&names) {
+        discard index
+        names.Push(text.Copy(preset.Label))
+    })
+    names
+}
+
+/// Applies the preset with an address or a label.
+fn LoadLv2Preset(effect Effect, wanted String) bool {
+    const info = effect.Plugin() else { return false }
+    if !starts(info.Kind, "lv2:") return false
+    var found = false
+    ReadLv2Presets(info.Uri()).Each(fn(index i32, preset Lv2Preset) void capture(&found, effect, wanted) {
+        discard index
+        if found || (!text.Equal(preset.Uri, wanted) && !text.Equal(preset.Label, wanted)) return
+        found = true
+        preset.values.Each(fn(place i32, entry presetValue) void capture(effect) {
+            discard place
+            effect.SetPluginValue(entry.id, entry.value)
+        })
+    })
+    found
+}
+
+fn slug(value String) String {
+    var result = ""
+    const lower = texts.Lower(value)
+    const size = text.ByteLen(lower)
+    var index u64 = 0
+    while index < size {
+        const code = texts.ByteAt(lower, index)
+        const plain = (code >= 97 && code <= 122) || (code >= 48 && code <= 57)
+        if plain {
+            result = result + texts.FromCode(code)
+        }
+        if !plain && code < 128 && !text.IsEmpty(result) && !text.EndsWith(result, "_") {
+            result = result + "_"
+        }
+        if code >= 192 && !text.IsEmpty(result) && !text.EndsWith(result, "_") {
+            result = result + "_"
+        }
+        index += 1
+    }
+    while text.EndsWith(result, "_") {
+        result = texts.Slice(result, 0, text.ByteLen(result) - 1)
+    }
+    if text.IsEmpty(result) return "preset"
+    result
+}
+
+fn turtleText(value String) String {
+    const escaped = texts.Replace(texts.Replace(texts.Replace(value, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n")
+    "\"" + escaped + "\""
+}
+
+fn turtleNumber(value f64) String {
+    const digits = num.Shortest(value)
+    if text.Contains(digits, ".") || text.Contains(digits, "e") || text.Contains(digits, "n") return digits
+    digits + ".0"
+}
+
+/// Saves the values of an LV2 plugin as a preset bundle and returns its address.
+fn SaveLv2Preset(effect Effect, label String, directory String) Result<String, Fault> {
+    const info = effect.Plugin() else { return .Err(FaultOf(i18n.Tr("Only LV2 plugins have presets"))) }
+    if !starts(info.Kind, "lv2:") return .Err(FaultOf(i18n.Tr("Only LV2 plugins have presets")))
+    const uri = info.Uri()
+    const bundle = joined(directory, slug(info.Name + " " + label) + ".preset.lv2")
+    makeDirectories(bundle, 0x1ED)
+    const file = slug(label) + ".ttl"
+    const prefixes = "@prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n@prefix pset: <http://lv2plug.in/ns/ext/presets#> .\n" +
+        "@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n"
+    var ports = texts.NewList()
+    info.Params.Each(fn(index i32, p PluginParamInfo) void capture(&ports, effect) {
+        discard index
+        ports.Append("[\n        lv2:symbol " + turtleText(p.Id) + " ;\n        pset:value " +
+            turtleNumber(effect.PluginValue(p.Id)) + "\n    ]")
+    })
+    const head = "<" + file + ">\n    a pset:Preset ;\n    lv2:appliesTo <" + uri + "> ;\n"
+    var body = prefixes + head + "    rdfs:label " + turtleText(label)
+    if ports.Len() > 0 {
+        body = body + " ;\n    lv2:port " + texts.Join(ports, " , ")
+    }
+    const target = joined(bundle, file)
+    match writeAll(target, blobOf(body + " .\n")) {
+        Err(fault): {
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    const manifest = prefixes + head + "    rdfs:seeAlso <" + file + "> .\n"
+    match writeAll(joined(bundle, "manifest.ttl"), blobOf(manifest)) {
+        Err(fault): .Err(fault)
+        Ok: .Ok(gio.LocalFileUri(target))
+    }
+}

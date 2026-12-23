@@ -1,0 +1,620 @@
+package wave
+
+import reals
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.numeric as num
+import sit.gio as gio
+import std.bytes as bytes
+import std.io as io
+import std.path as path
+import std.text as text
+import texts
+
+extern c fn bytesResize(memory *void, size i64) *void as wave_bytes_resize
+extern c fn bytesFree(memory *void) void as wave_samples_free
+extern c fn fileOpen(file *const u8, write i32) i32 as wave_file_open
+extern c fn fileRead(fd i32, data *void, size i64) i64 as wave_file_read
+extern c fn fileWrite(fd i32, data *const void, size i64) i32 as wave_file_write
+extern c fn fileSeek(fd i32, offset i64) i32 as wave_file_seek
+extern c fn fileClose(fd i32) i32 as wave_file_close
+extern c fn fileStat(file *const u8, size *i64, modified *i64) i32 as wave_file_stat
+extern c fn makeDirs(file *const u8, mode i32) i32 as wave_make_dirs
+extern c fn errorText() *const u8 as wave_error_text
+extern c fn localTime(format *const u8, out *u8, size i32) i32 as wave_local_time
+extern c fn fileUnlink(file *const u8) i32 as unlink
+
+/// Why an operation stopped.
+struct Fault {
+    Cancelled bool
+    Message String
+
+    fn Copy(self) Fault {
+        Fault { Cancelled = self.Cancelled Message = text.Copy(self.Message) }
+    }
+}
+
+fn FaultOf($message String) Fault {
+    Fault { Cancelled = false Message = message }
+}
+
+/// The fault of an operation the user stopped.
+fn CancelledFault() Fault {
+    Fault { Cancelled = true Message = i18n.Tr("Cancelled") }
+}
+
+/// Asks a running operation to stop, from any thread.
+struct Cancel implements col.Cloner<Cancel> {
+    flag Held<bool>
+
+    fn Clone(self) Cancel {
+        Cancel { flag = self.flag.Clone() }
+    }
+
+    fn Stop(self) void {
+        self.flag.Edit(fn(&stopped bool) void { stopped = true })
+    }
+
+    fn Reset(self) void {
+        self.flag.Edit(fn(&stopped bool) void { stopped = false })
+    }
+
+    fn Stopped(self) bool {
+        Look<bool, bool>(self.flag, fn(stopped bool) bool { stopped })
+    }
+}
+
+fn NewCancel() Cancel {
+    Cancel { flag = Hold<bool>(false) }
+}
+
+/// Accepts a progress report and drops it.
+fn NoProgress() fn(f64) void {
+    fn(fraction f64) void { discard fraction }
+}
+
+fn minWide(a i64, b i64) i64 {
+    if a < b return a
+    b
+}
+
+fn maxWide(a i64, b i64) i64 {
+    if a > b return a
+    b
+}
+
+fn clampWide(value i64, low i64, high i64) i64 {
+    if value < low return low
+    if value > high return high
+    value
+}
+
+fn wide(value i32) i64 {
+    i64.From(value)
+}
+
+fn realOf(value i64) f64 {
+    reals.Of(value)
+}
+
+/// Rounds to the nearest whole number, halves away from zero.
+fn roundWide(value f64) i64 {
+    num.Int64(reals.Rounded(value))
+}
+
+/// Narrows to single precision; anything that has no such value becomes zero.
+fn narrow(value f64) f32 {
+    const result = f32.From(num.RoundF32(value)) else { return 0.0 }
+    result
+}
+
+fn asSize(value i64) usize {
+    const result = usize.From(value) else { panic("negative size") }
+    result
+}
+
+fn flagOf(value bool) i32 {
+    if value return 1
+    0
+}
+
+/// Pads a whole number with zeros.
+fn zeroed(value i64, width u64) String {
+    const digits = num.Shortest(realOf(value))
+    var result = text.Copy(digits)
+    while text.ByteLen(result) < width {
+        result = "0" + result
+    }
+    result
+}
+
+fn whole(value i64) String {
+    var rest = value
+    if rest < 0 {
+        const top = "-" + texts.FormatUnsigned(num.WideOf(-(rest + 1)) + 1, 10)
+        return top
+    }
+    texts.FormatUnsigned(num.WideOf(rest), 10)
+}
+
+fn wholeInt(value i32) String {
+    whole(wide(value))
+}
+
+/// Formats the local date and time as strftime does.
+fn localTimeText(format String) String {
+    const pattern = texts.NewCText(format)
+    var room = NewBlob(false)
+    room.Zeros(64)
+    // SAFETY: the buffer holds 64 bytes and strftime ends the text inside them.
+    unsafe {
+        discard localTime(pattern.Pointer(), pointerCast<*u8>(room.memory), 64)
+        return texts.TextFromPointer(pointerCast<*const u8>(room.memory))
+    }
+}
+
+/// Growing run of bytes, written in either byte order.
+struct Blob {
+    memory *void
+    length i64
+    room i64
+    big bool
+
+    fn Len(self) i64 { self.length }
+
+    fn need(&self, extra i64) void {
+        const wanted = self.length + extra
+        if wanted <= self.room return
+        var next = maxWide(64, self.room * 2)
+        if next < wanted {
+            next = wanted
+        }
+        // SAFETY: memory came from this function and is replaced by the resized block.
+        unsafe {
+            const fresh = bytesResize(self.memory, next)
+            if isNull(fresh) {
+                panic("out of memory for bytes")
+            }
+            self.memory = fresh
+        }
+        self.room = next
+    }
+
+    fn At(self, index i64) u32 {
+        if index < 0 || index >= self.length {
+            panic("position outside the bytes")
+        }
+        // SAFETY: index lies inside the written bytes.
+        unsafe { return u32.From(*(pointerCast<*u8>(self.memory) + asSize(index))) }
+    }
+
+    fn Put(&self, index i64, value u32) void {
+        if index < 0 || index >= self.length {
+            panic("position outside the bytes")
+        }
+        // SAFETY: index lies inside the written bytes.
+        unsafe { *(pointerCast<*u8>(self.memory) + asSize(index)) = lowByte(value) }
+    }
+
+    fn U8(&self, value u32) void {
+        self.need(1)
+        self.length += 1
+        self.Put(self.length - 1, value)
+    }
+
+    fn U16(&self, value u32) void {
+        if self.big {
+            self.U8((value >> 8) & 0xFF)
+            self.U8(value & 0xFF)
+            return
+        }
+        self.U8(value & 0xFF)
+        self.U8((value >> 8) & 0xFF)
+    }
+
+    fn U32(&self, value u32) void {
+        if self.big {
+            self.U16(value >> 16)
+            self.U16(value & 0xFFFF)
+            return
+        }
+        self.U16(value & 0xFFFF)
+        self.U16(value >> 16)
+    }
+
+    fn U64(&self, value u64) void {
+        const high = num.UnsignedOfWide(value >> 32)
+        const low = num.UnsignedOfWide(value & 0xFFFFFFFF)
+        if self.big {
+            self.U32(high)
+            self.U32(low)
+            return
+        }
+        self.U32(low)
+        self.U32(high)
+    }
+
+    fn PutU32(&self, at i64, value u32) void {
+        var index i64 = 0
+        while index < 4 {
+            var shift = index * 8
+            if self.big {
+                shift = 24 - index * 8
+            }
+            self.Put(at + index, (value >> num.UnsignedOf(shift)) & 0xFF)
+            index += 1
+        }
+    }
+
+    /// Writes the first four bytes of a chunk name.
+    fn Tag(&self, name String) void {
+        self.Text(texts.Slice(name, 0, 4))
+    }
+
+    fn Text(&self, value String) void {
+        const size = text.ByteLen(value)
+        var index u64 = 0
+        self.need(num.LongOf(size))
+        while index < size {
+            self.U8(num.UnsignedOfWide(texts.ByteAt(value, index)))
+            index += 1
+        }
+    }
+
+    /// Writes a text cut or filled with zeros to a size.
+    fn Fixed(&self, value String, size i64) void {
+        const taken = minWide(num.LongOf(text.ByteLen(value)), size)
+        var index i64 = 0
+        while index < taken {
+            self.U8(num.UnsignedOfWide(texts.ByteAt(value, num.WideOf(index))))
+            index += 1
+        }
+        self.Zeros(size - taken)
+    }
+
+    fn Zeros(&self, count i64) void {
+        if count <= 0 return
+        self.need(count)
+        // SAFETY: need made room for count bytes past the written ones.
+        unsafe { setMemory(pointerCast<*void>(pointerCast<*u8>(self.memory) + asSize(self.length)), 0, asSize(count)) }
+        self.length += count
+    }
+
+    fn Append(&self, other Blob) void {
+        self.AppendRaw(other.memory, other.length)
+    }
+
+    fn AppendRaw(&self, data *const void, size i64) void {
+        if size <= 0 return
+        self.need(size)
+        // SAFETY: need made room for size bytes and the caller passes that many readable bytes.
+        unsafe { copyMemory(pointerCast<*void>(pointerCast<*u8>(self.memory) + asSize(self.length)), data, asSize(size)) }
+        self.length += size
+    }
+
+    fn Pad(&self) void {
+        if self.length % 2 == 1 {
+            self.U8(0)
+        }
+    }
+
+    fn Truncate(&self, length i64) void {
+        if length >= 0 && length < self.length {
+            self.length = length
+        }
+    }
+
+    /// Returns a copy of a range.
+    fn Part(self, start i64, end i64) Blob {
+        var part = NewBlob(self.big)
+        if start < 0 || end > self.length || end <= start return part
+        // SAFETY: the range lies inside the written bytes.
+        unsafe { part.AppendRaw(pointerCast<*const void>(pointerCast<*u8>(self.memory) + asSize(start)), end - start) }
+        part
+    }
+
+    /// Reads the bytes as text, with invalid sequences replaced.
+    fn String(self) String {
+        const copied = self.Bytes() else { return "" }
+        texts.MadeValid(copied)
+    }
+
+    fn Bytes(self) Option<own bytes.Bytes> {
+        // SAFETY: memory holds length written bytes.
+        unsafe {
+            const copied = bytes.CopyFromRaw(pointerCast<*const u8>(self.memory), num.WideOf(self.length)) else { return .None }
+            return .Some(copied)
+        }
+    }
+
+    fn drop(&self) void {
+        // SAFETY: memory came from the matching allocator or is null.
+        unsafe { bytesFree(self.memory) }
+    }
+}
+
+fn lowByte(value u32) u8 {
+    const result = u8.From(value & 0xFF) else { return 0 }
+    result
+}
+
+fn NewBlob(big bool) Blob {
+    // SAFETY: an empty allocation has no preconditions.
+    unsafe {
+        const memory = bytesResize(null<*void>(), 1)
+        if isNull(memory) {
+            panic("out of memory for bytes")
+        }
+        return Blob { memory = memory length = 0 room = 1 big = big }
+    }
+}
+
+fn blobOf(value String) Blob {
+    var blob = NewBlob(false)
+    blob.Text(value)
+    blob
+}
+
+/// An open file that reads, writes and seeks.
+struct Stream {
+    fd i32
+
+    fn Write(&self, data Blob) Result<void, Fault> {
+        self.WriteRaw(data.memory, data.length)
+    }
+
+    fn WriteRaw(&self, data *const void, size i64) Result<void, Fault> {
+        // SAFETY: the caller passes size readable bytes.
+        unsafe {
+            if fileWrite(self.fd, data, size) == 0 {
+                return .Err(FaultOf(texts.TextFromPointer(errorText())))
+            }
+        }
+        .Ok
+    }
+
+    /// Reads up to size bytes; fewer at the end of the file.
+    fn Read(&self, size i64) Blob {
+        var blob = NewBlob(false)
+        blob.need(size)
+        // SAFETY: need made room for size bytes.
+        unsafe { blob.length = maxWide(0, fileRead(self.fd, blob.memory, size)) }
+        blob
+    }
+
+    fn Seek(&self, offset i64) bool {
+        fileSeek(self.fd, offset) != 0
+    }
+
+    fn Close(&self) void {
+        if self.fd < 0 return
+        discard fileClose(self.fd)
+        self.fd = -1
+    }
+
+    fn drop(&self) void {
+        self.Close()
+    }
+}
+
+fn createStream(file String) Result<Stream, Fault> {
+    openStream(file, 1)
+}
+
+fn readStream(file String) Result<Stream, Fault> {
+    openStream(file, 0)
+}
+
+fn openStream(file String, write i32) Result<Stream, Fault> {
+    const name = texts.NewCText(file)
+    // SAFETY: the name stays alive during the call.
+    unsafe {
+        const fd = fileOpen(name.Pointer(), write)
+        if fd < 0 return .Err(FaultOf(texts.TextFromPointer(errorText())))
+        return .Ok(Stream { fd = fd })
+    }
+}
+
+struct fileState {
+    size i64
+    modified i64
+}
+
+fn statFile(file String) Option<fileState> {
+    const name = texts.NewCText(file)
+    var size i64 = 0
+    var modified i64 = 0
+    // SAFETY: the name and both places stay alive during the call.
+    unsafe {
+        if fileStat(name.Pointer(), addressOf(size), addressOf(modified)) == 0 return .None
+    }
+    .Some(fileState { size = size modified = modified })
+}
+
+fn FileExists(file String) bool {
+    !statFile(file).IsNone()
+}
+
+fn readAll(file String) Result<Blob, Fault> {
+    const state = statFile(file) else { return .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot open %s"), file))) }
+    match readStream(file) {
+        Err(fault): .Err(fault)
+        Ok(opened): {
+            var stream = opened
+            .Ok(stream.Read(state.size))
+        }
+    }
+}
+
+fn writeAll(file String, data Blob) Result<void, Fault> {
+    match createStream(file) {
+        Err(fault): .Err(fault)
+        Ok(opened): {
+            var stream = opened
+            stream.Write(data)
+        }
+    }
+}
+
+fn removeFile(file String) void {
+    const name = texts.NewCText(file)
+    // SAFETY: the name stays alive during the call.
+    unsafe { discard fileUnlink(name.Pointer()) }
+}
+
+fn makeDirectories(directory String, mode i32) void {
+    const name = texts.NewCText(directory)
+    // SAFETY: the name stays alive during the call.
+    unsafe { discard makeDirs(name.Pointer(), mode) }
+}
+
+fn randomId() String {
+    const seed = bytes.Random(16) else { panic("no random numbers") }
+    const hex = texts.Hex(seed)
+    texts.Slice(hex, 0, 8) + "-" + texts.Slice(hex, 8, 12) + "-4" + texts.Slice(hex, 13, 16) + "-a" +
+        texts.Slice(hex, 17, 20) + "-" + texts.Slice(hex, 20, 32)
+}
+
+fn userCacheDir() String { gio.XdgUserCacheDir() }
+
+fn joined(directory String, name String) String { path.Join(directory, name) }
+
+fn baseName(file String) String { path.FileName(file) }
+
+fn dirName(file String) String {
+    const parent = path.Parent(file)
+    if text.IsEmpty(parent) return "."
+    parent
+}
+
+fn lastIndex(value String, code u64) i64 {
+    var index = num.LongOf(text.ByteLen(value)) - 1
+    while index >= 0 {
+        if texts.ByteAt(value, num.WideOf(index)) == code return index
+        index -= 1
+    }
+    -1
+}
+
+fn part(value String, start i64, end i64) String {
+    texts.Slice(value, num.WideOf(start), num.WideOf(end))
+}
+
+/// The file name without its last extension.
+fn withoutExtension(name String) String {
+    const dot = lastIndex(name, 46)
+    if dot > 0 return part(name, 0, dot)
+    text.Copy(name)
+}
+
+fn copyTexts(list col.Vec<String>) col.Vec<String> { col.CloneTexts(list) }
+
+fn numInt(value i64) i32 { num.IntOf(value) }
+
+fn warn(message String) void {
+    discard io.WriteStderrText("Singularity Wave: " + message + "\n")
+}
+
+extern c fn collateTexts(a *const u8, b *const u8) i32 as wave_collate
+
+/// Orders texts as the language of the user does.
+fn collate(a String, b String) i32 {
+    const left = texts.NewCText(a)
+    const right = texts.NewCText(b)
+    // SAFETY: both texts stay alive during the call.
+    unsafe { return collateTexts(left.Pointer(), right.Pointer()) }
+}
+
+/// Hands the value of an option to a visitor when there is one.
+fn Peek<T>(option Option<T>, visit fn(T) void) void {
+    match option {
+        Some(value): visit(value)
+        None: {}
+    }
+}
+
+/// Changes the value of an option when there is one and gives it back.
+fn Changed<T>($option Option<T>, change fn(&T) void) Option<T> {
+    match option {
+        Some(held): {
+            var value = held
+            change(&value)
+            .Some(value)
+        }
+        None: .None
+    }
+}
+
+/// Reads something out of an option, or returns the fallback.
+fn Ask<T, R>(option Option<T>, $fallback R, read fn(T) R) R {
+    match option {
+        Some(value): read(value)
+        None: fallback
+    }
+}
+
+/// Capital letters of the ASCII range.
+fn upper(value String) String {
+    var out = NewBlob(false)
+    out.Text(value)
+    var index i64 = 0
+    while index < out.Len() {
+        const code = out.At(index)
+        if code >= 97 && code <= 122 {
+            out.Put(index, code - 32)
+        }
+        index += 1
+    }
+    out.String()
+}
+
+/// Path of a file as seen from a directory, when it sits in it or beside it.
+fn relativePath(directory String, file String) Option<String> {
+    const base = texts.CleanPath(directory)
+    const wanted = texts.CleanPath(file)
+    const inner = below(base, wanted)
+    if !text.IsEmpty(inner) return .Some(inner)
+    const upperDirectory = dirName(base)
+    if text.Equal(upperDirectory, base) return .None
+    const beside = below(upperDirectory, wanted)
+    if text.IsEmpty(beside) return .None
+    .Some("../" + beside)
+}
+
+fn below(directory String, file String) String {
+    const head = text.Copy(directory) if text.EndsWith(directory, "/") else directory + "/"
+    if !text.StartsWith(file, head) return ""
+    texts.Slice(file, text.ByteLen(head), text.ByteLen(file))
+}
+
+extern c fn fileKind(file *const u8) i32 as wave_file_kind
+extern c fn makeTemporary(pattern *u8) i32 as wave_make_temporary
+extern c fn removeEmpty(directory *const u8) i32 as wave_remove_directory
+
+fn kindOf(file String) i32 {
+    const native = texts.NewCText(file)
+    // SAFETY: the name stays alive during the call.
+    unsafe { return fileKind(native.Pointer()) }
+}
+
+fn IsDirectory(file String) bool { kindOf(file) == 2 }
+
+fn IsRegular(file String) bool { kindOf(file) == 1 }
+
+/// Makes a private directory in the temporary directory; an empty text says it could not.
+fn makeTemporaryDirectory(name String) String {
+    var pattern = blobOf(joined(filled(gio.Getenv("TMPDIR"), "/tmp"), name + "-XXXXXX"))
+    pattern.U8(0)
+    // SAFETY: the pattern ends with a zero and is changed in place.
+    unsafe {
+        const memory = pointerCast<*u8>(pattern.memory)
+        if makeTemporary(memory) == 0 return ""
+        return texts.TextFromPointer(pointerCast<*const u8>(memory))
+    }
+}
+
+fn removeDirectory(directory String) void {
+    const native = texts.NewCText(directory)
+    // SAFETY: the name stays alive during the call.
+    unsafe { discard removeEmpty(native.Pointer()) }
+}

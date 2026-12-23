@@ -1,0 +1,448 @@
+package wave
+
+import sinty.collections as col
+import sinty.json as js
+import sinty.numeric as num
+import sit.gio as gio
+import std.json as tree
+import std.text as text
+import texts
+
+struct rackState {
+    effects col.Vec<Effect>
+    watched col.Vec<rackWatch>
+    rate i32
+    channels i32
+    bypass bool
+    isolate bool
+    changed Signal
+    crashed Signal
+
+    fn drop(&self) void {
+        self.changed.Close()
+        self.crashed.Close()
+    }
+}
+
+/// Handlers a rack holds on one of its effects.
+struct rackWatch {
+    effect u64
+    changed Signal
+    crashed Signal
+    changedId i32
+    crashedId i32
+}
+
+/// An ordered chain of effects. Copies of the handle reach the same chain.
+struct EffectRack implements col.Cloner<EffectRack> {
+    state Held<rackState>
+    Changed Signal
+    PluginCrashed Signal
+
+    fn Clone(self) EffectRack {
+        EffectRack { state = self.state.Clone() Changed = self.Changed PluginCrashed = self.PluginCrashed }
+    }
+
+    fn Same(self, other EffectRack) bool { self.state.Same(other.state) }
+
+    fn Key(self) u64 { self.state.Id }
+
+    fn Rate(self) i32 { Look<rackState, i32>(self.state, fn(s rackState) i32 { s.rate }) }
+
+    fn Channels(self) i32 { Look<rackState, i32>(self.state, fn(s rackState) i32 { s.channels }) }
+
+    fn Bypass(self) bool { Look<rackState, bool>(self.state, fn(s rackState) bool { s.bypass }) }
+
+    fn SetBypass(self, bypass bool) void {
+        self.state.Edit(fn(&s rackState) void capture(bypass) { s.bypass = bypass })
+    }
+
+    fn IsolatePlugins(self) bool { Look<rackState, bool>(self.state, fn(s rackState) bool { s.isolate }) }
+
+    fn SetIsolatePlugins(self, isolate bool) void {
+        self.state.Edit(fn(&s rackState) void capture(isolate) { s.isolate = isolate })
+    }
+
+    /// The effects in order, as handles.
+    fn EffectVec(self) col.Vec<Effect> {
+        Look<rackState, col.Vec<Effect>>(self.state, fn(s rackState) col.Vec<Effect> {
+            var list = col.NewVec<Effect>()
+            s.effects.Each(fn(index i32, effect Effect) void capture(&list) {
+                discard index
+                list.Push(effect.Clone())
+            })
+            list
+        })
+    }
+
+    fn Len(self) i32 { Look<rackState, i32>(self.state, fn(s rackState) i32 { s.effects.Len() }) }
+
+    fn EffectAt(self, position i32) Option<Effect> {
+        var found Option<Effect> = .None
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(&found, position) {
+            if index == position {
+                found = .Some(effect.Clone())
+            }
+        })
+        found
+    }
+
+    fn IndexOf(self, wanted Effect) i32 {
+        var found = -1
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(&found, wanted) {
+            if effect.Same(wanted) {
+                found = index
+            }
+        })
+        found
+    }
+
+    /// First effect of a kind.
+    fn FindKind(self, kind String) Option<Effect> {
+        var found Option<Effect> = .None
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(&found, kind) {
+            discard index
+            if found.IsNone() && effect.IsKind(kind) {
+                found = .Some(effect.Clone())
+            }
+        })
+        found
+    }
+
+    fn Configure(self, rate i32, channels i32) void {
+        self.state.Edit(fn(&s rackState) void capture(rate, channels) {
+            s.rate = rate
+            s.channels = channels
+        })
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(rate, channels) {
+            discard index
+            effect.Prepare(rate, channels)
+        })
+    }
+
+    fn watch(self, effect Effect) void {
+        const changed = self.Changed
+        const crashed = self.PluginCrashed
+        const key = effect.Key()
+        if postIsHome() == 0 return
+        const first = effect.Changed.Connect(fn(event Event) void capture(changed) {
+            discard event
+            changed.Emit()
+        })
+        const second = effect.Crashed.Connect(fn(event Event) void capture(crashed, key) {
+            crashed.EmitAll(num.LongOf(key), 0.0, event.Text)
+        })
+        const entry = rackWatch { effect = key changed = effect.Changed crashed = effect.Crashed changedId = first crashedId = second }
+        self.state.Edit(fn(&s rackState) void capture(entry) { s.watched.Push(entry) })
+    }
+
+    fn unwatch(self, key u64) void {
+        var gone = col.NewVec<rackWatch>()
+        self.state.Edit(fn(&s rackState) void capture(&gone, key) {
+            var index = s.watched.Len() - 1
+            while index >= 0 {
+                var hit = false
+                s.watched.Visit(index, fn(entry rackWatch) void capture(&hit, key) { hit = entry.effect == key })
+                if hit {
+                    gone.Push(s.watched.RemoveAt(index))
+                }
+                index -= 1
+            }
+        })
+        gone.Each(fn(index i32, entry rackWatch) void {
+            discard index
+            entry.changed.Disconnect(entry.changedId)
+            entry.crashed.Disconnect(entry.crashedId)
+        })
+    }
+
+    /// Adds an effect at a position, or at the end for a negative one.
+    fn Add(self, effect Effect, position i32) void {
+        effect.Prepare(self.Rate(), self.Channels())
+        self.place(effect, position)
+        self.watch(effect)
+        self.Changed.Emit()
+    }
+
+    fn place(self, effect Effect, position i32) void {
+        self.state.Edit(fn(&s rackState) void capture(effect, position) {
+            if position < 0 || position > s.effects.Len() {
+                s.effects.Push(effect.Clone())
+            } else {
+                s.effects.Insert(position, effect.Clone())
+            }
+        })
+    }
+
+    fn take(self, effect Effect) void {
+        const position = self.IndexOf(effect)
+        if position < 0 return
+        self.state.Edit(fn(&s rackState) void capture(position) { discard s.effects.RemoveAt(position) })
+    }
+
+    fn Remove(self, effect Effect) void {
+        self.take(effect)
+        self.unwatch(effect.Key())
+        discard effect.ShowNativeUi(false)
+        self.Changed.Emit()
+    }
+
+    fn Move(self, effect Effect, position i32) void {
+        self.take(effect)
+        self.place(effect, num.ClampInt(position, 0, self.Len()))
+        self.Changed.Emit()
+    }
+
+    fn Clear(self) void {
+        self.empty()
+        self.Changed.Emit()
+    }
+
+    fn empty(self) void {
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(self) {
+            discard index
+            self.unwatch(effect.Key())
+            if effect.IsPlugin() {
+                discard effect.ShowNativeUi(false)
+            }
+        })
+        self.state.Edit(fn(&s rackState) void { s.effects.Clear() })
+    }
+
+    fn anyActive(self, offline bool) bool {
+        var found = false
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(&found, offline) {
+            discard index
+            if !effect.Bypass() && effect.OfflineOnly() == offline {
+                found = true
+            }
+        })
+        found
+    }
+
+    fn HasRealtime(self) bool { self.anyActive(false) }
+
+    fn HasOffline(self) bool { self.anyActive(true) }
+
+    fn Reset(self) void {
+        self.EffectVec().Each(fn(index i32, effect Effect) void {
+            discard index
+            effect.Reset()
+        })
+    }
+
+    fn Latency(self) i32 {
+        var total = 0
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(&total) {
+            discard index
+            if !effect.Bypass() {
+                total += effect.Latency()
+            }
+        })
+        total
+    }
+
+    fn run(self, &buf Samples, frames i64, offline bool) void {
+        if self.Bypass() return
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(&buf, frames, offline) {
+            discard index
+            if effect.OfflineOnly() == offline {
+                effect.Run(&buf, frames)
+            }
+        })
+    }
+
+    /// Runs the effects that work block by block.
+    fn Process(self, &buf Samples, frames i64) void { self.run(&buf, frames, false) }
+
+    /// Runs the effects that need the whole sound.
+    fn ProcessOffline(self, &buf Samples, frames i64) void { self.run(&buf, frames, true) }
+
+    /// Runs every effect on a whole sound and takes the latency out.
+    fn ProcessAll(self, &buf Samples, frames i64) void {
+        self.Reset()
+        self.ProcessOffline(&buf, frames)
+        const channels = wide(self.Channels())
+        const block i64 = 4096
+        const latency = wide(self.Latency())
+        const total = frames + latency
+        const length = frames * channels
+        const skip = latency * channels
+        var tmp = NewSamples(block * channels)
+        var late = NewSamples(minWide(skip, 1) * total * channels)
+        var position i64 = 0
+        while position < total {
+            const count = minWide(block, total - position)
+            const start = position * channels
+            const kept = clampWide(length - start, 0, count * channels)
+            tmp.Silence(count * channels)
+            tmp.CopyFrom(0, buf, start if kept > 0 else 0, kept)
+            self.Process(&tmp, count)
+            if skip > 0 {
+                late.CopyFrom(start, tmp, 0, count * channels)
+            } else {
+                buf.CopyFrom(start, tmp, 0, count * channels)
+            }
+            position += block
+        }
+        if skip > 0 {
+            buf.CopyFrom(0, late, skip, length)
+        }
+    }
+
+    fn WriteJson(self, &writer js.Writer) void {
+        writer.BeginObject()
+        writeBool(&writer, "bypass", self.Bypass())
+        writer.SetMemberName("effects")
+        writer.BeginArray()
+        self.EffectVec().Each(fn(index i32, effect Effect) void capture(&writer) {
+            discard index
+            effect.WriteJson(&writer)
+        })
+        writer.EndArray()
+        writer.EndObject()
+    }
+
+    fn ToJson(self) String {
+        var writer = js.NewWriter(false)
+        self.WriteJson(&writer)
+        writer.Text()
+    }
+
+    /// Replaces the chain with a saved one; nothing empties it.
+    fn LoadObject(self, $source Option<own tree.Object>) void {
+        self.empty()
+        match source {
+            None: {}
+            Some(found): {
+                var object = found
+                self.SetBypass(js.TakeBool(&object, "bypass", false))
+                const rate = self.Rate()
+                const channels = self.Channels()
+                const isolate = self.IsolatePlugins()
+                eachObject(js.TakeArray(&object, "effects"), fn($item own tree.Object) void capture(self, rate, channels, isolate) {
+                    const effect = effectFrom($item, isolate) else { return }
+                    effect.Prepare(rate, channels)
+                    self.place(effect, -1)
+                    self.watch(effect)
+                })
+            }
+        }
+        self.Changed.Emit()
+    }
+
+    fn LoadJson(self, source String) void { self.LoadObject(parseObject(source)) }
+
+    fn Copy(self) EffectRack {
+        const rack = NewEffectRack(self.Rate(), self.Channels())
+        rack.SetIsolatePlugins(self.IsolatePlugins())
+        rack.LoadJson(self.ToJson())
+        rack
+    }
+}
+
+fn NewEffectRack(rate i32, channels i32) EffectRack {
+    const changed = NewSignal()
+    const crashed = NewSignal()
+    const state = Hold<rackState>(rackState {
+        effects = col.NewVec<Effect>()
+        watched = col.NewVec<rackWatch>()
+        rate = rate
+        channels = channels
+        bypass = false
+        isolate = true
+        changed = changed
+        crashed = crashed
+    })
+    EffectRack { state = state Changed = changed PluginCrashed = crashed }
+}
+
+fn presetDirectory(group String) String {
+    const name = texts.Replace(texts.Replace(group, ":", "_"), "/", "_")
+    const directory = joined(joined(joined(gio.XdgUserDataDir(), "singularity-wave"), "presets"), name)
+    makeDirectories(directory, 0x1C0)
+    directory
+}
+
+/// Names of the presets saved for a group.
+fn ListPresets(group String) col.Vec<String> {
+    var names = col.NewVec<String>()
+    listDirectory(presetDirectory(group)).Each(fn(index i32, name String) void capture(&names) {
+        discard index
+        if text.EndsWith(name, ".json") {
+            names.Push(part(name, 0, num.LongOf(text.ByteLen(name)) - 5))
+        }
+    })
+    names.Sort(text.Compare)
+    names
+}
+
+/// Saves settings, given as a JSON object, under a name.
+fn SavePreset(group String, name String, settings String) Result<void, Fault> {
+    var writer = js.NewWriter(true)
+    const value = tree.Parse(settings) else { return .Err(FaultOf("invalid preset")) }
+    writer.AddValue($value)
+    writeAll(joined(presetDirectory(group), texts.Replace(name, "/", "-") + ".json"), blobOf(writer.Text()))
+}
+
+fn LoadPreset(group String, name String) Option<String> {
+    const data = readAll(joined(presetDirectory(group), name + ".json")) else { return .None }
+    const source = data.String()
+    const object = parseObject(source) else { return .None }
+    discard object
+    .Some(source)
+}
+
+fn RemovePreset(group String, name String) void {
+    removeFile(joined(presetDirectory(group), name + ".json"))
+}
+
+/// Chains that come with the program; empty for an unknown name.
+fn FactoryRack(name String) String {
+    var writer = js.NewWriter(false)
+    writer.BeginObject()
+    writer.SetMemberName("effects")
+    writer.BeginArray()
+    var known = false
+    if text.Equal(name, "voice") {
+        known = true
+        writePresetEffect(&writer, "eq", "b0_on=1 b0_type=3 b0_freq=80 b1_on=1 b1_type=0 b1_freq=250 b1_gain=-2 b1_q=1 b4_on=1 b4_freq=3500 b4_gain=2.5 b4_q=0.8")
+        writePresetEffect(&writer, "deesser", "threshold=-30")
+        writePresetEffect(&writer, "compressor", "threshold=-22 ratio=3 attack=8 release=120 makeup=4")
+    }
+    if text.Equal(name, "podcast-master") {
+        known = true
+        writePresetEffect(&writer, "compressor", "threshold=-18 ratio=2 attack=20 release=200 makeup=2")
+        writePresetEffect(&writer, "limiter", "threshold=-1 true_peak=1")
+    }
+    if text.Equal(name, "telephone") {
+        known = true
+        writePresetEffect(&writer, "eq", "b0_on=1 b0_type=3 b0_freq=400 b7_on=1 b7_type=4 b7_freq=3200")
+        writePresetEffect(&writer, "saturation", "drive=8")
+    }
+    if text.Equal(name, "music-bed") {
+        known = true
+        writePresetEffect(&writer, "eq", "b3_on=1 b3_freq=2500 b3_gain=-3 b3_q=0.7")
+    }
+    writer.EndArray()
+    writer.EndObject()
+    if !known return ""
+    writer.Text()
+}
+
+fn writePresetEffect(&writer js.Writer, kind String, values String) void {
+    writer.BeginObject()
+    writeText(&writer, "kind", kind)
+    writer.SetMemberName("params")
+    writer.BeginObject()
+    const fields = texts.Fields(values)
+    var index = 0
+    while index < fields.Len() {
+        const pair = texts.Cut(fields.At(index), "=")
+        const value = num.TryParseDouble(pair.After) else { panic("bad factory preset") }
+        writeReal(&writer, pair.Before, value)
+        index += 1
+    }
+    writer.EndObject()
+    writer.EndObject()
+}

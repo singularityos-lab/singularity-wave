@@ -1,0 +1,934 @@
+package wave
+
+import reals
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.numeric as num
+import std.text as text
+import texts
+
+enum TargetKind {
+    Wav
+    Aiff
+    Caf
+}
+
+/// Writes uncompressed audio files.
+struct AudioTarget {
+    Kind TargetKind
+    Rate i32
+    Channels i32
+    Bits i32
+    IsFloat bool
+    Dither bool
+    Broadcast bool
+    Metadata Metadata
+    Markers col.Vec<Marker>
+    Written i64
+    seed u32
+    dataOffset i64
+    stream Option<Stream>
+
+    fn Open(&self, file String, rate i32, channels i32) Result<void, Fault> {
+        self.Rate = rate
+        self.Channels = channels
+        if self.IsFloat {
+            self.Bits = 32
+        }
+        const head = match self.Kind {
+            Wav: self.wavHead()
+            Aiff: self.aiffHead(0)
+            Caf: self.cafHead()
+        }
+        self.dataOffset = head.Len()
+        if self.Kind == .Caf {
+            self.dataOffset = head.Len() - 12
+        }
+        match createStream(file) {
+            Err(fault): .Err(fault)
+            Ok(opened): {
+                var stream = opened
+                const outcome = stream.Write(head)
+                self.stream = .Some(stream)
+                outcome
+            }
+        }
+    }
+
+    fn Write(&self, interleaved Samples, frames i64) Result<void, Fault> {
+        const data = self.pcmBytes(interleaved, frames, self.Kind != .Wav)
+        self.Written += frames
+        self.put(data)
+    }
+
+    fn Close(&self) Result<void, Fault> {
+        const outcome = match self.Kind {
+            Wav: self.closeWav()
+            Aiff: self.closeAiff()
+            Caf: self.closeCaf()
+        }
+        self.stream = .None
+        outcome
+    }
+
+    fn put(&self, data Blob) Result<void, Fault> {
+        var problem Option<Fault> = .Some(FaultOf("closed"))
+        self.stream = Changed(replace self.stream with .None, fn(&stream Stream) void capture(&problem, data) {
+            problem = match stream.Write(data) {
+                Ok: .None
+                Err(fault): .Some(fault)
+            }
+        })
+        match problem {
+            Some(fault): .Err(fault)
+            None: .Ok
+        }
+    }
+
+    fn seek(&self, offset i64) void {
+        self.stream = Changed(replace self.stream with .None, fn(&stream Stream) void capture(offset) { discard stream.Seek(offset) })
+    }
+
+    fn sampleSize(self) i64 { wide(self.Bits / 8) }
+
+    fn pcmBytes(&self, interleaved Samples, frames i64, big bool) Blob {
+        const samples = frames * wide(self.Channels)
+        const width = self.sampleSize()
+        var raw = NewBlob(false)
+        if self.IsFloat {
+            // SAFETY: the run holds the frames the caller names.
+            unsafe { raw.AppendRaw(interleaved.memory, samples * 4) }
+        } else {
+            raw.Zeros(samples * width)
+            const dither = flagOf(self.Dither && self.Bits < 32)
+            const shaping = flagOf(self.Dither && self.Bits == 16)
+            // SAFETY: raw holds width bytes for every sample of the run.
+            unsafe { dspQuantizeFrames(interleaved.at(0), frames, self.Channels, self.Bits, dither, shaping, addressOf(self.seed), raw.memory) }
+        }
+        if big {
+            swapBytes(&raw, width)
+        }
+        raw
+    }
+
+    fn wavHead(self) Blob {
+        const extensible = self.Channels > 2
+        var h = NewBlob(false)
+        h.Tag("RIFF")
+        h.U32(0)
+        h.Tag("WAVE")
+        h.Tag("JUNK")
+        h.U32(28)
+        h.Zeros(28)
+        h.Tag("fmt ")
+        h.U32(40 if extensible else 16)
+        if extensible {
+            h.U16(0xFFFE)
+        } else {
+            h.U16(3 if self.IsFloat else 1)
+        }
+        const block = self.Channels * self.Bits / 8
+        h.U16(unsignedOf(self.Channels))
+        h.U32(unsignedOf(self.Rate))
+        h.U32(num.UnsignedOf(wide(self.Rate) * wide(block)))
+        h.U16(unsignedOf(block))
+        h.U16(unsignedOf(self.Bits))
+        if extensible {
+            h.U16(22)
+            h.U16(unsignedOf(self.Bits))
+            h.U32(ChannelMask(self.Channels))
+            h.U32(3 if self.IsFloat else 1)
+            h.U32(0x00100000)
+            h.U32(0xAA000080)
+            h.U32(0x719B3800)
+        }
+        if self.Broadcast {
+            self.writeBroadcast(&h)
+        }
+        h.Tag("data")
+        h.U32(0)
+        h
+    }
+
+    fn writeBroadcast(self, &h Blob) void {
+        var b = NewBlob(false)
+        b.Fixed(filled(self.Metadata.Description, self.Metadata.Title), 256)
+        b.Fixed(self.Metadata.Originator, 32)
+        b.Fixed(self.Metadata.OriginatorReference, 32)
+        b.Fixed(filled(self.Metadata.OriginationDate, localTimeText("%Y-%m-%d")), 10)
+        b.Fixed(filled(self.Metadata.OriginationTime, localTimeText("%H:%M:%S")), 8)
+        b.U64(num.WideOf(self.Metadata.TimeReference))
+        b.U16(1)
+        b.Zeros(64)
+        b.Zeros(10)
+        b.Zeros(180)
+        var layout = "multichannel"
+        if self.Channels == 1 {
+            layout = "mono"
+        }
+        if self.Channels == 2 {
+            layout = "stereo"
+        }
+        const history = "A=PCM,F=" + wholeInt(self.Rate) + ",W=" + wholeInt(self.Bits) + ",M=" + layout +
+            ",T=Singularity Wave\r\n"
+        b.Text(filled(self.Metadata.CodingHistory, history))
+        b.Pad()
+        h.Tag("bext")
+        h.U32(num.UnsignedOf(b.Len()))
+        h.Append(b)
+    }
+
+    fn closeWav(&self) Result<void, Fault> {
+        const dataSize = self.Written * wide(self.Channels) * self.sampleSize()
+        var tail = NewBlob(false)
+        if dataSize % 2 == 1 {
+            tail.U8(0)
+        }
+        self.writeMarkers(&tail)
+        self.writeInfo(&tail)
+        const written = self.put(tail)
+        const total = self.dataOffset + dataSize + tail.Len()
+        const large = total > 4294967295
+        self.seek(0)
+        var h = NewBlob(false)
+        if large {
+            h.Tag("RF64")
+            h.U32(0xFFFFFFFF)
+        } else {
+            h.Tag("RIFF")
+            h.U32(num.UnsignedOf(total - 8))
+        }
+        h.Tag("WAVE")
+        if large {
+            h.Tag("ds64")
+            h.U32(28)
+            h.U64(num.WideOf(total - 8))
+            h.U64(num.WideOf(dataSize))
+            h.U64(num.WideOf(self.Written))
+            h.U32(0)
+        }
+        const headed = self.put(h)
+        self.seek(self.dataOffset - 4)
+        var d = NewBlob(false)
+        d.U32(0xFFFFFFFF if large else num.UnsignedOf(dataSize))
+        const sized = self.put(d)
+        firstFault($written, firstFault($headed, $sized))
+    }
+
+    fn writeMarkers(self, &w Blob) void {
+        if self.Markers.Len() == 0 return
+        var cue = NewBlob(false)
+        cue.U32(unsignedOf(self.Markers.Len()))
+        var adtl = NewBlob(false)
+        adtl.Tag("adtl")
+        self.Markers.Each(fn(index i32, m Marker) void capture(&cue, &adtl) {
+            const id = unsignedOf(index + 1)
+            const start = num.UnsignedOf(m.Start)
+            cue.U32(id)
+            cue.U32(start)
+            cue.Tag("data")
+            cue.U32(0)
+            cue.U32(0)
+            cue.U32(start)
+            var label = NewBlob(false)
+            label.U32(id)
+            label.Text(m.Name)
+            label.U8(0)
+            adtl.Tag("labl")
+            adtl.U32(num.UnsignedOf(label.Len()))
+            adtl.Append(label)
+            adtl.Pad()
+            if m.Length <= 0 return
+            adtl.Tag("ltxt")
+            adtl.U32(20)
+            adtl.U32(id)
+            adtl.U32(num.UnsignedOf(m.Length))
+            adtl.Tag("rgn ")
+            adtl.Zeros(8)
+        })
+        w.Tag("cue ")
+        w.U32(num.UnsignedOf(cue.Len()))
+        w.Append(cue)
+        w.Tag("LIST")
+        w.U32(num.UnsignedOf(adtl.Len()))
+        w.Append(adtl)
+        w.Pad()
+    }
+
+    fn writeInfo(self, &w Blob) void {
+        var info = NewBlob(false)
+        info.Tag("INFO")
+        writeField(&info, "INAM", self.Metadata.Title)
+        writeField(&info, "IART", self.Metadata.Artist)
+        writeField(&info, "IPRD", self.Metadata.Album)
+        writeField(&info, "IGNR", self.Metadata.Genre)
+        writeField(&info, "ICRD", self.Metadata.Year)
+        writeField(&info, "ICMT", self.Metadata.Comment)
+        writeField(&info, "ICOP", self.Metadata.Copyright)
+        writeField(&info, "ITRK", self.Metadata.Track)
+        writeField(&info, "ISFT", "Singularity Wave")
+        w.Tag("LIST")
+        w.U32(num.UnsignedOf(info.Len()))
+        w.Append(info)
+        w.Pad()
+    }
+
+    fn aiffHead(self, frames i64) Blob {
+        var h = NewBlob(true)
+        h.Tag("FORM")
+        h.U32(0)
+        h.Tag("AIFC" if self.IsFloat else "AIFF")
+        if self.IsFloat {
+            h.Tag("FVER")
+            h.U32(4)
+            h.U32(0xA2805140)
+        }
+        h.Tag("COMM")
+        h.U32(24 if self.IsFloat else 18)
+        h.U16(unsignedOf(self.Channels))
+        h.U32(num.UnsignedOf(frames))
+        h.U16(unsignedOf(self.Bits))
+        h.Append(extendedReal(num.Real(self.Rate)))
+        if self.IsFloat {
+            h.Tag("fl32")
+            h.U8(0)
+            h.U8(0)
+        }
+        h.Tag("SSND")
+        h.U32(0)
+        h.U32(0)
+        h.U32(0)
+        h
+    }
+
+    fn closeAiff(&self) Result<void, Fault> {
+        const dataSize = self.Written * wide(self.Channels) * self.sampleSize()
+        var tail = NewBlob(true)
+        if self.Markers.Len() > 0 {
+            var mk = NewBlob(true)
+            mk.U16(unsignedOf(self.Markers.Len()))
+            self.Markers.Each(fn(index i32, m Marker) void capture(&mk) {
+                mk.U16(unsignedOf(index + 1))
+                mk.U32(num.UnsignedOf(m.Start))
+                const size = minWide(254, num.LongOf(text.ByteLen(m.Name)))
+                mk.U8(num.UnsignedOf(size))
+                mk.Text(part(m.Name, 0, size))
+                if (size + 1) % 2 == 1 {
+                    mk.U8(0)
+                }
+            })
+            tail.Tag("MARK")
+            tail.U32(num.UnsignedOf(mk.Len()))
+            tail.Append(mk)
+        }
+        writeAiffText(&tail, "NAME", self.Metadata.Title)
+        writeAiffText(&tail, "AUTH", self.Metadata.Artist)
+        writeAiffText(&tail, "(c) ", self.Metadata.Copyright)
+        writeAiffText(&tail, "ANNO", self.Metadata.Comment)
+        if dataSize % 2 == 1 {
+            var padding = NewBlob(true)
+            padding.U8(0)
+            discard self.put(padding)
+        }
+        const written = self.put(tail)
+        var h = self.aiffHead(self.Written)
+        const total = h.Len() + dataSize + dataSize % 2 + tail.Len()
+        h.PutU32(4, num.UnsignedOf(total - 8))
+        h.PutU32(h.Len() - 12, num.UnsignedOf(dataSize + 8))
+        self.seek(0)
+        firstFault($written, self.put(h))
+    }
+
+    fn cafHead(self) Blob {
+        var h = NewBlob(true)
+        h.Tag("caff")
+        h.U16(1)
+        h.U16(0)
+        h.Tag("desc")
+        h.U64(32)
+        h.U64(reals.Bits(num.Real(self.Rate)))
+        h.Tag("lpcm")
+        h.U32(1 if self.IsFloat else 0)
+        h.U32(unsignedOf(self.Channels * self.Bits / 8))
+        h.U32(1)
+        h.U32(unsignedOf(self.Channels))
+        h.U32(unsignedOf(self.Bits))
+        if self.Markers.Len() > 0 {
+            const count = unsignedOf(self.Markers.Len())
+            var mk = NewBlob(true)
+            var strings = NewBlob(true)
+            var mark = NewBlob(true)
+            mk.U32(count)
+            mark.U32(0)
+            mark.U32(count)
+            self.Markers.Each(fn(index i32, m Marker) void capture(&mk, &strings, &mark) {
+                const id = unsignedOf(index + 1)
+                mk.U32(id)
+                mk.U64(num.WideOf(strings.Len()))
+                strings.Text(m.Name)
+                strings.U8(0)
+                mark.U32(0)
+                mark.U64(reals.Bits(realOf(m.Start)))
+                mark.U32(id)
+                mark.Zeros(12)
+            })
+            h.Tag("strg")
+            h.U64(num.WideOf(mk.Len() + strings.Len()))
+            h.Append(mk)
+            h.Append(strings)
+            h.Tag("mark")
+            h.U64(num.WideOf(mark.Len()))
+            h.Append(mark)
+        }
+        h.Tag("data")
+        h.U32(0xFFFFFFFF)
+        h.U32(0xFFFFFFFF)
+        h.U32(0)
+        h
+    }
+
+    fn closeCaf(&self) Result<void, Fault> {
+        var d = NewBlob(true)
+        d.U64(num.WideOf(self.Written * wide(self.Channels) * self.sampleSize() + 4))
+        self.seek(self.dataOffset)
+        self.put(d)
+    }
+}
+
+fn NewAudioTarget(kind TargetKind) AudioTarget {
+    AudioTarget {
+        Kind = kind
+        Rate = 48000
+        Channels = 2
+        Bits = 24
+        IsFloat = false
+        Dither = true
+        Broadcast = false
+        Metadata = NewMetadata()
+        Markers = col.NewVec<Marker>()
+        Written = 0
+        seed = 0x1234567
+        dataOffset = 0
+        stream = .None
+    }
+}
+
+fn unsignedOf(value i32) u32 { num.UnsignedOf(wide(value)) }
+
+fn filled(value String, fallback String) String {
+    if text.IsEmpty(value) return text.Copy(fallback)
+    text.Copy(value)
+}
+
+fn firstFault($first Result<void, Fault>, $second Result<void, Fault>) Result<void, Fault> {
+    match first {
+        Err(fault): {
+            discard second
+            .Err(fault)
+        }
+        Ok: second
+    }
+}
+
+fn swapBytes(&raw Blob, width i64) void {
+    var at i64 = 0
+    while at + width <= raw.Len() {
+        var k i64 = 0
+        while k < width / 2 {
+            const first = raw.At(at + k)
+            raw.Put(at + k, raw.At(at + width - 1 - k))
+            raw.Put(at + width - 1 - k, first)
+            k += 1
+        }
+        at += width
+    }
+}
+
+fn writeField(&info Blob, tag String, value String) void {
+    if text.IsEmpty(value) return
+    info.Tag(tag)
+    info.U32(num.UnsignedOf(num.LongOf(text.ByteLen(value)) + 1))
+    info.Text(value)
+    info.U8(0)
+    info.Pad()
+}
+
+fn writeAiffText(&tail Blob, tag String, value String) void {
+    if text.IsEmpty(value) return
+    tail.Tag(tag)
+    tail.U32(num.UnsignedOfWide(text.ByteLen(value)))
+    tail.Text(value)
+    tail.Pad()
+}
+
+/// Speaker positions of a channel count.
+fn ChannelMask(channels i32) u32 {
+    if channels == 1 return 0x4
+    if channels == 2 return 0x3
+    if channels == 3 return 0x7
+    if channels == 4 return 0x33
+    if channels == 5 return 0x37
+    if channels == 6 return 0x3F
+    if channels == 8 return 0x63F
+    0
+}
+
+/// Writes a number in the 80 bit form AIFF uses.
+fn extendedReal(value f64) Blob {
+    var b = NewBlob(true)
+    if value <= 0.0 {
+        b.Zeros(10)
+        return b
+    }
+    const bits = reals.Bits(value)
+    const exponent = num.UnsignedOfWide((bits >> 52) & 0x7FF) + 15360
+    b.U16(exponent)
+    b.U64(((bits & 0xFFFFFFFFFFFFF) | 0x10000000000000) << 11)
+    b
+}
+
+fn readExtended(b Blob, at i64) f64 {
+    const exponent = ((b.At(at) & 0x7F) << 8) | b.At(at + 1)
+    const mantissa = big64(b, at + 2)
+    if exponent == 0 && mantissa == 0 return 0.0
+    num.RealOfUnsigned(mantissa) * num.Pow(2.0, realOf(i64.From(exponent)) - 16446.0)
+}
+
+/// Layout of the samples inside an uncompressed file.
+struct PcmFile {
+    Rate i32
+    Channels i32
+    Bits i32
+    IsFloat bool
+    BigEndian bool
+    DataOffset i64
+    DataSize i64
+    Metadata Metadata
+    Markers col.Vec<Marker>
+
+    fn Frames(self) i64 {
+        if self.Channels <= 0 || self.Bits <= 0 return 0
+        self.DataSize / (wide(self.Channels) * wide(self.Bits / 8))
+    }
+
+    fn sane(self) bool {
+        if self.Channels < 1 || self.Channels > 64 || self.Rate < 1 || self.Rate > 1536000 return false
+        if self.IsFloat {
+            if self.Bits != 32 && self.Bits != 64 return false
+        } else {
+            if self.Bits != 8 && self.Bits != 16 && self.Bits != 24 && self.Bits != 32 return false
+        }
+        self.DataOffset > 0 && self.DataSize >= 0
+    }
+
+    fn sampleOf(self, raw Blob, at i64) f64 {
+        if self.IsFloat && self.Bits == 32 {
+            const bits = big32(raw, at) if self.BigEndian else little32(raw, at)
+            return singleFromBits(bits)
+        }
+        if self.IsFloat {
+            if self.BigEndian return reals.FromBits(big64(raw, at))
+            return reals.FromBits(u64.From(little32(raw, at)) | (u64.From(little32(raw, at + 4)) << 32))
+        }
+        const big = self.BigEndian
+        if self.Bits == 8 {
+            if big return signedReal(raw.At(at) << 24) / 2147483648.0
+            return realOf(i64.From(raw.At(at)) - 128) / 128.0
+        }
+        if self.Bits == 16 {
+            if big return signedReal((raw.At(at) << 24) | (raw.At(at + 1) << 16)) / 2147483648.0
+            return signedReal((raw.At(at + 1) << 24) | (raw.At(at) << 16)) / 2147483648.0
+        }
+        if self.Bits == 24 {
+            if big return signedReal((raw.At(at) << 24) | (raw.At(at + 1) << 16) | (raw.At(at + 2) << 8)) / 2147483648.0
+            return signedReal((raw.At(at + 2) << 24) | (raw.At(at + 1) << 16) | (raw.At(at) << 8)) / 2147483648.0
+        }
+        signedReal(big32(raw, at) if big else little32(raw, at)) / 2147483648.0
+    }
+
+    /// Decodes the samples of a file with this layout into a source.
+    fn Decode(self, file String, cancel Cancel, progress fn(f64) void) Result<PcmSource, Fault> {
+        var writer = match NewSourceWriter(self.Rate, self.Channels, "") {
+            Ok(opened): opened
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        var stream = match readStream(file) {
+            Ok(opened): opened
+            Err(fault): {
+                writer.Abort()
+                return .Err(fault)
+            }
+        }
+        discard stream.Seek(self.DataOffset)
+        const size = wide(self.Bits / 8)
+        const channels = wide(self.Channels)
+        const total = self.Frames()
+        const block i64 = 65536
+        var samples = NewFrames(block, self.Channels)
+        var done i64 = 0
+        while done < total {
+            if cancel.Stopped() {
+                writer.Abort()
+                return .Err(CancelledFault())
+            }
+            const raw = stream.Read(minWide(block, total - done) * channels * size)
+            const frames = raw.Len() / (channels * size)
+            if frames <= 0 break
+            var index i64 = 0
+            while index < frames * channels {
+                samples.Set(index, self.sampleOf(raw, index * size))
+                index += 1
+            }
+            writer.Write(samples, frames)
+            done += frames
+            progress(realOf(done) / realOf(total))
+        }
+        writer.Finish()
+    }
+}
+
+extern c fn singleBits(bits u32) f32 as wave_single_from_bits
+
+fn singleFromBits(bits u32) f64 { f64.From(singleBits(bits)) }
+
+fn signedReal(bits u32) f64 {
+    const value = i64.From(bits)
+    if value >= 2147483648 return realOf(value - 4294967296)
+    realOf(value)
+}
+
+fn emptyPcm(big bool) PcmFile {
+    PcmFile {
+        Rate = 0
+        Channels = 0
+        Bits = 0
+        IsFloat = false
+        BigEndian = big
+        DataOffset = 0
+        DataSize = 0
+        Metadata = NewMetadata()
+        Markers = col.NewVec<Marker>()
+    }
+}
+
+/// Recognizes WAVE, RF64, AIFF, AIFC and CAF files that hold plain samples.
+fn ProbePcm(file String) Option<PcmFile> {
+    const opened = readStream(file) else { return .None }
+    var stream = opened
+    const head = stream.Read(4194304)
+    stream.Close()
+    if head.Len() < 12 return .None
+    const parsed = parseKnown(file, $head) else { return .None }
+    if !parsed.sane() return .None
+    .Some(parsed)
+}
+
+fn parseKnown(file String, $head Blob) Option<PcmFile> {
+    const large = isTag(head, 0, "RF64")
+    if (large || isTag(head, 0, "RIFF")) && isTag(head, 8, "WAVE") return parseWav(file, $head, large)
+    const compressed = isTag(head, 8, "AIFC")
+    if isTag(head, 0, "FORM") && (compressed || isTag(head, 8, "AIFF")) return parseAiff(head, compressed)
+    if isTag(head, 0, "caff") return parseCaf(file, head)
+    .None
+}
+
+fn tailBytes(file String, offset i64) Blob {
+    const opened = readStream(file) else { return NewBlob(false) }
+    var stream = opened
+    discard stream.Seek(offset)
+    stream.Read(2097152)
+}
+
+/// A cue point while the chunks that describe it are read.
+struct wavCue {
+    id u32
+    position i64
+    length i64
+    label Option<String>
+}
+
+fn cueIndex(cues col.Vec<wavCue>, id u32) i32 {
+    var found = -1
+    cues.Each(fn(index i32, cue wavCue) void capture(&found, id) {
+        if cue.id == id {
+            found = index
+        }
+    })
+    found
+}
+
+fn cueNamed(&cues col.Vec<wavCue>, id u32) i32 {
+    const found = cueIndex(cues, id)
+    if found >= 0 return found
+    cues.Push(wavCue { id = id position = -1 length = 0 label = .None })
+    cues.Len() - 1
+}
+
+fn parseWav(file String, $head Blob, large bool) Option<PcmFile> {
+    var p = emptyPcm(false)
+    var b = head
+    var base i64 = 0
+    var pos i64 = 12
+    var largeSize i64 = -1
+    var cues = col.NewVec<wavCue>()
+    while true {
+        if pos - base + 8 > b.Len() {
+            if p.DataOffset <= 0 || pos <= p.DataOffset break
+            b = tailBytes(file, pos)
+            base = pos
+            if b.Len() < 8 break
+        }
+        const at = pos - base
+        var size = i64.From(little32(b, at + 4))
+        if isTag(b, at, "ds64") {
+            largeSize = wideAt(b, at + 16)
+        }
+        if isTag(b, at, "fmt ") {
+            var format = little16(b, at + 8)
+            p.Channels = num.IntOf(i64.From(little16(b, at + 10)))
+            p.Rate = num.IntOf(i64.From(little32(b, at + 12)))
+            p.Bits = num.IntOf(i64.From(little16(b, at + 22)))
+            if format == 0xFFFE && size >= 40 {
+                format = little16(b, at + 32)
+            }
+            p.IsFloat = format == 3
+            if format != 1 && format != 3 return .None
+        }
+        if isTag(b, at, "data") {
+            p.DataOffset = pos + 8
+            if large && size == 4294967295 && largeSize >= 0 {
+                size = largeSize
+            }
+            p.DataSize = size
+        }
+        if isTag(b, at, "bext") && at + 354 <= b.Len() {
+            p.Metadata.Description = zeroText(b, at + 8, 256)
+            p.Metadata.Originator = zeroText(b, at + 264, 32)
+            p.Metadata.OriginatorReference = zeroText(b, at + 296, 32)
+            p.Metadata.OriginationDate = zeroText(b, at + 328, 10)
+            p.Metadata.OriginationTime = zeroText(b, at + 338, 8)
+            p.Metadata.TimeReference = wideAt(b, at + 346)
+            if size > 602 {
+                p.Metadata.CodingHistory = zeroText(b, at + 610, size - 602)
+            }
+        }
+        if isTag(b, at, "cue ") && at + 12 <= b.Len() {
+            readCues(b, at, &cues)
+        }
+        if isTag(b, at, "LIST") && at + 12 <= b.Len() {
+            readList(b, at, size, &cues, &p.Metadata)
+        }
+        pos += 8 + size + size % 2
+    }
+    if p.DataOffset == 0 || p.Channels == 0 return .None
+    cues.Each(fn(index i32, cue wavCue) void capture(&p) {
+        discard index
+        if cue.position < 0 return
+        const numbered = i18n.Fill1(i18n.Tr("Marker %u"), whole(i64.From(cue.id)))
+        const name = Ask<String, String>(cue.label, $numbered, fn(label String) String { text.Copy(label) })
+        p.Markers.Push(MarkerOf($name, cue.position, cue.length, "cue"))
+    })
+    p.Markers.Sort(CompareMarkers)
+    .Some(p)
+}
+
+fn readCues(b Blob, at i64, &cues col.Vec<wavCue>) void {
+    const count = i64.From(little32(b, at + 8))
+    var index i64 = 0
+    while index < count && at + 12 + index * 24 + 24 <= b.Len() {
+        const c = at + 12 + index * 24
+        const position = i64.From(little32(b, c + 20))
+        const slot = cueNamed(&cues, little32(b, c))
+        cues.Edit(slot, fn(&cue wavCue) void capture(position) { cue.position = position })
+        index += 1
+    }
+}
+
+fn readList(b Blob, at i64, size i64, &cues col.Vec<wavCue>, &metadata Metadata) void {
+    const labels = isTag(b, at + 8, "adtl")
+    const info = isTag(b, at + 8, "INFO")
+    const end = minWide(at + 8 + size, b.Len())
+    var sub = at + 12
+    while sub + 8 <= end {
+        const length = i64.From(little32(b, sub + 4))
+        if labels && isTag(b, sub, "labl") {
+            const label = zeroText(b, sub + 12, length - 4)
+            const slot = cueNamed(&cues, little32(b, sub + 8))
+            cues.Edit(slot, fn(&cue wavCue) void capture(label) { cue.label = .Some(text.Copy(label)) })
+        }
+        if labels && isTag(b, sub, "ltxt") {
+            const span = i64.From(little32(b, sub + 12))
+            const slot = cueNamed(&cues, little32(b, sub + 8))
+            cues.Edit(slot, fn(&cue wavCue) void capture(span) { cue.length = span })
+        }
+        if info {
+            readInfo(b, sub, length, &metadata)
+        }
+        sub += 8 + length + length % 2
+    }
+}
+
+fn readInfo(b Blob, at i64, size i64, &metadata Metadata) void {
+    const value = zeroText(b, at + 8, size)
+    if isTag(b, at, "INAM") {
+        metadata.Title = text.Copy(value)
+    }
+    if isTag(b, at, "IART") {
+        metadata.Artist = text.Copy(value)
+    }
+    if isTag(b, at, "IPRD") {
+        metadata.Album = text.Copy(value)
+    }
+    if isTag(b, at, "IGNR") {
+        metadata.Genre = text.Copy(value)
+    }
+    if isTag(b, at, "ICRD") {
+        metadata.Year = text.Copy(value)
+    }
+    if isTag(b, at, "ICMT") {
+        metadata.Comment = text.Copy(value)
+    }
+    if isTag(b, at, "ICOP") {
+        metadata.Copyright = text.Copy(value)
+    }
+    if isTag(b, at, "ITRK") {
+        metadata.Track = text.Copy(value)
+    }
+}
+
+fn byteAt(b Blob, at i64) i64 {
+    if at < 0 || at >= b.Len() return 0
+    i64.From(b.At(at))
+}
+
+fn parseAiff(b Blob, compressed bool) Option<PcmFile> {
+    var p = emptyPcm(true)
+    var pos i64 = 12
+    while pos + 8 <= b.Len() {
+        const size = i64.From(big32(b, pos + 4))
+        if isTag(b, pos, "COMM") {
+            if pos + 26 > b.Len() return .None
+            p.Channels = num.IntOf(byteAt(b, pos + 8) * 256 + byteAt(b, pos + 9))
+            p.Bits = num.IntOf(byteAt(b, pos + 14) * 256 + byteAt(b, pos + 15))
+            p.Rate = num.RoundInt(readExtended(b, pos + 16))
+            if compressed && size >= 22 {
+                p.IsFloat = isTag(b, pos + 26, "fl32") || isTag(b, pos + 26, "FL32")
+                const little = isTag(b, pos + 26, "sowt")
+                if little {
+                    p.BigEndian = false
+                }
+                if !p.IsFloat && !little && !isTag(b, pos + 26, "NONE") && !isTag(b, pos + 26, "twos") return .None
+            }
+        }
+        if isTag(b, pos, "SSND") {
+            const offset = i64.From(big32(b, pos + 8))
+            p.DataOffset = pos + 16 + offset
+            p.DataSize = size - 8 - offset
+        }
+        if isTag(b, pos, "MARK") {
+            const count = byteAt(b, pos + 8) * 256 + byteAt(b, pos + 9)
+            var m = pos + 10
+            var index i64 = 0
+            while index < count && m + 7 <= b.Len() {
+                const length = byteAt(b, m + 6)
+                p.Markers.Push(CueOf(zeroText(b, m + 7, length), i64.From(big32(b, m + 2))))
+                m += 7 + length + (length + 1) % 2
+                index += 1
+            }
+        }
+        if isTag(b, pos, "NAME") {
+            p.Metadata.Title = zeroText(b, pos + 8, size)
+        }
+        if isTag(b, pos, "AUTH") {
+            p.Metadata.Artist = zeroText(b, pos + 8, size)
+        }
+        if isTag(b, pos, "ANNO") {
+            p.Metadata.Comment = zeroText(b, pos + 8, size)
+        }
+        pos += 8 + size + size % 2
+    }
+    if p.DataOffset == 0 || p.Channels == 0 return .None
+    .Some(p)
+}
+
+struct cafMark {
+    id u32
+    position i64
+}
+
+struct cafName {
+    id u32
+    name String
+}
+
+fn cafSize(b Blob, at i64) i64 {
+    const size = big64(b, at)
+    if size > 9223372036854775807 return -1
+    num.LongOf(size)
+}
+
+fn parseCaf(file String, b Blob) Option<PcmFile> {
+    var p = emptyPcm(true)
+    var names = col.NewVec<cafName>()
+    var marks = col.NewVec<cafMark>()
+    var pos i64 = 8
+    while pos + 12 <= b.Len() {
+        const size = cafSize(b, pos + 4)
+        const body = pos + 12
+        if isTag(b, pos, "desc") {
+            if body + 32 > b.Len() || !isTag(b, body + 8, "lpcm") return .None
+            const flags = big32(b, body + 12)
+            p.Rate = num.RoundInt(reals.FromBits(big64(b, body)))
+            p.IsFloat = (flags & 1) != 0
+            p.BigEndian = (flags & 2) == 0
+            p.Channels = num.IntOf(i64.From(big32(b, body + 24)))
+            p.Bits = num.IntOf(i64.From(big32(b, body + 28)))
+        }
+        if isTag(b, pos, "data") {
+            p.DataOffset = body + 4
+            p.DataSize = size - 4
+            if size == -1 {
+                p.DataSize = match statFile(file) {
+                    Some(state): state.size - p.DataOffset
+                    None: 0
+                }
+            }
+            break
+        }
+        if isTag(b, pos, "strg") {
+            const count = minWide(i64.From(big32(b, body)), maxWide(0, (b.Len() - body - 4) / 12))
+            const strings = body + 4 + count * 12
+            var index i64 = 0
+            while index < count {
+                const at = strings + maxWide(0, cafSize(b, body + 8 + index * 12))
+                names.Push(cafName { id = big32(b, body + 4 + index * 12) name = zeroText(b, at, 256) })
+                index += 1
+            }
+        }
+        if isTag(b, pos, "mark") {
+            const count = minWide(i64.From(big32(b, body + 4)), maxWide(0, (b.Len() - body - 8) / 28))
+            var index i64 = 0
+            while index < count {
+                const m = body + 8 + index * 28
+                marks.Push(cafMark { id = big32(b, m + 12) position = num.LongOfReal(reals.FromBits(big64(b, m + 4))) })
+                index += 1
+            }
+        }
+        if size < 0 || size > b.Len() - body break
+        pos = body + size
+    }
+    marks.Each(fn(index i32, mark cafMark) void capture(&p, names) {
+        var name = i18n.Fill1(i18n.Tr("Marker %d"), wholeInt(index + 1))
+        names.Each(fn(slot i32, entry cafName) void capture(&name, mark) {
+            discard slot
+            if entry.id == mark.id {
+                name = text.Copy(entry.name)
+            }
+        })
+        p.Markers.Push(CueOf(text.Copy(name), mark.position))
+    })
+    if p.DataOffset == 0 || p.Channels == 0 return .None
+    .Some(p)
+}

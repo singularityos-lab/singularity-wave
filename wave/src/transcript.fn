@@ -1,0 +1,653 @@
+package wave
+
+import keyfile
+import sinty
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import sit.gio as gio
+import std.json as tree
+import std.text as text
+import texts
+
+extern c fn systemConfig() *const u8 as wave_system_config
+
+struct TranscriptWord implements col.Cloner<TranscriptWord> {
+    Text String
+    Start i64
+    End i64
+    Deleted bool
+
+    fn Clone(self) TranscriptWord {
+        TranscriptWord { Text = text.Copy(self.Text) Start = self.Start End = self.End Deleted = self.Deleted }
+    }
+}
+
+/// The words spoken in a sound and where each one is.
+struct Transcript implements col.Cloner<Transcript> {
+    Words col.Vec<TranscriptWord>
+    Rate i32
+    Engine String
+
+    fn Clone(self) Transcript {
+        Transcript { Words = col.CloneVec(self.Words) Rate = self.Rate Engine = text.Copy(self.Engine) }
+    }
+
+    fn Word(self, index i32) TranscriptWord { col.At(self.Words, index) }
+
+    fn Text(self) String {
+        var out = NewBlob(false)
+        self.Words.Each(fn(index i32, word TranscriptWord) void capture(&out) {
+            discard index
+            if word.Deleted return
+            if out.Len() > 0 {
+                out.U8(32)
+            }
+            out.Text(word.Text)
+        })
+        out.String()
+    }
+
+    fn ToJson(self) String {
+        var writer = js.NewWriter(false)
+        writer.BeginObject()
+        writeInt(&writer, "rate", wide(self.Rate))
+        writeText(&writer, "engine", self.Engine)
+        writer.SetMemberName("words")
+        writer.BeginArray()
+        self.Words.Each(fn(index i32, word TranscriptWord) void capture(&writer) {
+            discard index
+            writer.BeginObject()
+            writeText(&writer, "t", word.Text)
+            writeInt(&writer, "s", word.Start)
+            writeInt(&writer, "e", word.End)
+            if word.Deleted {
+                writeBool(&writer, "d", true)
+            }
+            writer.EndObject()
+        })
+        writer.EndArray()
+        writer.EndObject()
+        writer.Text()
+    }
+
+    /// The transcript as SubRip subtitles.
+    fn Srt(self) String {
+        var out = NewBlob(false)
+        var number = 1
+        var first = 0
+        const count = self.Words.Len()
+        while first < count {
+            var end = first
+            var chars u64 = 0
+            var line = NewBlob(false)
+            while end < count && chars < 70 {
+                const word = self.Word(end)
+                if end > first && word.Start - self.Word(end - 1).End >= wide(self.Rate / 2) break
+                if !word.Deleted {
+                    chars += text.ByteLen(word.Text) + 1
+                    if line.Len() > 0 {
+                        line.U8(32)
+                    }
+                    line.Text(word.Text)
+                }
+                end += 1
+            }
+            if line.Len() > 0 {
+                out.Text(wholeInt(number) + "\n")
+                out.Text(self.srtTime(self.Word(first).Start) + " --> " + self.srtTime(self.Word(end - 1).End) + "\n")
+                out.Append(line)
+                out.Text("\n\n")
+                number += 1
+            }
+            first = end
+        }
+        out.String()
+    }
+
+    fn srtTime(self, frame i64) String {
+        const ms = frame * 1000 / wide(self.Rate)
+        zeroed(ms / 3600000, 2) + ":" + zeroed(ms / 60000 % 60, 2) + ":" + zeroed(ms / 1000 % 60, 2) + "," + zeroed(ms % 1000, 3)
+    }
+
+    /// Ranges the deleted words cover, as pairs of frames.
+    fn DeletedRanges(self, pad i64) col.Vec<i64> {
+        var list = col.NewVec<i64>()
+        const count = self.Words.Len()
+        var first = 0
+        while first < count {
+            if !self.Word(first).Deleted {
+                first += 1
+                continue
+            }
+            var last = first
+            while last + 1 < count && self.Word(last + 1).Deleted {
+                last += 1
+            }
+            if first > 0 {
+                list.Push((self.Word(first - 1).End + self.Word(first).Start) / 2)
+            } else {
+                list.Push(maxWide(0, self.Word(first).Start - pad))
+            }
+            if last + 1 < count {
+                list.Push((self.Word(last).End + self.Word(last + 1).Start) / 2)
+            } else {
+                list.Push(self.Word(last).End + pad)
+            }
+            first = last + 1
+        }
+        list
+    }
+
+    /// Forgets the deleted words between two frames and moves the later ones back.
+    fn closeGap(&self, start i64, end i64, slack i64) void {
+        const removed = end - start
+        var keep = col.NewVec<TranscriptWord>()
+        self.Words.Each(fn(index i32, known TranscriptWord) void capture(&keep, start, end, slack, removed) {
+            discard index
+            if known.Deleted && known.Start >= start - slack && known.End <= end + slack return
+            var word = known.Clone()
+            if word.Start >= end {
+                word.Start -= removed
+                word.End -= removed
+            }
+            keep.Push($word)
+        })
+        self.Words = keep
+    }
+}
+
+fn NewTranscript(rate i32, engine String) Transcript {
+    Transcript { Words = col.NewVec<TranscriptWord>() Rate = rate Engine = text.Copy(engine) }
+}
+
+fn TranscriptFrom(source String) Option<Transcript> {
+    if text.IsEmpty(source) return .None
+    const parsed = parseObject(source) else { return .None }
+    var object = parsed
+    var transcript = NewTranscript(num.IntOf(js.TakeInt(&object, "rate", 48000)), js.TakeText(&object, "engine", ""))
+    const words = js.TakeArray(&object, "words")
+    if words.IsNone() return .None
+    var list = col.NewVec<TranscriptWord>()
+    eachObject($words, fn($item own tree.Object) void capture(&list) {
+        var word = item
+        list.Push(TranscriptWord {
+            Text = js.TakeText(&word, "t", "")
+            Start = js.TakeInt(&word, "s", 0)
+            End = js.TakeInt(&word, "e", 0)
+            Deleted = js.TakeBool(&word, "d", false)
+        })
+    })
+    transcript.Words = list
+    .Some(transcript)
+}
+
+fn dictationName() String { "dev.sinty.Dictation" }
+
+/// The engines that turn speech into text.
+enum SpeechEngine {
+    Dictation
+    Command(col.Vec<String>)
+}
+
+methods SpeechEngine {
+    fn Name(self) String {
+        match self {
+            Dictation: "dictation"
+            Command(arguments): {
+                discard arguments.Len()
+                "command"
+            }
+        }
+    }
+
+    fn Clone(self) SpeechEngine {
+        match self {
+            Dictation: .Dictation
+            Command(arguments): .Command(col.CloneTexts(arguments))
+        }
+    }
+
+    /// Text of a WAV file. It blocks: call it from a worker.
+    fn Transcribe(self, file String, language String) Result<String, Fault> {
+        match self {
+            Dictation: transcribeOnBus(file, language)
+            Command(arguments): transcribeWithCommand(arguments, file, language)
+        }
+    }
+}
+
+fn transcribeOnBus(file String, language String) Result<String, Fault> {
+    const bus = match sinty.SessionBusResult() {
+        Ok(found): found
+        Err(problem): {
+            return .Err(FaultOf($problem))
+        }
+    }
+    const parameters = sinty.VariantTuple2(sinty.VariantText(file), sinty.VariantText(language))
+    const name = dictationName()
+    match bus.CallSync(name, "/dev/sinty/Dictation", name, "TranscribeFile", parameters, 1800000) {
+        Ok(reply): .Ok(texts.Trim(reply.At(0).Text()))
+        Err(problem): .Err(FaultOf($problem))
+    }
+}
+
+fn transcribeWithCommand(arguments col.Vec<String>, file String, language String) Result<String, Fault> {
+    var command = texts.NewList()
+    arguments.Each(fn(index i32, argument String) void capture(&command, file, language) {
+        discard index
+        command.Append(texts.Replace(texts.Replace(argument, "%f", file), "%l", filled(language, "auto")))
+    })
+    match sinty.RunCommand(command, 4 | 8 | 32) {
+        Err(problem): .Err(FaultOf($problem))
+        Ok(result): {
+            if !result.Succeeded return .Err(FaultOf(i18n.Tr("The speech engine stopped unexpectedly")))
+            .Ok(texts.Trim(result.Output))
+        }
+    }
+}
+
+/// Tells whether the dictation service runs or can be started.
+fn DictationPresent(bus sinty.Bus) bool {
+    const driver = "org.freedesktop.DBus"
+    const name = dictationName()
+    const parameters = sinty.VariantTuple1(sinty.VariantText(name))
+    match bus.CallSync(driver, "/org/freedesktop/DBus", driver, "NameHasOwner", parameters, 2000) {
+        Ok(reply): {
+            if reply.At(0).Bool() return true
+        }
+        Err(problem): {
+            discard problem
+            return false
+        }
+    }
+    const reply = bus.CallSync(driver, "/org/freedesktop/DBus", driver, "ListActivatableNames", sinty.VariantTuple0(), 2000) else { return false }
+    const names = reply.At(0)
+    var index = 0
+    while index < names.Len() {
+        if text.Equal(names.At(index).Text(), name) return true
+        index += 1
+    }
+    false
+}
+
+/// Value of the Wave or Recorder configuration, the user's files first.
+fn ConfigValue(group String, key String) Option<String> {
+    var directories = col.NewVec<String>()
+    directories.Push(gio.XdgUserConfigDir())
+    gio.XdgSystemConfigDirs().Each(fn(index i32, directory String) void capture(&directories) {
+        discard index
+        directories.Push(text.Copy(directory))
+    })
+    // SAFETY: the program keeps this text for its whole life.
+    unsafe { directories.Push(texts.TextFromPointer(systemConfig())) }
+    const names = ["wave.conf", "recorder.conf"]
+    var place = 0
+    while place < directories.Len() {
+        for name in names {
+            const file = joined(joined(col.TextAt(directories, place), "singularity"), name)
+            if !IsRegular(file) continue
+            const settings = keyfile.Open(file, keyfile.NoFlags()) else { continue }
+            if !settings.HasKey(group, key) continue
+            const value = settings.String(group, key) else { continue }
+            return .Some(value)
+        }
+        place += 1
+    }
+    .None
+}
+
+fn commandFromConfig() Option<SpeechEngine> {
+    const command = ConfigValue("Transcription", "Command") else { return .None }
+    const arguments = gio.ShellParseArgv(command) else { return .None }
+    if arguments.Len() == 0 return .None
+    .Some(.Command(arguments))
+}
+
+/// The speech engine this system offers.
+fn LocateEngine() Option<SpeechEngine> {
+    match sinty.SessionBus() {
+        Some(bus): {
+            if DictationPresent(bus) return .Some(.Dictation)
+        }
+        None: {}
+    }
+    commandFromConfig()
+}
+
+/// Ranges of mono sound where someone speaks, as pairs of frames.
+fn Utterances(mono Samples, frames i64, rate i32) col.Vec<i64> {
+    const frameMs = 20
+    const hop = wide(rate) * wide(frameMs) / 1000
+    const flags = speechFlags(mono, frames, rate, frameMs, hop)
+    var spans = col.NewVec<i64>()
+    const got = flags.Len()
+    const merge i64 = 15
+    const longest i64 = 1250
+    var start i64 = 0
+    while start < got {
+        if flags.At(start) == 0 {
+            start += 1
+            continue
+        }
+        var at = start
+        var gap i64 = 0
+        while at < got && at - start < longest {
+            if flags.At(at) != 0 {
+                gap = 0
+            } else {
+                gap += 1
+                if gap > merge break
+            }
+            at += 1
+        }
+        const end = at - gap
+        if end - start >= 4 {
+            spans.Push(maxWide(0, start * hop - hop * 5))
+            spans.Push(minWide(frames, end * hop + hop * 5))
+        }
+        start = at
+    }
+    spans
+}
+
+fn runeCount(value String) i64 {
+    var count i64 = 0
+    var index u64 = 0
+    while index < text.ByteLen(value) {
+        const code = texts.ByteAt(value, index)
+        if code < 128 || code >= 192 {
+            count += 1
+        }
+        index += 1
+    }
+    count
+}
+
+/// The quietest frame near a guess, where a word is likely to end.
+fn quietest(mono Samples, from i64, to i64, hop i64, fallback i64) i64 {
+    var best = fallback
+    var least = num.MaxReal()
+    var at = from
+    while at < to {
+        var energy = 0.0
+        var sample = at - hop / 2
+        while sample < at + hop / 2 {
+            if sample >= 0 && sample < mono.Len() {
+                const value = mono.At(sample)
+                energy += value * value
+            }
+            sample += 1
+        }
+        if energy < least {
+            least = energy
+            best = at
+        }
+        at += hop
+    }
+    best
+}
+
+/// Spreads the words of a text over the range where they were heard.
+fn AlignWords(&words col.Vec<TranscriptWord>, spoken String, mono Samples, start i64, end i64, rate i32) void {
+    const parts = texts.Fields(spoken)
+    const count = parts.Len()
+    if count == 0 return
+    var total i64 = 0
+    var index = 0
+    while index < count {
+        total += runeCount(parts.At(index)) + 1
+        index += 1
+    }
+    const hop = wide(rate / 100)
+    const reach = wide(rate / 8)
+    const length = end - start
+    var cursor = start
+    index = 0
+    while index < count {
+        const part = parts.At(index)
+        var stop = end
+        if index + 1 < count {
+            const guess = cursor + length * (runeCount(part) + 1) / total
+            stop = quietest(mono, maxWide(cursor + hop, guess - reach), minWide(end - hop, guess + reach), hop, guess)
+        }
+        words.Push(TranscriptWord { Text = part Start = cursor End = stop Deleted = false })
+        cursor = stop
+        index += 1
+    }
+}
+
+/// Mix of the channels of a source.
+fn monoOf(source Renderable) Samples {
+    const frames = source.Frames()
+    const lanes = wide(source.Channels())
+    var mono = NewSamples(frames)
+    var position i64 = 0
+    while position < frames {
+        const count = minWide(65536, frames - position)
+        var block = NewFrames(count, source.Channels())
+        source.Render(position, num.IntOf(count), &block)
+        var row i64 = 0
+        while row < count {
+            var sum = 0.0
+            var lane i64 = 0
+            while lane < lanes {
+                sum += block.At(row * lanes + lane)
+                lane += 1
+            }
+            mono.Set(position + row, sum / realOf(lanes))
+            row += 1
+        }
+        position += count
+    }
+    mono
+}
+
+/// Writes a range of mono sound as the 16 kHz WAV file engines read.
+fn writeSpeech(mono Samples, start i64, end i64, rate i32, file String) Result<void, Fault> {
+    const piece = mono.Part(start, end)
+    const Resampling { Data as data Frames as frames } = Resampled(piece, end - start, 1, rate, 16000)
+    var target = NewAudioTarget(.Wav)
+    target.Bits = 16
+    target.Dither = false
+    match target.Open(file, 16000, 1) {
+        Err(fault): {
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    match target.Write(data, frames) {
+        Err(fault): {
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    target.Close()
+}
+
+/// Turns the speech of a source into words. It blocks: call it from a worker.
+fn TranscribeSource(source Renderable, engine SpeechEngine, language String, cancel Cancel, report fn(f64) void) Result<Transcript, Fault> {
+    const rate = source.Rate()
+    const mono = monoOf(source)
+    const spans = Utterances(mono, mono.Len(), rate)
+    var transcript = NewTranscript(rate, engine.Name())
+    const directory = makeTemporaryDirectory("wave-transcribe")
+    var problem Option<Fault> = .None
+    var index = 0
+    while index + 1 < spans.Len() && problem.IsNone() {
+        if cancel.Stopped() {
+            problem = .Some(FaultOf(i18n.Tr("Cancelled")))
+            break
+        }
+        const start = frameAt(spans, index)
+        const end = frameAt(spans, index + 1)
+        const file = joined(directory, "u" + wholeInt(index / 2) + ".wav")
+        match writeSpeech(mono, start, end, rate, file) {
+            Err(fault): { problem = .Some(fault) }
+            Ok: {
+                match engine.Transcribe(file, language) {
+                    Err(fault): { problem = .Some(fault) }
+                    Ok(spoken): {
+                        AlignWords(&transcript.Words, spoken, mono, start, end, rate)
+                        report(num.Real(index + 2) / num.Real(spans.Len()))
+                    }
+                }
+            }
+        }
+        removeFile(file)
+        index += 2
+    }
+    removeDirectory(directory)
+    match problem {
+        None: .Ok(transcript)
+        Some(fault): .Err(fault)
+    }
+}
+
+/// Transcribes away from the interface and tells how far it is.
+struct Transcriber {
+    Engine Option<SpeechEngine>
+    Progress Signal
+
+    fn Transcribe(self, source Renderable, language String, cancel Cancel, $done fn($Result<Transcript, Fault>) void) void {
+        const engine = Ask<SpeechEngine, Option<SpeechEngine>>(self.Engine, .None, fn(known SpeechEngine) Option<SpeechEngine> { .Some(known.Clone()) }) else {
+            done(.Err(FaultOf(i18n.Tr("No speech engine is available. Install the desktop dictation models or configure a transcription command."))))
+            return
+        }
+        const work = source.Clone()
+        const wanted = text.Copy(language)
+        const stop = cancel.Clone()
+        const progress = self.Progress
+        RunFor<Result<Transcript, Fault>>(
+            fn() Result<Transcript, Fault> capture($engine, $work, $wanted, $stop, progress) {
+                TranscribeSource(work, engine, wanted, stop, fn(fraction f64) void capture(progress) { progress.EmitReal(fraction) })
+            },
+            $done
+        )
+    }
+
+    fn drop(&self) void { self.Progress.Close() }
+}
+
+fn NewTranscriber() Transcriber { Transcriber { Engine = LocateEngine() Progress = NewSignal() } }
+
+/// Cuts the deleted words out of a document and tells how many cuts it made.
+fn CutWordsFromDocument(doc Document, &transcript Transcript) i32 {
+    const rate = doc.Rate()
+    const ranges = transcript.DeletedRanges(wide(rate / 50))
+    var cuts = 0
+    var index = ranges.Len() - 2
+    while index >= 0 {
+        const start = doc.SnapZero(frameAt(ranges, index), -1)
+        const end = doc.SnapZero(frameAt(ranges, index + 1), -1)
+        index -= 2
+        if end <= start continue
+        doc.Replace(start, end, col.NewVec<Segment>(), i18n.Tr("Delete Words"))
+        transcript.closeGap(start, end, wide(rate))
+        cuts += 1
+    }
+    doc.SetTranscript(transcript.ToJson())
+    cuts
+}
+
+/// Cuts the deleted words out of a session and tells how many cuts it made.
+fn CutWordsFromSession(session Session, &transcript Transcript) i32 {
+    const ranges = transcript.DeletedRanges(wide(session.Rate() / 50))
+    var cuts = 0
+    var index = ranges.Len() - 2
+    while index >= 0 {
+        const start = frameAt(ranges, index)
+        const end = frameAt(ranges, index + 1)
+        index -= 2
+        if end <= start continue
+        RippleDelete(session, start, end)
+        transcript.closeGap(start, end, 0)
+        cuts += 1
+    }
+    session.SetTranscript(transcript.ToJson())
+    session.Checkpoint(i18n.Tr("Delete Words"))
+    session.Changed.Emit()
+    cuts
+}
+
+/// Removes a range from every audio track and moves what follows back.
+fn RippleDelete(session Session, start i64, end i64) void {
+    const removed = end - start
+    const shortFade = wide(session.Rate() / 200)
+    session.TrackVec().Each(fn(index i32, track Track) void capture(start, end, removed, shortFade) {
+        discard index
+        if track.Kind() != .Audio return
+        var next = col.NewVec<Clip>()
+        track.ClipVec().Each(fn(place i32, clip Clip) void capture(&next, start, end, removed, shortFade) {
+            discard place
+            splitAround(clip, start, end, removed, shortFade, &next)
+        })
+        track.SetClips(next)
+        track.SortClips()
+        var lanes = track.LaneVec()
+        var at = 0
+        while at < lanes.Len() {
+            lanes.Edit(at, fn(&lane AutomationLane) void capture(start, end, removed) { closeLane(&lane, start, end, removed) })
+            at += 1
+        }
+        track.SetLanes(lanes)
+    })
+    var markers = session.MarkerVec()
+    var place = 0
+    while place < markers.Len() {
+        markers.Edit(place, fn(&marker Marker) void capture(start, end, removed) {
+            if marker.Start >= end {
+                marker.Start -= removed
+                return
+            }
+            if marker.Start > start {
+                marker.Start = start
+            }
+        })
+        place += 1
+    }
+    session.SetMarkers(markers)
+}
+
+fn splitAround(clip Clip, start i64, end i64, removed i64, shortFade i64, &next col.Vec<Clip>) void {
+    const position = clip.Position()
+    const last = clip.End()
+    if last <= start {
+        next.Push(clip.Clone())
+        return
+    }
+    if position >= end {
+        clip.SetPosition(position - removed)
+        next.Push(clip.Clone())
+        return
+    }
+    if position < start {
+        const left = clip.Duplicate()
+        left.SetLength(start - position)
+        left.SetFadeOut(minWide(left.FadeOut(), left.Length()))
+        next.Push($left)
+    }
+    if last > end {
+        const right = clip.Duplicate()
+        const skipped = realOf(end - position) / clip.Stretch()
+        right.SetSourceOffset(clip.SourceOffset() + num.Int64(skipped))
+        right.SetLength(last - end)
+        right.SetPosition(start)
+        right.SetFadeIn(minWide(shortFade, right.Length()))
+        next.Push($right)
+    }
+}
+
+fn closeLane(&lane AutomationLane, start i64, end i64, removed i64) void {
+    lane.RemoveRange(start, end)
+    var index = 0
+    while index < lane.Points.Len() {
+        lane.Points.Edit(index, fn(&point AutomationPoint) void capture(end, removed) {
+            if point.Frame >= end {
+                point.Frame -= removed
+            }
+        })
+        index += 1
+    }
+}

@@ -1,0 +1,432 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import sit
+import std.bytes as bytes
+import std.json as tree
+import std.text as text
+import texts
+
+extern c fn pluginOpen(kind *const u8, path *const u8, rate i32, channels i32, block i32, isolated i32, error *u64) *void as wave_plugin_open
+extern c fn pluginFree(instance *void) void as wp_instance_free
+extern c fn pluginProcess(instance *void, buf *f32, frames i32) i32 as wp_instance_process
+extern c fn pluginSetParam(instance *void, index i32, value f64) void as wp_instance_set_param
+extern c fn pluginSyncParams(instance *void, values *f64, count i32) i32 as wp_instance_sync_params
+extern c fn pluginDelay(instance *void) i32 as wp_instance_latency
+extern c fn pluginRestart(instance *void, error *u64) i32 as wave_plugin_restart
+extern c fn pluginTakeCrash(instance *void) *u8 as wp_instance_take_crash
+extern c fn pluginSaveState(instance *void, size *i64) *void as wave_plugin_state
+extern c fn pluginLoadState(instance *void, data *const u8, size u64) i32 as wp_instance_load_state
+extern c fn pluginShowUi(instance *void, show i32, error *u64) i32 as wave_plugin_show_ui
+extern c fn pluginUiVisible(instance *void) i32 as wp_instance_native_ui_visible
+extern c fn pluginIdle(instance *void) void as wp_instance_idle
+extern c fn pluginPid(instance *void) i32 as wp_instance_pid
+
+fn pluginBlock() i32 { 4096 }
+
+/// A loaded plugin and what it still has to receive.
+struct pluginState {
+    info PluginInfo
+    isolated bool
+    loadError String
+    uiVisible bool
+    instance *void
+    pending Option<Blob>
+    timer u32
+
+    fn close(&self) void {
+        if isNull(self.instance) return
+        // SAFETY: the instance came from the matching constructor and is forgotten here.
+        unsafe {
+            pluginFree(self.instance)
+            self.instance = null<*void>()
+        }
+    }
+
+    fn drop(&self) void { self.close() }
+}
+
+/// Name of the plugin an effect runs, or an empty text.
+fn pluginName(plugin Option<pluginState>) String {
+    Ask<pluginState, String>(plugin, "", fn(loaded pluginState) String { text.Copy(loaded.info.Name) })
+}
+
+fn createPluginEffect(kind String, isolated bool) Option<Effect> {
+    const info = FindPlugin(kind) else { return .None }
+    .Some(PluginEffect(info, isolated))
+}
+
+/// Makes the effect that runs a plugin.
+fn PluginEffect(info PluginInfo, isolated bool) Effect {
+    newEffect(info.Kind, fn(&s effectState) void capture(info, isolated) {
+        info.Params.Each(fn(index i32, p PluginParamInfo) void capture(&s) {
+            discard index
+            if p.Toggle {
+                s.toggle(p.Id, text.Copy(p.Label), p.Fallback >= 0.5)
+                return
+            }
+            if p.Choices.Len() > 0 {
+                s.choice(p.Id, text.Copy(p.Label), col.CloneTexts(p.Choices), p.choiceIndex(p.Fallback))
+                return
+            }
+            s.param(p.Id, text.Copy(p.Label), p.Min, p.Max, p.Fallback, "")
+            if p.Logarithmic {
+                s.logarithmic()
+            }
+        })
+        // SAFETY: a null instance stands for a plugin that is not loaded yet.
+        unsafe {
+            s.plugin = .Some(pluginState {
+                info = info.Clone()
+                isolated = isolated
+                loadError = ""
+                uiVisible = false
+                instance = null<*void>()
+                pending = .None
+                timer = 0
+            })
+        }
+    })
+}
+
+fn preparePlugin(&s effectState, rate i32, channels i32) void {
+    const same = s.rate == rate && s.channels == channels
+    s.rate = rate
+    s.channels = channels
+    s.plugin = Changed(replace s.plugin with .None, fn(&plugin pluginState) void capture(same, rate, channels) {
+        if !same || isNull(plugin.instance) {
+            openPlugin(&plugin, rate, channels)
+        }
+    })
+}
+
+fn openPlugin(&plugin pluginState, rate i32, channels i32) void {
+    plugin.uiVisible = false
+    plugin.close()
+    const kind = texts.NewCText(plugin.info.Kind)
+    const file = texts.NewCText(plugin.info.Path)
+    var failure u64 = 0
+    // SAFETY: the texts and the place stay alive during the call.
+    unsafe {
+        plugin.instance = pluginOpen(kind.Pointer(), file.Pointer(), rate, channels, pluginBlock(), flagOf(plugin.isolated), addressOf(failure))
+    }
+    const reason = takeText(failure)
+    plugin.loadError = ""
+    if isNull(plugin.instance) {
+        plugin.loadError = filled(reason, i18n.Tr("Couldn't load the plugin"))
+        warn("Plugin " + plugin.info.Name + ": " + plugin.loadError)
+        return
+    }
+    const pending = replace plugin.pending with .None
+    match pending {
+        None: {}
+        Some(data): { discard restoreState(plugin, data) }
+    }
+}
+
+fn restoreState(plugin pluginState, data Blob) bool {
+    // SAFETY: the instance lives as long as its owner and data holds the bytes.
+    unsafe { return pluginLoadState(plugin.instance, pointerCast<*const u8>(data.memory), num.WideOf(data.Len())) == 0 }
+}
+
+fn updatePlugin(&s effectState) void {
+    var values = col.NewVec<f64>()
+    s.params.Each(fn(index i32, shown EffectParam) void capture(&values) {
+        discard index
+        values.Push(shown.Value)
+    })
+    Peek(s.plugin, fn(live pluginState) void capture(values) {
+        if isNull(live.instance) return
+        const instance = live.instance
+        live.info.Params.Each(fn(index i32, p PluginParamInfo) void capture(values, instance) {
+            if index >= values.Len() return
+            const value = p.toPlugin(col.RealAt(values, index))
+            // SAFETY: the instance lives as long as its owner.
+            unsafe { pluginSetParam(instance, index, value) }
+        })
+    })
+}
+
+fn pluginLatency(plugin pluginState) i32 {
+    if isNull(plugin.instance) return 0
+    // SAFETY: the instance lives as long as its owner.
+    unsafe { return pluginDelay(plugin.instance) }
+}
+
+fn processPlugin(&s effectState, &buf Samples, frames i64) void {
+    const crashed = s.crashed
+    Peek(s.plugin, fn(plugin pluginState) void capture(&buf, frames, crashed) {
+        if isNull(plugin.instance) return
+        // SAFETY: the instance lives as long as its owner and the buffer holds the frames.
+        unsafe {
+            discard pluginProcess(plugin.instance, buf.at(0), num.IntOf(frames))
+            const crash = pluginTakeCrash(plugin.instance)
+            if !isNull(crash) {
+                crashed.Post(texts.TextFromMalloc(crash))
+            }
+        }
+    })
+}
+
+fn writePluginExtras(&s effectState, &writer js.Writer) void {
+    Peek(s.plugin, fn(plugin pluginState) void capture(&writer) {
+        writeBool(&writer, "isolated", plugin.isolated)
+        writeText(&writer, "path", plugin.info.Path)
+        const state = pluginStateBytes(plugin) else { return }
+        if state.Len() == 0 return
+        const copied = state.Bytes() else { return }
+        const encoded = bytes.EncodeBase64(copied) else { return }
+        writeText(&writer, "state", encoded)
+    })
+}
+
+fn pluginStateBytes(plugin pluginState) Option<Blob> {
+    if isNull(plugin.instance) return .None
+    var size i64 = 0
+    // SAFETY: the library hands over a block of size bytes that is freed once copied.
+    unsafe {
+        const data = pluginSaveState(plugin.instance, addressOf(size))
+        if isNull(data) return .None
+        var state = NewBlob(false)
+        state.AppendRaw(data, size)
+        bytesFree(data)
+        return .Some(state)
+    }
+}
+
+fn loadPluginExtras(effect Effect, &object tree.Object) void {
+    if !effect.IsPlugin() return
+    const encoded = js.TakeText(&object, "state", "")
+    if text.IsEmpty(encoded) return
+    const decoded = bytes.DecodeBase64(encoded) else { return }
+    const data = blobOfBytes(decoded)
+    if data.Len() > 0 {
+        discard effect.LoadState($data)
+    }
+}
+
+fn blobOfBytes(data bytes.Bytes) Blob {
+    var result = NewBlob(false)
+    const size = data.Len() else { return result }
+    result.Zeros(num.LongOf(size))
+    // SAFETY: the run holds size writable bytes.
+    unsafe { discard data.CopyToRaw(pointerCast<*u8>(result.memory), size) }
+    result
+}
+
+fn withPlugin<R>(effect Effect, $fallback R, read fn(&pluginState) R) R {
+    var result Option<R> = .None
+    effect.state.Edit(fn(&s effectState) void capture(&result, read) {
+        s.plugin = Changed(replace s.plugin with .None, fn(&plugin pluginState) void capture(&result, read) { result = .Some(read(&plugin)) })
+    })
+    match result {
+        Some(value): value
+        None: fallback
+    }
+}
+
+methods Effect {
+    fn Plugin(self) Option<PluginInfo> {
+        var found Option<PluginInfo> = .None
+        self.state.Edit(fn(&s effectState) void capture(&found) {
+            Peek(s.plugin, fn(plugin pluginState) void capture(&found) { found = .Some(plugin.info.Clone()) })
+        })
+        found
+    }
+
+    /// Why the plugin is not running; empty when it is.
+    fn LoadError(self) String {
+        Look<effectState, String>(self.state, fn(s effectState) String {
+            Ask<pluginState, String>(s.plugin, "", fn(plugin pluginState) String { text.Copy(plugin.loadError) })
+        })
+    }
+
+    fn Isolated(self) bool {
+        withPlugin<bool>(self, false, fn(&plugin pluginState) bool { plugin.isolated })
+    }
+
+    fn HasNativeUi(self) bool {
+        withPlugin<bool>(self, false, fn(&plugin pluginState) bool { plugin.info.HasNativeUi })
+    }
+
+    fn NativeUiVisible(self) bool {
+        withPlugin<bool>(self, false, fn(&plugin pluginState) bool { plugin.uiVisible })
+    }
+
+    fn HostPid(self) i32 {
+        withPlugin<i32>(self, 0, fn(&plugin pluginState) i32 {
+            if isNull(plugin.instance) return 0
+            // SAFETY: the instance lives as long as its owner.
+            unsafe { return pluginPid(plugin.instance) }
+        })
+    }
+
+    fn SetPluginValue(self, id String, value f64) void {
+        const info = self.Plugin() else { return }
+        const index = self.Find(id)
+        if index < 0 return
+        var converted = value
+        info.Params.Visit(index, fn(p PluginParamInfo) void capture(&converted, value) { converted = p.fromPlugin(value) })
+        self.SetValueAt(index, converted)
+    }
+
+    fn PluginValue(self, id String) f64 {
+        const info = self.Plugin() else { return 0.0 }
+        const index = self.Find(id)
+        if index < 0 return 0.0
+        const shown = self.ValueAt(index)
+        var converted = shown
+        info.Params.Visit(index, fn(p PluginParamInfo) void capture(&converted, shown) { converted = p.toPlugin(shown) })
+        converted
+    }
+
+    /// Starts a plugin that crashed or did not load.
+    fn Restart(self) bool {
+        var ok = false
+        self.state.Edit(fn(&s effectState) void capture(&ok) {
+            const rate = s.rate
+            const channels = s.channels
+            s.plugin = Changed(replace s.plugin with .None, fn(&plugin pluginState) void capture(&ok, rate, channels) {
+                if isNull(plugin.instance) {
+                    openPlugin(&plugin, rate, channels)
+                    ok = !isNull(plugin.instance)
+                    return
+                }
+                var failure u64 = 0
+                // SAFETY: the instance lives as long as its owner.
+                unsafe { ok = pluginRestart(plugin.instance, addressOf(failure)) == 0 }
+                discard takeText(failure)
+            })
+            updatePlugin(&s)
+        })
+        ok
+    }
+
+    fn SaveState(self) Option<Blob> {
+        var state Option<Blob> = .None
+        self.state.Edit(fn(&s effectState) void capture(&state) {
+            Peek(s.plugin, fn(plugin pluginState) void capture(&state) { state = pluginStateBytes(plugin) })
+        })
+        state
+    }
+
+    fn LoadState(self, $data Blob) bool {
+        var held Option<Blob> = .Some($data)
+        var ok = false
+        var loaded = false
+        self.state.Edit(fn(&s effectState) void capture(&held, &ok, &loaded) {
+            s.plugin = Changed(replace s.plugin with .None, fn(&plugin pluginState) void capture(&held, &ok, &loaded) {
+                const state = replace held with .None else { return }
+                if isNull(plugin.instance) {
+                    plugin.pending = .Some(state)
+                    ok = true
+                    return
+                }
+                ok = restoreState(plugin, state)
+                loaded = ok
+            })
+        })
+        if loaded {
+            self.SyncParams()
+        }
+        ok
+    }
+
+    /// Shows the values the plugin changed by itself.
+    fn SyncParams(self) void {
+        var turned = false
+        self.state.Edit(fn(&s effectState) void capture(&turned) {
+            const count = s.params.Len()
+            var values = NewBlob(false)
+            values.Zeros(wide(count + 1) * 8)
+            var fresh = col.NewVec<f64>()
+            s.plugin = Changed(replace s.plugin with .None, fn(&plugin pluginState) void capture(&fresh, values, count) {
+                if isNull(plugin.instance) return
+                var got = 0
+                // SAFETY: values holds one more place than the plugin has parameters.
+                unsafe {
+                    got = pluginSyncParams(plugin.instance, pointerCast<*f64>(values.memory), count)
+                    plugin.uiVisible = pluginUiVisible(plugin.instance) != 0
+                }
+                plugin.info.Params.Each(fn(index i32, p PluginParamInfo) void capture(&fresh, values, got) {
+                    if index < got {
+                        fresh.Push(p.fromPlugin(realIn(values, index)))
+                    }
+                })
+            })
+            var index = 0
+            while index < fresh.Len() && index < count {
+                if s.store(index, col.RealAt(fresh, index)) {
+                    turned = true
+                }
+                index += 1
+            }
+        })
+        if turned {
+            self.Changed.Emit()
+        }
+    }
+
+    /// Opens or closes the window the plugin draws itself.
+    fn ShowNativeUi(self, show bool) bool {
+        const shown = withPlugin<bool>(self, false, fn(&plugin pluginState) bool capture(show) {
+            if isNull(plugin.instance) || !plugin.info.HasNativeUi return false
+            var failure u64 = 0
+            var result = 0
+            // SAFETY: the instance lives as long as its owner.
+            unsafe { result = pluginShowUi(plugin.instance, flagOf(show), addressOf(failure)) }
+            const reason = takeText(failure)
+            if result != 0 {
+                if !text.IsEmpty(reason) {
+                    warn("Plugin " + plugin.info.Name + ": " + reason)
+                }
+                return false
+            }
+            plugin.uiVisible = show
+            true
+        })
+        if !shown return false
+        const timer = withPlugin<u32>(self, 0, fn(&plugin pluginState) u32 { plugin.timer })
+        if show && timer == 0 {
+            const effect = self.Clone()
+            const id = sit.AddTimeout(0, 50, fn() bool capture($effect) { effect.idleNativeUi() })
+            self.setTimer(id)
+        }
+        if !show && timer != 0 {
+            sit.RemoveSource(timer)
+            self.setTimer(0)
+        }
+        true
+    }
+
+    fn setTimer(self, id u32) void {
+        discard withPlugin<bool>(self, false, fn(&plugin pluginState) bool capture(id) {
+            plugin.timer = id
+            true
+        })
+    }
+
+    fn idleNativeUi(self) bool {
+        const live = withPlugin<bool>(self, false, fn(&plugin pluginState) bool {
+            if isNull(plugin.instance) return false
+            // SAFETY: the instance lives as long as its owner.
+            unsafe { pluginIdle(plugin.instance) }
+            true
+        })
+        if live {
+            self.SyncParams()
+        }
+        if live && self.NativeUiVisible() return true
+        self.setTimer(0)
+        false
+    }
+}
+
+fn realIn(values Blob, index i32) f64 {
+    if wide(index + 1) * 8 > values.Len() return 0.0
+    // SAFETY: the position was checked against the size of the run.
+    unsafe { return *(pointerCast<*const f64>(values.memory) + asSize(wide(index))) }
+}

@@ -1,0 +1,240 @@
+package wave
+
+extern c fn dspFft(re *f32, im *f32, n i32, inverse i32) void as wd_fft
+extern c fn dspWindowFill(w *f32, n i32, kind i32) void as wd_window_fill
+extern c fn dspSpectrogram(mono *const f32, frames i64, size i32, hop i32, window i32, out *f32, columns i32) i32 as wd_spectrogram
+extern c fn dspSpectrumAverage(mono *const f32, frames i64, size i32, window i32, out *f32) void as wd_spectrum_average
+extern c fn dspCorrelation(stereo *const f32, frames i64) f32 as wd_correlation
+extern c fn dspSpectralApply(buf *f32, frames i64, channels i32, size i32, hop i32, start i64, mask *const f32, columns i32, bins i32, mode i32, gain f32) void as wd_spectral_apply
+extern c fn dspSpotHeal(buf *f32, frames i64, channels i32, rate i32, start i64, end i64, low f32, high f32) i32 as wd_spot_heal
+extern c fn dspNoiseNew(size i32) *void as wd_noise_profile_new
+extern c fn dspNoiseFree(p *void) void as wd_noise_profile_free
+extern c fn dspNoiseLearn(p *void, buf *const f32, frames i64, channels i32) void as wd_noise_profile_learn
+extern c fn dspNoiseReady(p *void) i32 as wd_noise_profile_ready
+extern c fn dspNoiseSize(p *void) i32 as wd_noise_profile_size
+extern c fn dspNoiseGet(p *void, out *f32) void as wd_noise_profile_get
+extern c fn dspNoiseSet(p *void, db *const f32, bins i32) void as wd_noise_profile_set
+extern c fn dspNoiseReduce(p *void, buf *f32, frames i64, channels i32, reduction f32, sensitivity f32, smoothing f32) void as wd_noise_reduce
+extern c fn dspDenoiseAdaptive(buf *f32, frames i64, channels i32, rate i32, reduction f32, sensitivity f32) void as wd_denoise_adaptive
+extern c fn dspDeclick(buf *f32, frames i64, channels i32, rate i32, sensitivity f32) i32 as wd_declick
+extern c fn dspDehum(buf *f32, frames i64, channels i32, rate i32, base f32, harmonics i32, q f32) void as wd_dehum
+extern c fn dspDeclip(buf *f32, frames i64, channels i32, threshold f32) i32 as wd_declip
+extern c fn dspDereverb(buf *f32, frames i64, channels i32, rate i32, amount f32) void as wd_dereverb
+extern c fn dspEqNew(rate i32, channels i32, bands i32) *void as wd_eq_new
+extern c fn dspEqFree(eq *void) void as wd_eq_free
+extern c fn dspEqSetBand(eq *void, index i32, kind i32, freq f32, gain f32, q f32, enabled i32) void as wd_eq_set_band
+extern c fn dspEqReset(eq *void) void as wd_eq_reset
+extern c fn dspEqProcess(eq *void, buf *f32, frames i32) void as wd_eq_process
+extern c fn dspEqResponse(eq *void, freqs *const f32, out *f32, n i32) void as wd_eq_response
+extern c fn dspDynNew(kind i32, rate i32, channels i32) *void as wd_dyn_new
+extern c fn dspDynFree(d *void) void as wd_dyn_free
+extern c fn dspDynSet(d *void, threshold f32, ratio f32, attack f32, release f32, knee f32, makeup f32, lookahead f32, range f32, freq f32, truePeak i32) void as wd_dyn_set
+extern c fn dspDynReset(d *void) void as wd_dyn_reset
+extern c fn dspDynLatency(d *void) i32 as wd_dyn_latency
+extern c fn dspDynProcess(d *void, buf *f32, frames i32) void as wd_dyn_process
+extern c fn dspDynReduction(d *void) f32 as wd_dyn_gain_reduction
+extern c fn dspDynCurve(d *void, input f32) f32 as wd_dyn_curve
+extern c fn dspReverbNew(rate i32, channels i32) *void as wd_reverb_new
+extern c fn dspReverbFree(r *void) void as wd_reverb_free
+extern c fn dspReverbSet(r *void, room f32, damping f32, width f32, predelay f32, wet f32, dry f32) void as wd_reverb_set
+extern c fn dspReverbReset(r *void) void as wd_reverb_reset
+extern c fn dspReverbProcess(r *void, buf *f32, frames i32) void as wd_reverb_process
+extern c fn dspConvolverNew(channels i32, ir *const f32, frames i64, irChannels i32, block i32) *void as wd_convolver_new
+extern c fn dspConvolverFree(c *void) void as wd_convolver_free
+extern c fn dspConvolverMix(c *void, wet f32, dry f32) void as wd_convolver_set_mix
+extern c fn dspConvolverReset(c *void) void as wd_convolver_reset
+extern c fn dspConvolverProcess(c *void, buf *f32, frames i32) void as wd_convolver_process
+extern c fn dspDelayNew(rate i32, channels i32, longest f32) *void as wd_delay_new
+extern c fn dspDelayFree(d *void) void as wd_delay_free
+extern c fn dspDelaySet(d *void, time f32, feedback f32, wet f32, dry f32, pingPong i32, damping f32) void as wd_delay_set
+extern c fn dspDelayReset(d *void) void as wd_delay_reset
+extern c fn dspDelayProcess(d *void, buf *f32, frames i32) void as wd_delay_process
+extern c fn dspModNew(kind i32, rate i32, channels i32) *void as wd_mod_new
+extern c fn dspModFree(m *void) void as wd_mod_free
+extern c fn dspModSet(m *void, rate f32, depth f32, feedback f32, mix f32) void as wd_mod_set
+extern c fn dspModReset(m *void) void as wd_mod_reset
+extern c fn dspModProcess(m *void, buf *f32, frames i32) void as wd_mod_process
+extern c fn dspSaturate(buf *f32, samples i64, kind i32, drive f32, mix f32, output f32) void as wd_saturate
+extern c fn dspPitchNew(rate i32, channels i32) *void as wd_pitch_new
+extern c fn dspPitchFree(p *void) void as wd_pitch_free
+extern c fn dspPitchSet(p *void, semitones f32, mix f32) void as wd_pitch_set
+extern c fn dspPitchCorrection(p *void, enabled i32, key i32, scale i32, speed f32, reference f32) void as wd_pitch_set_correction
+extern c fn dspPitchDetected(p *void) f32 as wd_pitch_detected_hz
+extern c fn dspPitchReset(p *void) void as wd_pitch_reset
+extern c fn dspPitchProcess(p *void, buf *f32, frames i32) void as wd_pitch_process
+extern c fn dspDetectPitch(mono *const f32, frames i32, rate i32) f32 as wd_detect_pitch
+extern c fn dspStretchFrames(frames i64, ratio f64) i64 as wd_stretch_frames
+extern c fn dspTimeStretch(input *const f32, frames i64, channels i32, rate i32, ratio f64, semitones f64, out *f32, capacity i64) i64 as wd_time_stretch
+extern c fn dspLoudNew(rate i32, channels i32) *void as wd_loud_new
+extern c fn dspLoudFree(l *void) void as wd_loud_free
+extern c fn dspLoudReset(l *void) void as wd_loud_reset
+extern c fn dspLoudAdd(l *void, buf *const f32, frames i64) void as wd_loud_add
+extern c fn dspLoudMomentary(l *void) f64 as wd_loud_momentary
+extern c fn dspLoudShortTerm(l *void) f64 as wd_loud_short_term
+extern c fn dspLoudIntegrated(l *void) f64 as wd_loud_integrated
+extern c fn dspLoudRange(l *void) f64 as wd_loud_range
+extern c fn dspLoudTruePeak(l *void) f64 as wd_loud_true_peak
+extern c fn dspLoudSamplePeak(l *void) f64 as wd_loud_sample_peak
+extern c fn dspGain(buf *f32, samples i64, gain f32) void as wd_gain
+extern c fn dspPeak(buf *const f32, samples i64) f32 as wd_peak
+extern c fn dspRms(buf *const f32, samples i64) f64 as wd_rms
+extern c fn dspFade(buf *f32, frames i64, channels i32, fadeIn i32, curve i32) void as wd_fade
+extern c fn dspFadeGain(t f64, curve i32) f32 as wd_fade_gain
+extern c fn dspQuantizeFrames(input *const f32, frames i64, channels i32, bits i32, dither i32, shaping i32, seed *u32, out *void) void as wd_quantize_frames
+extern c fn dspResampleFrames(frames i64, fromRate i32, toRate i32) i64 as wd_resample_frames
+extern c fn dspResample(input *const f32, frames i64, channels i32, fromRate i32, toRate i32, out *f32, capacity i64) i64 as wd_resample
+extern c fn dspVad(mono *const f32, frames i64, rate i32, frameMs i32, flags *u8, most i32) i32 as wd_vad
+extern c fn dspClassify(mono *const f32, frames i64, rate i32, scores *f32) void as wd_classify
+
+/// Applies a gain in decibels.
+fn ApplyGain(&buf Samples, samples i64, db f64) void {
+    // SAFETY: the count is held to the length of the run.
+    unsafe { dspGain(buf.at(0), minWide(samples, buf.Len()), narrow(db)) }
+}
+
+/// Largest absolute sample.
+fn PeakOf(buf Samples, samples i64) f64 {
+    // SAFETY: the count is held to the length of the run.
+    unsafe { return f64.From(dspPeak(buf.at(0), minWide(samples, buf.Len()))) }
+}
+
+fn RmsOf(buf Samples, samples i64) f64 {
+    // SAFETY: the count is held to the length of the run.
+    unsafe { return dspRms(buf.at(0), minWide(samples, buf.Len())) }
+}
+
+/// Gain of a fade curve at a position from 0 to 1.
+fn FadeGain(t f64, curve i32) f64 {
+    f64.From(dspFadeGain(t, curve))
+}
+
+fn ApplyFade(&buf Samples, frames i64, channels i32, fadeIn bool, curve i32) void {
+    if frames * wide(channels) > buf.Len() return
+    // SAFETY: the run holds the frames.
+    unsafe { dspFade(buf.at(0), frames, channels, flagOf(fadeIn), curve) }
+}
+
+/// Resamples a run and returns the frames it produced with them.
+fn Resampled(input Samples, frames i64, channels i32, fromRate i32, toRate i32) Resampling {
+    const capacity = dspResampleFrames(frames, fromRate, toRate)
+    const out = NewFrames(capacity, channels)
+    var made i64 = 0
+    // SAFETY: input holds the frames and out the capacity.
+    unsafe { made = dspResample(input.at(0), frames, channels, fromRate, toRate, out.at(0), capacity) }
+    Resampling { Data = out Frames = made }
+}
+
+struct Resampling {
+    Data Samples
+    Frames i64
+}
+
+/// Changes duration and pitch of a run.
+fn Stretched(input Samples, frames i64, channels i32, rate i32, ratio f64, semitones f64) Resampling {
+    const capacity = dspStretchFrames(frames, ratio)
+    const out = NewFrames(capacity, channels)
+    var made i64 = 0
+    // SAFETY: input holds the frames and out the capacity.
+    unsafe { made = dspTimeStretch(input.at(0), frames, channels, rate, ratio, semitones, out.at(0), capacity) }
+    Resampling { Data = out Frames = made }
+}
+
+/// Marks the frames that hold speech, one byte each.
+fn SpeechFlags(mono Samples, frames i64, rate i32, frameMs i32, most i64) Blob {
+    var flags = NewBlob(false)
+    flags.Zeros(most)
+    var count = 0
+    // SAFETY: mono holds the frames and flags the most entries.
+    unsafe { count = dspVad(mono.at(0), frames, rate, frameMs, pointerCast<*u8>(flags.memory), numInt(most)) }
+    flags.Truncate(wide(count))
+    flags
+}
+
+/// Scores speech, music, effects and ambience.
+fn Classified(mono Samples, frames i64, rate i32) Samples {
+    const scores = NewSamples(4)
+    // SAFETY: mono holds the frames and scores four results.
+    unsafe { dspClassify(mono.at(0), frames, rate, scores.at(0)) }
+    scores
+}
+
+/// Magnitudes of successive windows, in decibels.
+fn Spectrogram(mono Samples, frames i64, size i32, hop i32, window i32, &out Samples, columns i32) i32 {
+    if wide(columns) * wide(size / 2 + 1) > out.Len() return 0
+    // SAFETY: mono holds the frames and out the columns.
+    unsafe { return dspSpectrogram(mono.at(0), minWide(frames, mono.Len()), size, hop, window, out.at(0), columns) }
+}
+
+/// Average magnitudes of a run, in decibels.
+fn SpectrumAverage(mono Samples, frames i64, size i32, window i32) Samples {
+    const out = NewSamples(wide(size / 2 + 1))
+    // SAFETY: mono holds the frames and out one value for each bin.
+    unsafe { dspSpectrumAverage(mono.at(0), minWide(frames, mono.Len()), size, window, out.at(0)) }
+    out
+}
+
+fn Correlation(stereo Samples, frames i64) f64 {
+    // SAFETY: the count is held to the length of the run.
+    unsafe { return f64.From(dspCorrelation(stereo.at(0), minWide(frames, stereo.Len() / 2))) }
+}
+
+/// Loudness meter after BS.1770.
+struct LoudnessMeter {
+    handle *void
+
+    fn Reset(&self) void {
+        // SAFETY: the meter lives as long as this owner.
+        unsafe { dspLoudReset(self.handle) }
+    }
+
+    fn Add(&self, buf Samples, frames i64) void {
+        // SAFETY: the caller passes frames of the channels the meter was made for.
+        unsafe { dspLoudAdd(self.handle, buf.at(0), frames) }
+    }
+
+    /// Adds frames that start at a sample of a longer run.
+    fn addFrom(&self, buf Samples, at i64, frames i64) void {
+        // SAFETY: the caller keeps the frames inside the run.
+        unsafe { dspLoudAdd(self.handle, buf.at(at), frames) }
+    }
+
+    fn Momentary(self) f64 {
+        // SAFETY: the meter lives as long as this owner.
+        unsafe { return dspLoudMomentary(self.handle) }
+    }
+
+    fn ShortTerm(self) f64 {
+        // SAFETY: the meter lives as long as this owner.
+        unsafe { return dspLoudShortTerm(self.handle) }
+    }
+
+    fn Integrated(self) f64 {
+        // SAFETY: the meter lives as long as this owner.
+        unsafe { return dspLoudIntegrated(self.handle) }
+    }
+
+    fn Range(self) f64 {
+        // SAFETY: the meter lives as long as this owner.
+        unsafe { return dspLoudRange(self.handle) }
+    }
+
+    fn TruePeak(self) f64 {
+        // SAFETY: the meter lives as long as this owner.
+        unsafe { return dspLoudTruePeak(self.handle) }
+    }
+
+    fn SamplePeak(self) f64 {
+        // SAFETY: the meter lives as long as this owner.
+        unsafe { return dspLoudSamplePeak(self.handle) }
+    }
+
+    fn drop(&self) void {
+        // SAFETY: the handle came from the matching constructor.
+        unsafe { dspLoudFree(self.handle) }
+    }
+}
+
+fn NewLoudnessMeter(rate i32, channels i32) LoudnessMeter {
+    // SAFETY: making a meter has no preconditions.
+    unsafe { return LoudnessMeter { handle = dspLoudNew(rate, channels) } }
+}

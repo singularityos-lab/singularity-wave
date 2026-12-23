@@ -1,0 +1,422 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.media as media
+import sinty.numeric as num
+import sit.gio as gio
+import std.json as tree
+import std.text as text
+import texts
+
+extern c fn sha1Hex(words *const u8, out *u8) void as wave_sha1
+extern c fn renameFile(from *const u8, to *const u8) i32 as wave_file_rename
+
+/// A sound file turned into samples.
+struct DecodedMedia implements col.Cloner<DecodedMedia> {
+    Source PcmSource
+    Metadata Metadata
+    Markers col.Vec<Marker>
+    Path String
+    HasVideo bool
+
+    fn Clone(self) DecodedMedia {
+        DecodedMedia {
+            Source = self.Source.Clone()
+            Metadata = self.Metadata.Copy()
+            Markers = col.CloneVec(self.Markers)
+            Path = text.Copy(self.Path)
+            HasVideo = self.HasVideo
+        }
+    }
+}
+
+/// Name a decoded file has in the cache; it changes with the file.
+fn CacheKey(file String) String {
+    var stamp = ""
+    match statFile(file) {
+        Some(found): { stamp = whole(found.size) + ":" + whole(found.modified) }
+        None: {}
+    }
+    const native = texts.NewCText(file + "|" + stamp)
+    var digest = NewBlob(false)
+    digest.Zeros(41)
+    // SAFETY: the digest takes forty digits and a zero.
+    unsafe {
+        sha1Hex(native.Pointer(), pointerCast<*u8>(digest.memory))
+        return texts.TextFromPointer(pointerCast<*const u8>(digest.memory))
+    }
+}
+
+/// Decodes a file, or opens what an earlier run decoded. It blocks: call it from a worker.
+fn DecodeFile(file String, cancel Cancel, report fn(f64) void) Result<DecodedMedia, Fault> {
+    const key = CacheKey(file)
+    const raw = joined(CacheDir(), key + ".f32")
+    const description = joined(CacheDir(), key + ".json")
+    const known = ProbePcm(file)
+    if FileExists(raw) && FileExists(description) {
+        match openCached(file, raw, description, known) {
+            Some(found): {
+                report(1.0)
+                return .Ok(found)
+            }
+            None: {}
+        }
+    }
+    var metadata = NewMetadata()
+    var markers = col.NewVec<Marker>()
+    var video = false
+    const compressed = known.IsNone()
+    var made Option<PcmSource> = .None
+    match known {
+        Some(pcm): {
+            metadata = pcm.Metadata.Copy()
+            markers = col.CloneVec(pcm.Markers)
+            match pcm.Decode(file, cancel, report) {
+                Ok(source): { made = .Some(source) }
+                Err(fault): {
+                    return .Err(fault)
+                }
+            }
+        }
+        None: {
+            var work = streamDecode {
+                metadata = NewMetadata()
+                comments = col.NewVec<String>()
+                markers = col.NewVec<Marker>()
+                video = false
+                writer = .None
+                duration = 0
+                done = 0
+            }
+            match work.run(file, cancel, report) {
+                Ok(source): { made = .Some(source) }
+                Err(fault): {
+                    return .Err(fault)
+                }
+            }
+            metadata = work.metadata.Copy()
+            markers = col.CloneVec(work.markers)
+            video = work.video
+        }
+    }
+    const source = made else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+    if compressed && markers.Len() == 0 {
+        markers = ReadId3Chapters(file, source.Rate)
+    }
+    moveFile(source.Path(), raw)
+    source.SetTemporary(false)
+    const cached = match OpenRaw(raw, source.Rate, source.Channels, false) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    cached.SetOrigin(file)
+    var writer = js.NewWriter(false)
+    writer.BeginObject()
+    writeInt(&writer, "rate", wide(source.Rate))
+    writeInt(&writer, "channels", wide(source.Channels))
+    writeText(&writer, "path", file)
+    writeBool(&writer, "video", video)
+    writer.SetMemberName("metadata")
+    metadata.WriteJson(&writer)
+    writer.SetMemberName("markers")
+    writeMarkers(markers, &writer)
+    writer.EndObject()
+    match writeAll(description, blobOf(writer.Text())) {
+        Ok: {}
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    .Ok(DecodedMedia { Source = cached Metadata = metadata Markers = markers Path = text.Copy(file) HasVideo = video })
+}
+
+fn moveFile(from String, to String) void {
+    const first = texts.NewCText(from)
+    const second = texts.NewCText(to)
+    // SAFETY: both names stay alive during the call.
+    unsafe { discard renameFile(first.Pointer(), second.Pointer()) }
+}
+
+fn openCached(file String, raw String, description String, known Option<PcmFile>) Option<DecodedMedia> {
+    const data = readAll(description) else { return .None }
+    const parsed = parseObject(data.String()) else { return .None }
+    var object = parsed
+    const rate = num.IntOf(js.TakeInt(&object, "rate", 0))
+    const channels = num.IntOf(js.TakeInt(&object, "channels", 0))
+    if rate <= 0 || channels <= 0 return .None
+    const source = OpenRaw(raw, rate, channels, false) else { return .None }
+    source.SetOrigin(file)
+    var metadata = metadataOf(js.TakeObject(&object, "metadata"))
+    var markers = takeMarkers(&object)
+    match known {
+        Some(pcm): {
+            metadata = pcm.Metadata.Copy()
+            markers = col.CloneVec(pcm.Markers)
+        }
+        None: {}
+    }
+    .Some(DecodedMedia {
+        Source = source
+        Metadata = metadata
+        Markers = markers
+        Path = text.Copy(file)
+        HasVideo = js.TakeBool(&object, "video", false)
+    })
+}
+
+/// A decode that GStreamer runs.
+struct streamDecode {
+    metadata Metadata
+    comments col.Vec<String>
+    markers col.Vec<Marker>
+    video bool
+    writer Option<SourceWriter>
+    duration i64
+    done i64
+
+    fn run(&self, file String, cancel Cancel, report fn(f64) void) Result<PcmSource, Fault> {
+        const graph = match media.ParsePipeline("uridecodebin name=dec ! audioconvert ! audio/x-raw,format=F32LE,layout=interleaved ! appsink name=sink sync=false max-buffers=64") {
+            Ok(made): made
+            Err(problem): {
+                return .Err(FaultOf(i18n.Fill1(i18n.Tr("Can't open this file: %s"), problem)))
+            }
+        }
+        const decoder = graph.Find("dec") else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+        const sink = graph.Find("sink") else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+        discard decoder.SetText("uri", gio.LocalFileUri(file))
+        const bus = graph.Bus() else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+        discard graph.SetState(.Playing)
+        const outcome = self.pull(graph, sink, bus, cancel, report)
+        discard graph.SetState(.Null)
+        const ended = replace self.writer with .None
+        match outcome {
+            Err(fault): {
+                match ended {
+                    Some(partial): {
+                        var writer = partial
+                        writer.Abort()
+                    }
+                    None: {}
+                }
+                .Err(fault)
+            }
+            Ok: {
+                const complete = ended else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+                var writer = complete
+                self.video = hasVideo(file)
+                self.markers = commentChapters(self.comments, writer.Rate)
+                writer.Finish()
+            }
+        }
+    }
+
+    fn pull(&self, graph media.Element, sink media.Element, bus media.Bus, cancel Cancel, report fn(f64) void) Result<void, Fault> {
+        while true {
+            if cancel.Stopped() return .Err(CancelledFault())
+            const pulled = sink.Pull(100000000)
+            match self.readBus(bus) {
+                Ok: {}
+                Err(fault): {
+                    return .Err(fault)
+                }
+            }
+            match pulled {
+                None: {
+                    if sink.Ended() return .Ok
+                }
+                Some(sample): {
+                    match self.take(graph, sample) {
+                        Ok: {}
+                        Err(fault): {
+                            return .Err(fault)
+                        }
+                    }
+                    self.tell(report)
+                }
+            }
+        }
+        .Ok
+    }
+
+    fn readBus(&self, bus media.Bus) Result<void, Fault> {
+        while true {
+            const message = bus.Pop(0) else { return .Ok }
+            const kind = message.Name()
+            if text.Equal(kind, "error") {
+                return .Err(FaultOf(i18n.Fill1(i18n.Tr("Can't open this file: %s"), message.Problem().Text)))
+            }
+            match message.Tags() {
+                Some(tags): self.readTags(tags)
+                None: {}
+            }
+        }
+        .Ok
+    }
+
+    fn readTags(&self, tags media.TagList) void {
+        const names = tags.Names()
+        var index = 0
+        while index < names.Len() {
+            const name = names.At(index)
+            index += 1
+            match tags.Text(name) {
+                Some(value): self.metadata.MergeTag(name, value)
+                None: {}
+            }
+        }
+        var place = 0
+        while place < tags.Count("extended-comment") {
+            match tags.TextAt("extended-comment", place) {
+                Some(comment): self.comments.Push($comment)
+                None: {}
+            }
+            place += 1
+        }
+    }
+
+    fn take(&self, graph media.Element, sample media.Sample) Result<void, Fault> {
+        if self.writer.IsNone() {
+            const rate = fieldNumber(sample, "rate")
+            const channels = fieldNumber(sample, "channels")
+            match NewSourceWriter(rate, channels, "") {
+                Err(fault): {
+                    return .Err(fault)
+                }
+                Ok(made): { self.writer = .Some(made) }
+            }
+            match graph.Duration() {
+                Some(length): { self.duration = length }
+                None: {}
+            }
+        }
+        var count i64 = 0
+        self.writer = Changed(replace self.writer with .None, fn(&writer SourceWriter) void capture(sample, &count) {
+            discard sample.WithData(fn(address u64, size u64) bool capture(&writer, &count) {
+                count = num.LongOf(size) / (wide(writer.Channels) * 4)
+                // SAFETY: the data stays mapped during the call and holds count rows.
+                unsafe { writer.writeRaw(pointerCast<*const f32>(pointerFromAddress<*const void>(usize.From(address))), count) }
+                true
+            })
+        })
+        self.done += count
+        .Ok
+    }
+
+    fn tell(self, report fn(f64) void) void {
+        const rate = Ask<SourceWriter, i32>(self.writer, 0, fn(writer SourceWriter) i32 { writer.Rate })
+        if rate == 0 || self.duration <= 0 return
+        const seconds = realOf(self.done) / num.Real(rate)
+        report(num.Min(1.0, seconds * 1000000000.0 / realOf(self.duration)))
+    }
+}
+
+fn fieldNumber(sample media.Sample, name String) i32 {
+    const value = sample.Field(name) else { return 0 }
+    num.ParseInt(value)
+}
+
+fn hasVideo(file String) bool {
+    const found = media.DiscoverMedia(gio.LocalFileUri(file), 5000000000) else { return false }
+    var index = 0
+    while index < found.VideoCount() {
+        if !found.Video(index).IsImage return true
+        index += 1
+    }
+    false
+}
+
+/// Chapters written as CHAPTER comments, ordered by their number.
+fn commentChapters(comments col.Vec<String>, rate i32) col.Vec<Marker> {
+    var names = col.NewMap<String>()
+    var times = col.NewMap<String>()
+    var keys = col.NewVec<String>()
+    comments.Each(fn(index i32, comment String) void capture(&names, &times, &keys) {
+        discard index
+        const pair = texts.Cut(comment, "=")
+        const key = upper(pair.Before)
+        if !text.StartsWith(key, "CHAPTER") || text.ByteLen(key) == text.ByteLen(comment) return
+        if text.EndsWith(key, "NAME") {
+            names.Set(texts.Slice(key, 0, text.ByteLen(key) - 4), text.Copy(pair.After))
+            return
+        }
+        if !times.Has(key) {
+            keys.Push(text.Copy(key))
+        }
+        times.Set(key, text.Copy(pair.After))
+    })
+    keys.Sort(text.Compare)
+    var markers = col.NewVec<Marker>()
+    keys.Each(fn(index i32, key String) void capture(&markers, names, times, rate) {
+        discard index
+        const at = ParseTime(textIn(times, key, ""), rate)
+        if at >= 0 {
+            markers.Push(MarkerOf(textIn(names, key, key), at, 0, "chapter"))
+        }
+    })
+    markers
+}
+
+fn textIn(map col.Map<String>, key String, fallback String) String {
+    var found = text.Copy(fallback)
+    discard map.Visit(key, fn(value String) void capture(&found) { found = text.Copy(value) })
+    found
+}
+
+fn LooksLikeMedia(file String) bool {
+    const lower = texts.Lower(file)
+    const known = [
+        ".wav",
+        ".bwf",
+        ".flac",
+        ".mp3",
+        ".ogg",
+        ".oga",
+        ".opus",
+        ".m4a",
+        ".aac",
+        ".aif",
+        ".aiff",
+        ".aifc",
+        ".caf",
+        ".mp4",
+        ".mkv",
+        ".mov",
+        ".webm",
+        ".wma",
+        ".mka"
+    ]
+    for ending in known {
+        if text.EndsWith(lower, ending) return true
+    }
+    false
+}
+
+/// Decodes files away from the interface and tells how far it is.
+struct Decoder {
+    Progress Signal
+    cancel Cancel
+
+    fn Cancel(self) void { self.cancel.Stop() }
+
+    fn Decode(self, file String, $done fn($Result<DecodedMedia, Fault>) void) void {
+        const progress = self.Progress
+        const cancel = self.cancel.Clone()
+        const wanted = text.Copy(file)
+        RunFor<Result<DecodedMedia, Fault>>(
+            fn() Result<DecodedMedia, Fault> capture(progress, $cancel, $wanted) {
+                DecodeFile(wanted, cancel, fn(fraction f64) void capture(progress) { progress.EmitReal(fraction) })
+            },
+            $done
+        )
+    }
+
+    fn drop(&self) void { self.Progress.Close() }
+}
+
+fn NewDecoder() Decoder {
+    Decoder { Progress = NewSignal() cancel = NewCancel() }
+}

@@ -1,0 +1,600 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.numeric as num
+import std.text as text
+
+/// What became of one file of a batch; Output is empty when Problem says why it failed.
+struct BatchOutcome implements col.Cloner<BatchOutcome> {
+    Input String
+    Output String
+    Problem String
+
+    fn Clone(self) BatchOutcome {
+        BatchOutcome { Input = text.Copy(self.Input) Output = text.Copy(self.Output) Problem = text.Copy(self.Problem) }
+    }
+}
+
+/// Applies the same effects, loudness and format to many files.
+struct BatchJob {
+    Files col.Vec<String>
+    Rack String
+    Normalize bool
+    TargetLufs f64
+    Ceiling f64
+    OutputDirectory String
+    Suffix String
+    Options ExportOptions
+    Overwrite bool
+    Progress Signal
+    FileDone Signal
+    cancel Cancel
+
+    fn Cancel(self) void { self.cancel.Stop() }
+
+    fn Share(self) BatchJob {
+        BatchJob {
+            Files = col.CloneTexts(self.Files)
+            Rack = text.Copy(self.Rack)
+            Normalize = self.Normalize
+            TargetLufs = self.TargetLufs
+            Ceiling = self.Ceiling
+            OutputDirectory = text.Copy(self.OutputDirectory)
+            Suffix = text.Copy(self.Suffix)
+            Options = self.Options.Clone()
+            Overwrite = self.Overwrite
+            Progress = self.Progress
+            FileDone = self.FileDone
+            cancel = self.cancel.Clone()
+        }
+    }
+
+    fn OutputFor(self, input String) String {
+        const name = withoutExtension(baseName(input))
+        const directory = filled(self.OutputDirectory, dirName(input))
+        const extension = self.Options.Format.Extension()
+        const candidate = joined(directory, name + self.Suffix + "." + extension)
+        if !self.Overwrite && text.Equal(candidate, input) return joined(directory, name + "-processed." + extension)
+        candidate
+    }
+
+    /// Runs the whole batch and tells what became of each file. It blocks: call it from a worker.
+    fn Run(self, done fn(BatchOutcome) void) i32 {
+        var succeeded = 0
+        var index = 0
+        while index < self.Files.Len() {
+            if self.cancel.Stopped() return succeeded
+            const input = col.TextAt(self.Files, index)
+            const output = self.OutputFor(input)
+            var outcome = BatchOutcome { Input = text.Copy(input) Output = "" Problem = "" }
+            match self.processOne(input, output, index) {
+                Ok: {
+                    succeeded += 1
+                    outcome.Output = output
+                }
+                Err(fault): { outcome.Problem = filled(fault.Message, i18n.Tr("Cancelled")) }
+            }
+            self.FileDone.EmitAll(wide(flagOf(text.IsEmpty(outcome.Problem))), 0.0, input)
+            done(outcome)
+            index += 1
+        }
+        succeeded
+    }
+
+    fn processOne(self, input String, output String, index i32) Result<void, Fault> {
+        const decoded = match DecodeFile(input, self.cancel, NoProgress()) {
+            Ok(found): found
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const source = decoded.Source.Clone()
+        const rate = source.Rate
+        const channels = source.Channels
+        const frames = source.Frames
+        var buffer = source.ReadAll(0, frames)
+        if !text.IsEmpty(self.Rack) {
+            const rack = NewEffectRack(rate, channels)
+            rack.SetIsolatePlugins(true)
+            rack.LoadJson(self.Rack)
+            rack.ProcessAll(&buffer, frames)
+        }
+        if self.Normalize {
+            NormalizeLoudness(&buffer, frames, channels, rate, self.TargetLufs, self.Ceiling)
+        }
+        const result = match SourceFromSamples(buffer, rate, channels) {
+            Ok(made): made
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const doc = DocumentFromSource(result, baseName(input))
+        var options = self.Options.Clone()
+        options.Chapters = true
+        options.CueSheet = false
+        options.ChaptersJson = false
+        options.Start = 0
+        options.End = -1
+        options.Metadata = decoded.Metadata.Copy()
+        options.Markers = col.CloneVec(decoded.Markers)
+        makeDirectories(dirName(output), 493)
+        const progress = self.Progress
+        const name = text.Copy(input)
+        ExportFile(.Wave(doc), output, options, self.cancel, fn(fraction f64) void capture(progress, index, name) {
+            progress.EmitAll(wide(index), fraction, name)
+        })
+    }
+}
+
+fn NewBatchJob() BatchJob {
+    BatchJob {
+        Files = col.NewVec<String>()
+        Rack = ""
+        Normalize = false
+        TargetLufs = -16.0
+        Ceiling = -1.0
+        OutputDirectory = ""
+        Suffix = ""
+        Options = NewExportOptions()
+        Overwrite = false
+        Progress = NewSignal()
+        FileDone = NewSignal()
+        cancel = NewCancel()
+    }
+}
+
+/// Sound files of a folder, in order of name.
+fn CollectMedia(folder String, recursive bool) col.Vec<String> {
+    var list = col.NewVec<String>()
+    addMedia(folder, recursive, &list)
+    list.Sort(fn(a String, b String) i32 { text.Compare(a, b) })
+    list
+}
+
+fn addMedia(folder String, recursive bool, &list col.Vec<String>) void {
+    const names = listDirectory(folder)
+    var index = 0
+    while index < names.Len() {
+        const file = joined(folder, col.TextAt(names, index))
+        index += 1
+        if IsDirectory(file) {
+            if recursive {
+                addMedia(file, true, &list)
+            }
+            continue
+        }
+        if LooksLikeMedia(file) {
+            list.Push($file)
+        }
+    }
+}
+
+/// A file whose loudness is matched with others.
+struct MatchEntry implements col.Cloner<MatchEntry> {
+    Path String
+    Before LoudnessResult
+    After Option<LoudnessResult>
+    Gain f64
+    Output String
+    Problem String
+
+    fn Clone(self) MatchEntry {
+        MatchEntry {
+            Path = text.Copy(self.Path)
+            Before = self.Before
+            After = self.After
+            Gain = self.Gain
+            Output = text.Copy(self.Output)
+            Problem = text.Copy(self.Problem)
+        }
+    }
+}
+
+fn measureFile(file String) Result<LoudnessResult, Fault> {
+    match DecodeFile(file, NewCancel(), NoProgress()) {
+        Err(fault): .Err(fault)
+        Ok(decoded): .Ok(MeasureRenderable(.Wave(DocumentFromSource(decoded.Source, file)), NewCancel(), NoProgress()))
+    }
+}
+
+/// Measures each file. It blocks: call it from a worker.
+fn AnalyzeLoudness(files col.Vec<String>) col.Vec<MatchEntry> {
+    var list = col.NewVec<MatchEntry>()
+    var index = 0
+    while index < files.Len() {
+        const file = col.TextAt(files, index)
+        index += 1
+        var entry = MatchEntry { Path = text.Copy(file) Before = NewLoudnessResult() After = .None Gain = 0.0 Output = "" Problem = "" }
+        match measureFile(file) {
+            Ok(result): { entry.Before = result }
+            Err(fault): { entry.Problem = text.Copy(fault.Message) }
+        }
+        list.Push($entry)
+    }
+    list
+}
+
+/// Writes a copy of each file at the target loudness. It blocks: call it from a worker.
+fn ApplyLoudnessMatch(&entries col.Vec<MatchEntry>, target f64, ceiling f64, directory String, format ExportFormat) void {
+    var index = 0
+    while index < entries.Len() {
+        entries.Edit(index, fn(&entry MatchEntry) void capture(target, ceiling, directory, format) {
+            matchFile(&entry, target, ceiling, directory, format)
+        })
+        index += 1
+    }
+}
+
+fn matchFile(&entry MatchEntry, target f64, ceiling f64, directory String, format ExportFormat) void {
+    if !text.IsEmpty(entry.Problem) return
+    var job = NewBatchJob()
+    job.Normalize = true
+    job.TargetLufs = target
+    job.Ceiling = ceiling
+    job.OutputDirectory = text.Copy(directory)
+    if text.IsEmpty(directory) {
+        job.Suffix = "-matched"
+    }
+    job.Options.Format = format
+    job.Options.Bits = 24
+    const output = job.OutputFor(entry.Path)
+    job.Files.Push(text.Copy(entry.Path))
+    var problem = ""
+    discard job.Run(fn(outcome BatchOutcome) void capture(&problem) { problem = text.Copy(outcome.Problem) })
+    if !text.IsEmpty(problem) {
+        entry.Problem = problem
+        return
+    }
+    entry.Output = text.Copy(output)
+    match measureFile(output) {
+        Ok(result): {
+            entry.After = .Some(result)
+            entry.Gain = target - entry.Before.Integrated
+        }
+        Err(fault): { entry.Problem = text.Copy(fault.Message) }
+    }
+}
+
+/// Brings each clip to the target loudness.
+fn MatchClips(session Session, clips col.Vec<Clip>, target f64) void {
+    clips.Each(fn(index i32, clip Clip) void capture(target) {
+        discard index
+        const source = clip.Source()
+        const length = clip.Length()
+        const buffer = source.ReadAll(clip.SourceOffset(), length)
+        const result = MeasureLoudness(buffer, length, source.Channels, source.Rate)
+        if num.IsFinite(result.Integrated) {
+            clip.SetGainDb(target - result.Integrated)
+        }
+    })
+    session.Checkpoint(i18n.Tr("Match Clip Loudness"))
+    session.Changed.Emit()
+}
+
+enum SoundRole {
+    Dialogue
+    Music
+    Effects
+    Ambience
+}
+
+methods SoundRole {
+    fn Id(self) String {
+        match self {
+            Dialogue: "dialogue"
+            Music: "music"
+            Effects: "sfx"
+            Ambience: "ambience"
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Dialogue: i18n.Tr("Dialogue")
+            Music: i18n.Tr("Music")
+            Effects: i18n.Tr("Sound Effects")
+            Ambience: i18n.Tr("Ambience")
+        }
+    }
+}
+
+fn SoundRoleFrom(id String) SoundRole {
+    if text.Equal(id, "music") return .Music
+    if text.Equal(id, "sfx") return .Effects
+    if text.Equal(id, "ambience") return .Ambience
+    .Dialogue
+}
+
+/// How much a sound is like each role, in the order of SoundRole.
+fn ClassifySource(source PcmSource, offset i64, length i64) Samples {
+    const count = minWide(length, wide(source.Rate) * 120)
+    var mono = NewSamples(count)
+    source.Read(offset, count, &mono, 0, 1)
+    var scores = NewSamples(4)
+    // SAFETY: mono holds count samples and the scores four places.
+    unsafe { dspClassify(mono.at(0), count, source.Rate, scores.at(0)) }
+    scores
+}
+
+fn BestRole(scores Samples) SoundRole {
+    var best i64 = 0
+    var index i64 = 1
+    while index < 4 {
+        if scores.At(index) > scores.At(best) {
+            best = index
+        }
+        index += 1
+    }
+    if best == 1 return .Music
+    if best == 2 return .Effects
+    if best == 3 return .Ambience
+    .Dialogue
+}
+
+fn ensureEffect(rack EffectRack, kind String) Option<Effect> {
+    match rack.FindKind(kind) {
+        Some(known): {
+            return .Some(known)
+        }
+        None: {}
+    }
+    const effect = CreateEffect(kind, rack.IsolatePlugins()) else { return .None }
+    rack.Add(effect, -1)
+    .Some(effect)
+}
+
+fn dropEffect(rack EffectRack, kind String) void {
+    match rack.FindKind(kind) {
+        Some(known): rack.Remove(known)
+        None: {}
+    }
+}
+
+fn SetNoiseAmount(rack EffectRack, amount f64) void {
+    if amount <= 0.0 {
+        dropEffect(rack, "adaptive_denoise")
+        return
+    }
+    const effect = ensureEffect(rack, "adaptive_denoise") else { return }
+    effect.SetValue("reduction", 4.0 + amount * 20.0)
+}
+
+fn SetRumbleAmount(rack EffectRack, amount f64) void {
+    const eq = ensureEffect(rack, "eq") else { return }
+    eq.SetValue("b0_on", num.Real(flagOf(amount > 0.0)))
+    eq.SetValue("b0_type", 3.0)
+    eq.SetValue("b0_freq", 40.0 + amount * 80.0)
+}
+
+fn SetClarityAmount(rack EffectRack, amount f64) void {
+    const eq = ensureEffect(rack, "eq") else { return }
+    const on = num.Real(flagOf(amount > 0.0))
+    eq.SetValue("b1_on", on)
+    eq.SetValue("b1_type", 0.0)
+    eq.SetValue("b1_freq", 300.0)
+    eq.SetValue("b1_gain", amount * -3.0)
+    eq.SetValue("b1_q", 1.0)
+    eq.SetValue("b4_on", on)
+    eq.SetValue("b4_type", 0.0)
+    eq.SetValue("b4_freq", 3500.0)
+    eq.SetValue("b4_gain", amount * 4.0)
+    eq.SetValue("b4_q", 0.8)
+    if amount <= 0.0 {
+        dropEffect(rack, "deesser")
+        return
+    }
+    const deesser = ensureEffect(rack, "deesser") else { return }
+    deesser.SetValue("threshold", -26.0 - amount * 6.0)
+}
+
+fn SetReverbAmount(rack EffectRack, amount f64) void {
+    if amount <= 0.0 {
+        dropEffect(rack, "reverb")
+        return
+    }
+    const reverb = ensureEffect(rack, "reverb") else { return }
+    reverb.SetValue("wet", 0.05 + amount * 0.4)
+    reverb.SetValue("room", 0.3 + amount * 0.5)
+}
+
+fn SetStereoWidth(rack EffectRack, width f64) void {
+    const utility = ensureEffect(rack, "utility") else { return }
+    utility.SetValue("width", width)
+}
+
+fn SetLeveler(rack EffectRack, on bool) void {
+    if !on {
+        dropEffect(rack, "compressor")
+        return
+    }
+    const compressor = ensureEffect(rack, "compressor") else { return }
+    compressor.SetValue("threshold", -24.0)
+    compressor.SetValue("ratio", 3.0)
+    compressor.SetValue("makeup", 4.0)
+}
+
+/// Item of a list of frames.
+fn frameAt(list col.Vec<i64>, index i32) i64 {
+    var found i64 = 0
+    list.Visit(index, fn(value i64) void capture(&found) { found = value })
+    found
+}
+
+/// Marks each hop of mono sound that holds speech.
+fn speechFlags(mono Samples, frames i64, rate i32, frameMs i32, hop i64) Blob {
+    const count = frames / hop + 1
+    var flags = NewBlob(false)
+    flags.Zeros(count)
+    var got = 0
+    // SAFETY: mono holds the frames and the flags one byte for each hop.
+    unsafe { got = dspVad(mono.at(0), frames, rate, frameMs, pointerCast<*u8>(flags.memory), num.IntOf(count)) }
+    flags.Truncate(wide(got))
+    flags
+}
+
+/// Ranges of a session where someone speaks, as pairs of frames.
+fn SpeechSpans(session Session, frameMs i32) col.Vec<i64> {
+    const hop = wide(session.Rate()) * wide(frameMs) / 1000
+    const count = session.Length() / hop + 1
+    var active = NewBlob(false)
+    active.Zeros(count)
+    session.TrackVec().Each(fn(index i32, track Track) void capture(&active, hop, count, frameMs) {
+        discard index
+        const role = track.Role()
+        if track.Kind() != .Audio || track.Duck() return
+        if !text.Equal(role, "dialogue") && !text.Equal(role, "voice") return
+        track.ClipVec().Each(fn(place i32, clip Clip) void capture(&active, hop, count, frameMs) {
+            discard place
+            if clip.Muted() return
+            const length = clip.Length()
+            const source = clip.Source()
+            var mono = NewSamples(length)
+            source.Read(clip.SourceOffset(), length, &mono, 0, 1)
+            const flags = speechFlags(mono, length, source.Rate, frameMs, hop)
+            var at i64 = 0
+            while at < flags.Len() {
+                const slot = (clip.Position() + at * hop) / hop
+                if flags.At(at) != 0 && slot >= 0 && slot < count {
+                    active.Put(slot, 1)
+                }
+                at += 1
+            }
+        })
+    })
+    var spans = col.NewVec<i64>()
+    var at i64 = 0
+    while at < count {
+        if active.At(at) == 0 {
+            at += 1
+            continue
+        }
+        var end = at
+        while end < count && active.At(end) != 0 {
+            end += 1
+        }
+        spans.Push(at * hop)
+        spans.Push(end * hop)
+        at = end
+    }
+    spans
+}
+
+/// Lowers a music track under the speech of a session and tells how many times it does.
+fn ApplyDucking(session Session, music Track, duckDb f64, fadeMs f64, holdMs f64) i32 {
+    const spans = SpeechSpans(session, 20)
+    const rate = num.Real(session.Rate())
+    const hold = num.Int64(holdMs * rate / 1000.0)
+    var merged = col.NewVec<i64>()
+    var index = 0
+    while index + 1 < spans.Len() {
+        const start = frameAt(spans, index)
+        const end = frameAt(spans, index + 1)
+        index += 2
+        if merged.Len() > 0 && start - frameAt(merged, merged.Len() - 1) < hold {
+            merged.Put(merged.Len() - 1, end)
+            continue
+        }
+        merged.Push(start)
+        merged.Push(end)
+    }
+    const base = music.VolumeDb()
+    const fade = num.Int64(fadeMs * rate / 1000.0)
+    music.EditLane("volume", fn(&lane AutomationLane) void capture(merged, base, fade, duckDb) {
+        lane.Points.Clear()
+        lane.Add(0, base, 0)
+        var at = 0
+        while at + 1 < merged.Len() {
+            const start = frameAt(merged, at)
+            const end = frameAt(merged, at + 1)
+            lane.Add(maxWide(0, start - fade), base, 2)
+            lane.Add(start, base + duckDb, 0)
+            lane.Add(end, base + duckDb, 2)
+            lane.Add(end + fade, base, 0)
+            at += 2
+        }
+    })
+    music.SetDuck(true)
+    music.SetDuckDb(duckDb)
+    music.SetAutomation(.Read)
+    session.Checkpoint(i18n.Tr("Auto Ducking"))
+    session.Changed.Emit()
+    merged.Len() / 2
+}
+
+fn addNewEffect(rack EffectRack, kind String, position i32) void {
+    match CreateEffect(kind, rack.IsolatePlugins()) {
+        Some(effect): rack.Add(effect, position)
+        None: {}
+    }
+}
+
+fn PodcastSession(rate i32, target f64) Session {
+    const session = NewSession(rate, 2)
+    session.SetTitle(i18n.Tr("Podcast"))
+    session.SetTemplate("podcast")
+    session.SetLoudnessTarget(target)
+    const voices = [i18n.Tr("Host"), i18n.Tr("Guest")]
+    var place = 0
+    for voice in voices {
+        const track = session.AddTrack(voice, .Audio, 1)
+        track.SetRole("dialogue")
+        track.SetArmed(place == 0)
+        track.Rack.LoadJson(FactoryRack("voice"))
+        addNewEffect(track.Rack, "adaptive_denoise", 0)
+        place += 1
+    }
+    const music = session.AddTrack(i18n.Tr("Music"), .Audio, 2)
+    music.SetRole("music")
+    music.SetDuck(true)
+    music.SetVolumeDb(-6.0)
+    music.Rack.LoadJson(FactoryRack("music-bed"))
+    const intro = session.AddTrack(i18n.Tr("Intro and Outro"), .Audio, 2)
+    intro.SetRole("music")
+    const reverb = session.AddTrack(i18n.Tr("Reverb Bus"), .Bus, 2)
+    addNewEffect(reverb.Rack, "reverb", -1)
+    reverb.SetVolumeDb(-8.0)
+    session.Master.Rack.LoadJson(FactoryRack("podcast-master"))
+    var markers = session.MarkerVec()
+    markers.Push(MarkerOf(i18n.Tr("Intro"), 0, 0, "chapter"))
+    session.SetMarkers(markers)
+    session.Checkpoint(i18n.Tr("New Podcast"))
+    session.SetModified(false)
+    session
+}
+
+fn EmptySession(rate i32, channels i32) Session {
+    const session = NewSession(rate, channels)
+    session.SetTitle(i18n.Tr("Untitled Session"))
+    var index = 1
+    while index <= 4 {
+        discard session.AddTrack(i18n.Fill1(i18n.Tr("Track %d"), wholeInt(index)), .Audio, 1 if channels == 6 else 2)
+        index += 1
+    }
+    session.Checkpoint(i18n.Tr("New Session"))
+    session.SetModified(false)
+    session
+}
+
+fn SurroundSession(rate i32) Session {
+    const session = NewSession(rate, 6)
+    session.SetTitle(i18n.Tr("5.1 Session"))
+    session.SetTemplate("surround")
+    const names = [i18n.Tr("Dialogue"), i18n.Tr("Music"), i18n.Tr("Effects"), i18n.Tr("Ambience")]
+    var place = 0
+    for name in names {
+        const track = session.AddTrack(name, .Audio, 1 if place == 0 else 2)
+        if place == 0 {
+            track.SetAzimuth(0.0)
+        }
+        if place == 3 {
+            track.SetSpread(0.8)
+        }
+        place += 1
+    }
+    const bus = session.AddTrack(i18n.Tr("5.1 Bus"), .Bus, 6)
+    bus.SetName(i18n.Tr("5.1 Bus"))
+    session.Checkpoint(i18n.Tr("New 5.1 Session"))
+    session.SetModified(false)
+    session
+}

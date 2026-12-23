@@ -1,0 +1,326 @@
+package wave
+
+import sinty.collections as col
+import sinty.json as js
+import sinty.numeric as num
+import std.json as tree
+import std.text as text
+import texts
+
+/// Title, credits and broadcast fields of a recording.
+struct Metadata {
+    Title String
+    Artist String
+    Album String
+    Genre String
+    Year String
+    Track String
+    Comment String
+    Copyright String
+    Description String
+    Originator String
+    OriginatorReference String
+    OriginationDate String
+    OriginationTime String
+    TimeReference i64
+    CodingHistory String
+    Isrc String
+
+    fn Copy(self) Metadata {
+        Metadata {
+            Title = text.Copy(self.Title)
+            Artist = text.Copy(self.Artist)
+            Album = text.Copy(self.Album)
+            Genre = text.Copy(self.Genre)
+            Year = text.Copy(self.Year)
+            Track = text.Copy(self.Track)
+            Comment = text.Copy(self.Comment)
+            Copyright = text.Copy(self.Copyright)
+            Description = text.Copy(self.Description)
+            Originator = text.Copy(self.Originator)
+            OriginatorReference = text.Copy(self.OriginatorReference)
+            OriginationDate = text.Copy(self.OriginationDate)
+            OriginationTime = text.Copy(self.OriginationTime)
+            TimeReference = self.TimeReference
+            CodingHistory = text.Copy(self.CodingHistory)
+            Isrc = text.Copy(self.Isrc)
+        }
+    }
+
+    fn WriteJson(self, &writer js.Writer) void {
+        writer.BeginObject()
+        writeFilled(&writer, "title", self.Title)
+        writeFilled(&writer, "artist", self.Artist)
+        writeFilled(&writer, "album", self.Album)
+        writeFilled(&writer, "genre", self.Genre)
+        writeFilled(&writer, "year", self.Year)
+        writeFilled(&writer, "track", self.Track)
+        writeFilled(&writer, "comment", self.Comment)
+        writeFilled(&writer, "copyright", self.Copyright)
+        writeFilled(&writer, "description", self.Description)
+        writeFilled(&writer, "originator", self.Originator)
+        writeFilled(&writer, "originator-reference", self.OriginatorReference)
+        writeFilled(&writer, "origination-date", self.OriginationDate)
+        writeFilled(&writer, "origination-time", self.OriginationTime)
+        if self.TimeReference != 0 {
+            writer.SetMemberName("time-reference")
+            writer.AddIntValue(self.TimeReference)
+        }
+        writeFilled(&writer, "coding-history", self.CodingHistory)
+        writeFilled(&writer, "isrc", self.Isrc)
+        writer.EndObject()
+    }
+
+    /// Takes a tag a media stream announced.
+    fn MergeTag(&self, name String, value String) void {
+        const kept = text.Copy(value)
+        if text.Equal(name, "title") {
+            self.Title = kept
+            return
+        }
+        if text.Equal(name, "artist") {
+            self.Artist = kept
+            return
+        }
+        if text.Equal(name, "album") {
+            self.Album = kept
+            return
+        }
+        if text.Equal(name, "genre") {
+            self.Genre = kept
+            return
+        }
+        if text.Equal(name, "comment") {
+            self.Comment = kept
+            return
+        }
+        if text.Equal(name, "copyright") {
+            self.Copyright = kept
+            return
+        }
+        if text.Equal(name, "isrc") {
+            self.Isrc = kept
+            return
+        }
+        if text.Equal(name, "track-number") {
+            self.Track = kept
+            return
+        }
+        if text.Equal(name, "datetime") || (text.Equal(name, "date") && text.IsEmpty(self.Year)) {
+            self.Year = kept
+        }
+    }
+
+    /// The tags an encoder should carry, one name and value after the other.
+    fn Tags(self) texts.List {
+        var tags = texts.NewList()
+        addTag(&tags, "title", self.Title)
+        addTag(&tags, "artist", self.Artist)
+        addTag(&tags, "album", self.Album)
+        addTag(&tags, "genre", self.Genre)
+        addTag(&tags, "comment", self.Comment)
+        addTag(&tags, "copyright", self.Copyright)
+        addTag(&tags, "isrc", self.Isrc)
+        if num.ParseInt(self.Track) > 0 {
+            addTag(&tags, "track-number", wholeInt(num.ParseInt(self.Track)))
+        }
+        if num.ParseInt(self.Year) > 0 {
+            addTag(&tags, "datetime", wholeInt(num.ParseInt(self.Year)))
+        }
+        tags
+    }
+}
+
+fn addTag(&tags texts.List, name String, value String) void {
+    if text.IsEmpty(value) return
+    tags.Append(text.Copy(name))
+    tags.Append(text.Copy(value))
+}
+
+fn writeFilled(&writer js.Writer, key String, value String) void {
+    if text.IsEmpty(value) return
+    writeText(&writer, key, value)
+}
+
+fn writeText(&writer js.Writer, key String, value String) void {
+    writer.SetMemberName(key)
+    writer.AddStringValue(value)
+}
+
+fn writeInt(&writer js.Writer, key String, value i64) void {
+    writer.SetMemberName(key)
+    writer.AddIntValue(value)
+}
+
+fn writeReal(&writer js.Writer, key String, value f64) void {
+    writer.SetMemberName(key)
+    writer.AddDoubleValue(value)
+}
+
+fn writeBool(&writer js.Writer, key String, value bool) void {
+    writer.SetMemberName(key)
+    writer.AddBooleanValue(value)
+}
+
+/// Takes a number out of an object, or the fallback when it is missing.
+fn takeReal(&object tree.Object, key String, fallback f64) f64 {
+    match object.Take(key) {
+        Some(value): js.DoubleOf(value)
+        None: fallback
+    }
+}
+
+/// Parses a text that holds one object.
+fn parseObject(source String) Option<own tree.Object> {
+    const value = tree.Parse(source) else { return .None }
+    match value {
+        Object(object): .Some(object)
+        _: .None
+    }
+}
+
+fn NewMetadata() Metadata {
+    Metadata {
+        Title = ""
+        Artist = ""
+        Album = ""
+        Genre = ""
+        Year = ""
+        Track = ""
+        Comment = ""
+        Copyright = ""
+        Description = ""
+        Originator = ""
+        OriginatorReference = ""
+        OriginationDate = ""
+        OriginationTime = ""
+        TimeReference = 0
+        CodingHistory = ""
+        Isrc = ""
+    }
+}
+
+fn metadataOf($source Option<own tree.Object>) Metadata {
+    const given = source else { return NewMetadata() }
+    var object = given
+    Metadata {
+        Title = js.TakeText(&object, "title", "")
+        Artist = js.TakeText(&object, "artist", "")
+        Album = js.TakeText(&object, "album", "")
+        Genre = js.TakeText(&object, "genre", "")
+        Year = js.TakeText(&object, "year", "")
+        Track = js.TakeText(&object, "track", "")
+        Comment = js.TakeText(&object, "comment", "")
+        Copyright = js.TakeText(&object, "copyright", "")
+        Description = js.TakeText(&object, "description", "")
+        Originator = js.TakeText(&object, "originator", "")
+        OriginatorReference = js.TakeText(&object, "originator-reference", "")
+        OriginationDate = js.TakeText(&object, "origination-date", "")
+        OriginationTime = js.TakeText(&object, "origination-time", "")
+        TimeReference = js.TakeInt(&object, "time-reference", 0)
+        CodingHistory = js.TakeText(&object, "coding-history", "")
+        Isrc = js.TakeText(&object, "isrc", "")
+    }
+}
+
+/// A named point or range on the time line.
+struct Marker implements col.Cloner<Marker> {
+    Name String
+    Start i64
+    Length i64
+    Kind String
+
+    fn End(self) i64 { self.Start + self.Length }
+
+    fn IsRange(self) bool { self.Length > 0 }
+
+    fn Clone(self) Marker {
+        Marker { Name = text.Copy(self.Name) Start = self.Start Length = self.Length Kind = text.Copy(self.Kind) }
+    }
+
+    fn WriteJson(self, &writer js.Writer) void {
+        writer.BeginObject()
+        writeText(&writer, "name", self.Name)
+        writeInt(&writer, "start", self.Start)
+        if self.Length > 0 {
+            writeInt(&writer, "length", self.Length)
+        }
+        writeText(&writer, "kind", self.Kind)
+        writer.EndObject()
+    }
+}
+
+fn MarkerOf($name String, start i64, length i64, $kind String) Marker {
+    Marker { Name = name Start = start Length = length Kind = kind }
+}
+
+/// A plain cue point.
+fn CueOf($name String, start i64) Marker {
+    Marker { Name = name Start = start Length = 0 Kind = "cue" }
+}
+
+fn markerFrom($source own tree.Object) Marker {
+    var object = source
+    Marker {
+        Name = js.TakeText(&object, "name", "")
+        Start = js.TakeInt(&object, "start", 0)
+        Length = js.TakeInt(&object, "length", 0)
+        Kind = js.TakeText(&object, "kind", "cue")
+    }
+}
+
+/// Orders markers by position, then by name.
+fn CompareMarkers(a Marker, b Marker) i32 {
+    if a.Start < b.Start return -1
+    if a.Start > b.Start return 1
+    text.Compare(a.Name, b.Name)
+}
+
+/// Writes a position as minutes, seconds and thousandths, with hours when there are any.
+fn FormatTime(frames i64, rate i32, milliseconds bool) String {
+    var perSecond = wide(rate)
+    if perSecond <= 0 {
+        perSecond = 48000
+    }
+    var distance = frames
+    if frames < 0 {
+        distance = -frames
+    }
+    const ms = distance * 1000 / perSecond
+    const hours = ms / 3600000
+    var result = whole((ms / 60000) % 60) + ":" + zeroed((ms / 1000) % 60, 2)
+    if hours > 0 {
+        result = whole(hours) + ":" + zeroed((ms / 60000) % 60, 2) + ":" + zeroed((ms / 1000) % 60, 2)
+    }
+    if milliseconds {
+        result = result + "." + zeroed(ms % 1000, 3)
+    }
+    if frames < 0 return "-" + result
+    result
+}
+
+/// Writes a position as chapter lists want it.
+fn ClockTime(frames i64, rate i32) String {
+    var perSecond = wide(rate)
+    if perSecond <= 0 {
+        perSecond = 48000
+    }
+    const ms = maxWide(frames, 0) * 1000 / perSecond
+    zeroed(ms / 3600000, 2) + ":" + zeroed((ms / 60000) % 60, 2) + ":" + zeroed((ms / 1000) % 60, 2) + "." +
+        zeroed(ms % 1000, 3)
+}
+
+/// Reads a position; -1 when the text is no time.
+fn ParseTime(source String, rate i32) i64 {
+    const trimmed = texts.Trim(source)
+    if text.IsEmpty(trimmed) return -1
+    const parts = texts.Split(trimmed, 58)
+    var total = 0.0
+    var index = 0
+    while index < parts.Len() {
+        const value = num.TryParseDouble(texts.Replace(parts.At(index), ",", ".")) else { return -1 }
+        total = total * 60.0 + value
+        index += 1
+    }
+    roundWide(total * num.Real(rate))
+}

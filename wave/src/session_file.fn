@@ -1,0 +1,547 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import sinty.zip as zip
+import std.json as tree
+import std.text as text
+
+fn poolOf(session Session) col.Vec<poolEntry> {
+    Look<SessionData, col.Vec<poolEntry>>(session.State, fn(s SessionData) col.Vec<poolEntry> { col.CloneVec(s.pool) })
+}
+
+/// Name a sound has among the media of a session; the first use gives it one.
+fn PoolId(session Session, source PcmSource, file String) String {
+    var id = ""
+    session.State.Edit(fn(&s SessionData) void capture(&id, source, file) {
+        s.pool.Each(fn(index i32, entry poolEntry) void capture(&id, source) {
+            discard index
+            if entry.source.Same(source) {
+                id = text.Copy(entry.id)
+            }
+        })
+        if !text.IsEmpty(id) return
+        var fresh = "m" + wholeInt(s.pool.Len() + 1)
+        while hasEntry(s.pool, fresh) {
+            fresh = fresh + "x"
+        }
+        id = text.Copy(fresh)
+        s.pool.Push(poolEntry { id = fresh source = source.Clone() path = text.Copy(file) })
+    })
+    id
+}
+
+fn hasEntry(pool col.Vec<poolEntry>, id String) bool { !findEntry(pool, id).IsNone() }
+
+fn findEntry(pool col.Vec<poolEntry>, id String) Option<poolEntry> {
+    var found Option<poolEntry> = .None
+    pool.Each(fn(index i32, entry poolEntry) void capture(&found, id) {
+        discard index
+        if text.Equal(entry.id, id) {
+            found = .Some(entry.Clone())
+        }
+    })
+    found
+}
+
+/// Text of a whole session; base is the directory the media are also named from.
+fn SessionJson(session Session, base String, pretty bool) String {
+    var writer = js.NewWriter(pretty)
+    writer.BeginObject()
+    writeText(&writer, "format", "singularity-wave-session")
+    writeInt(&writer, "version", 1)
+    writeText(&writer, "title", session.Title())
+    writeInt(&writer, "rate", wide(session.Rate()))
+    writeInt(&writer, "channels", wide(session.Channels()))
+    writeReal(&writer, "tempo", session.Tempo())
+    writeInt(&writer, "beats_per_bar", wide(session.BeatsPerBar()))
+    writeBool(&writer, "metronome", session.Metronome())
+    writeBool(&writer, "snap", session.SnapToGrid())
+    writeText(&writer, "template", session.Template())
+    writeReal(&writer, "loudness_target", session.LoudnessTarget())
+    writer.SetMemberName("metadata")
+    session.Metadata().WriteJson(&writer)
+    writeFilled(&writer, "transcript", session.Transcript())
+    writer.SetMemberName("markers")
+    writeMarkers(session.MarkerVec(), &writer)
+    writer.SetMemberName("tracks")
+    writer.BeginArray()
+    session.TrackVec().Each(fn(index i32, track Track) void capture(&writer, session) {
+        discard index
+        writeTrack(track, session, &writer)
+    })
+    writer.EndArray()
+    writer.SetMemberName("master")
+    writeTrack(session.Master, session, &writer)
+    writer.SetMemberName("media")
+    writer.BeginArray()
+    poolOf(session).Each(fn(index i32, entry poolEntry) void capture(&writer, base) {
+        discard index
+        writer.BeginObject()
+        writeText(&writer, "id", entry.id)
+        writeText(&writer, "path", entry.path)
+        if !text.IsEmpty(base) && !text.IsEmpty(entry.path) {
+            match relativePath(base, entry.path) {
+                Some(near): writeText(&writer, "relative", near)
+                None: {}
+            }
+        }
+        writeInt(&writer, "rate", wide(entry.source.Rate))
+        writeInt(&writer, "channels", wide(entry.source.Channels))
+        writeInt(&writer, "frames", entry.source.Frames)
+        writer.EndObject()
+    })
+    writer.EndArray()
+    writer.EndObject()
+    writer.Text()
+}
+
+fn writeTrack(track Track, session Session, &writer js.Writer) void {
+    writer.BeginObject()
+    writeText(&writer, "id", track.Id())
+    writeText(&writer, "name", track.Name())
+    writeText(&writer, "kind", track.Kind().Id())
+    writeInt(&writer, "channels", wide(track.Channels()))
+    writeReal(&writer, "volume", track.VolumeDb())
+    writeReal(&writer, "pan", track.Pan())
+    writeReal(&writer, "azimuth", track.Azimuth())
+    writeReal(&writer, "spread", track.Spread())
+    writeReal(&writer, "lfe", track.Lfe())
+    writeBool(&writer, "mute", track.Mute())
+    writeBool(&writer, "solo", track.Solo())
+    writeBool(&writer, "armed", track.Armed())
+    writeBool(&writer, "monitor", track.Monitor())
+    writeText(&writer, "input", track.Input())
+    writeText(&writer, "output", track.Output())
+    writeText(&writer, "role", track.Role())
+    writeBool(&writer, "duck", track.Duck())
+    writeReal(&writer, "duck_db", track.DuckDb())
+    writeText(&writer, "color", track.Color())
+    writeText(&writer, "automation", track.Automation().Id())
+    const video = track.VideoVec()
+    if video.Len() > 0 {
+        writer.SetMemberName("video")
+        writer.BeginArray()
+        video.Each(fn(index i32, segment VideoSegment) void capture(&writer) {
+            discard index
+            writer.BeginObject()
+            writeText(&writer, "uri", segment.Uri)
+            writeInt(&writer, "position", segment.Position)
+            writeInt(&writer, "start_ms", segment.StartMs)
+            writeInt(&writer, "end_ms", segment.EndMs)
+            writer.EndObject()
+        })
+        writer.EndArray()
+    }
+    writer.SetMemberName("rack")
+    track.Rack.WriteJson(&writer)
+    writer.SetMemberName("sends")
+    writer.BeginArray()
+    track.SendVec().Each(fn(index i32, send Send) void capture(&writer) {
+        discard index
+        writer.BeginObject()
+        writeText(&writer, "bus", send.Bus)
+        writeReal(&writer, "level", send.LevelDb)
+        writeBool(&writer, "pre", send.PreFader)
+        writer.EndObject()
+    })
+    writer.EndArray()
+    writer.SetMemberName("lanes")
+    writer.BeginArray()
+    track.LaneVec().Each(fn(index i32, lane AutomationLane) void capture(&writer) {
+        discard index
+        lane.WriteJson(&writer)
+    })
+    writer.EndArray()
+    writer.SetMemberName("clips")
+    writer.BeginArray()
+    track.ClipVec().Each(fn(index i32, clip Clip) void capture(&writer, session) {
+        discard index
+        writeClip(clip, session, &writer)
+    })
+    writer.EndArray()
+    writer.EndObject()
+}
+
+fn writeClip(clip Clip, session Session, &writer js.Writer) void {
+    writer.BeginObject()
+    writeText(&writer, "id", clip.Id())
+    writeText(&writer, "name", clip.Name())
+    writeText(&writer, "media", PoolId(session, clip.Source(), clip.Path()))
+    writeInt(&writer, "offset", clip.SourceOffset())
+    writeInt(&writer, "length", clip.Length())
+    writeInt(&writer, "position", clip.Position())
+    writeReal(&writer, "gain", clip.GainDb())
+    writeInt(&writer, "fade_in", clip.FadeIn())
+    writeInt(&writer, "fade_out", clip.FadeOut())
+    writeInt(&writer, "fade_in_curve", wide(clip.FadeInCurve()))
+    writeInt(&writer, "fade_out_curve", wide(clip.FadeOutCurve()))
+    writeReal(&writer, "stretch", clip.Stretch())
+    writeReal(&writer, "pitch", clip.Pitch())
+    writeBool(&writer, "muted", clip.Muted())
+    writeText(&writer, "role", clip.Role())
+    writer.SetMemberName("rack")
+    clip.Rack.WriteJson(&writer)
+    writer.SetMemberName("takes")
+    writer.BeginArray()
+    clip.TakeVec().Each(fn(index i32, take Take) void capture(&writer, session) {
+        discard index
+        writer.BeginObject()
+        writeText(&writer, "media", PoolId(session, take.Source, take.Path))
+        writeInt(&writer, "offset", take.Offset)
+        writeText(&writer, "name", take.Name)
+        writer.EndObject()
+    })
+    writer.EndArray()
+    writeInt(&writer, "active_take", wide(clip.ActiveTake()))
+    writer.EndObject()
+}
+
+/// Text the history of a session keeps for each step.
+fn SessionText(session Session) String { SessionJson(session, "", false) }
+
+fn restoreSession(session Session, source String) void {
+    match parseObject(source) {
+        Some(found): applySession(session, $found)
+        None: warn("Wave: history: the saved state cannot be read")
+    }
+}
+
+fn applySession(session Session, $source own tree.Object) void {
+    var object = source
+    session.SetTitle(js.TakeText(&object, "title", session.Title()))
+    session.SetTempo(takeReal(&object, "tempo", 120.0))
+    session.SetBeatsPerBar(num.IntOf(js.TakeInt(&object, "beats_per_bar", 4)))
+    session.SetMetronome(js.TakeBool(&object, "metronome", false))
+    session.SetSnapToGrid(js.TakeBool(&object, "snap", false))
+    session.SetTemplate(js.TakeText(&object, "template", ""))
+    session.SetLoudnessTarget(takeReal(&object, "loudness_target", -16.0))
+    session.SetMetadata(metadataOf(js.TakeObject(&object, "metadata")))
+    session.SetTranscript(js.TakeText(&object, "transcript", ""))
+    session.SetMarkers(takeMarkers(&object))
+    const pool = poolOf(session)
+    var tracks = col.NewVec<Track>()
+    const rate = session.Rate()
+    eachObject(js.TakeArray(&object, "tracks"), fn($item own tree.Object) void capture(&tracks, rate, pool) {
+        tracks.Push(loadTrack($item, rate, pool))
+    })
+    session.SetTracks(tracks)
+    const master = js.TakeObject(&object, "master") else { return }
+    var mix = master
+    session.Master.SetVolumeDb(takeReal(&mix, "volume", 0.0))
+    session.Master.SetMute(js.TakeBool(&mix, "mute", false))
+    session.Master.Rack.LoadObject(js.TakeObject(&mix, "rack"))
+    session.Master.SetLanes(takeLanes(&mix))
+}
+
+fn takeLanes(&object tree.Object) col.Vec<AutomationLane> {
+    var lanes = col.NewVec<AutomationLane>()
+    eachObject(js.TakeArray(&object, "lanes"), fn($item own tree.Object) void capture(&lanes) { lanes.Push(laneFrom($item)) })
+    lanes
+}
+
+fn loadTrack($source own tree.Object, rate i32, pool col.Vec<poolEntry>) Track {
+    var object = source
+    const kind = TrackKindFrom(js.TakeText(&object, "kind", "audio"))
+    const track = NewTrack(js.TakeText(&object, "name", ""), kind, num.IntOf(js.TakeInt(&object, "channels", 2)), rate)
+    track.SetId(js.TakeText(&object, "id", track.Id()))
+    track.SetVolumeDb(takeReal(&object, "volume", 0.0))
+    track.SetPan(takeReal(&object, "pan", 0.0))
+    track.SetAzimuth(takeReal(&object, "azimuth", 0.0))
+    track.SetSpread(takeReal(&object, "spread", 0.0))
+    track.SetLfe(takeReal(&object, "lfe", 0.0))
+    track.SetMute(js.TakeBool(&object, "mute", false))
+    track.SetSolo(js.TakeBool(&object, "solo", false))
+    track.SetArmed(js.TakeBool(&object, "armed", false))
+    track.SetMonitor(js.TakeBool(&object, "monitor", false))
+    track.SetInput(js.TakeText(&object, "input", ""))
+    track.SetOutput(js.TakeText(&object, "output", "master"))
+    track.SetRole(js.TakeText(&object, "role", ""))
+    track.SetDuck(js.TakeBool(&object, "duck", false))
+    track.SetDuckDb(takeReal(&object, "duck_db", -15.0))
+    track.SetColor(js.TakeText(&object, "color", track.Color()))
+    track.SetAutomation(AutomationModeFrom(js.TakeText(&object, "automation", "read")))
+    eachObject(js.TakeArray(&object, "video"), fn($item own tree.Object) void capture(track) {
+        var segment = item
+        track.AddVideo(VideoSegment {
+            Uri = js.TakeText(&segment, "uri", "")
+            Position = js.TakeInt(&segment, "position", 0)
+            StartMs = js.TakeInt(&segment, "start_ms", 0)
+            EndMs = js.TakeInt(&segment, "end_ms", 0)
+        })
+    })
+    track.Rack.LoadObject(js.TakeObject(&object, "rack"))
+    eachObject(js.TakeArray(&object, "sends"), fn($item own tree.Object) void capture(track) {
+        var send = item
+        track.AddSend(Send {
+            Bus = js.TakeText(&send, "bus", "")
+            LevelDb = takeReal(&send, "level", -6.0)
+            PreFader = js.TakeBool(&send, "pre", false)
+        })
+    })
+    track.SetLanes(takeLanes(&object))
+    eachObject(js.TakeArray(&object, "clips"), fn($item own tree.Object) void capture(track, rate, pool) {
+        const clip = loadClip($item, rate, pool) else { return }
+        track.AddClip(clip)
+    })
+    track.SortClips()
+    track
+}
+
+fn loadClip($source own tree.Object, rate i32, pool col.Vec<poolEntry>) Option<Clip> {
+    var object = source
+    const entry = findEntry(pool, js.TakeText(&object, "media", "")) else { return .None }
+    const clip = NewClip(entry.source, entry.path, js.TakeInt(&object, "position", 0))
+    clip.SetId(js.TakeText(&object, "id", clip.Id()))
+    clip.SetName(js.TakeText(&object, "name", clip.Name()))
+    clip.SetSourceOffset(js.TakeInt(&object, "offset", 0))
+    clip.SetLength(js.TakeInt(&object, "length", entry.source.Frames))
+    clip.SetGainDb(takeReal(&object, "gain", 0.0))
+    clip.SetFadeIn(js.TakeInt(&object, "fade_in", 0))
+    clip.SetFadeOut(js.TakeInt(&object, "fade_out", 0))
+    clip.SetFadeInCurve(num.IntOf(js.TakeInt(&object, "fade_in_curve", 2)))
+    clip.SetFadeOutCurve(num.IntOf(js.TakeInt(&object, "fade_out_curve", 2)))
+    clip.SetStretch(takeReal(&object, "stretch", 1.0))
+    clip.SetPitch(takeReal(&object, "pitch", 0.0))
+    clip.SetMuted(js.TakeBool(&object, "muted", false))
+    clip.SetRole(js.TakeText(&object, "role", ""))
+    clip.Rack.Configure(rate, entry.source.Channels)
+    clip.Rack.LoadObject(js.TakeObject(&object, "rack"))
+    eachObject(js.TakeArray(&object, "takes"), fn($item own tree.Object) void capture(clip, pool) {
+        var take = item
+        const used = findEntry(pool, js.TakeText(&take, "media", "")) else { return }
+        clip.AddTake(Take {
+            Source = used.source.Clone()
+            Path = text.Copy(used.path)
+            Offset = js.TakeInt(&take, "offset", 0)
+            Name = js.TakeText(&take, "name", "")
+        })
+    })
+    clip.SetActiveTake(num.IntOf(js.TakeInt(&object, "active_take", -1)))
+    .Some(clip)
+}
+
+/// Directory beside a session that holds its recordings.
+fn MediaDirectory(file String) String {
+    var name = baseName(file)
+    if text.EndsWith(name, ".wave") {
+        name = part(name, 0, num.LongOf(text.ByteLen(name)) - 5)
+    }
+    joined(dirName(file), name + " Media")
+}
+
+/// Writes a whole sound as a 32 bit float WAV file.
+fn writeFloatWav(source PcmSource, file String) Result<void, Fault> {
+    var target = NewAudioTarget(.Wav)
+    target.IsFloat = true
+    target.Bits = 32
+    match target.Open(file, source.Rate, source.Channels) {
+        Err(fault): {
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    const block i64 = 65536
+    var buffer = NewFrames(block, source.Channels)
+    var position i64 = 0
+    while position < source.Frames {
+        const count = minWide(block, source.Frames - position)
+        source.Read(position, count, &buffer, 0, source.Channels)
+        match target.Write(buffer, count) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+        position += block
+    }
+    target.Close()
+}
+
+/// Gives every clip and take made of a sound the path of its file.
+fn placeSource(session Session, source PcmSource, file String) void {
+    session.State.Edit(fn(&s SessionData) void capture(source, file) {
+        var index = 0
+        while index < s.pool.Len() {
+            s.pool.Edit(index, fn(&entry poolEntry) void capture(source, file) {
+                if entry.source.Same(source) {
+                    entry.path = text.Copy(file)
+                }
+            })
+            index += 1
+        }
+    })
+    session.TrackVec().Each(fn(index i32, track Track) void capture(source, file) {
+        discard index
+        track.ClipVec().Each(fn(place i32, clip Clip) void capture(source, file) {
+            discard place
+            clip.State.Edit(fn(&c ClipData) void capture(source, file) {
+                if c.Source.Same(source) {
+                    c.Path = text.Copy(file)
+                }
+                var at = 0
+                while at < c.Takes.Len() {
+                    c.Takes.Edit(at, fn(&take Take) void capture(source, file) {
+                        if take.Source.Same(source) {
+                            take.Path = text.Copy(file)
+                        }
+                    })
+                    at += 1
+                }
+            })
+        })
+    })
+}
+
+/// Saves a session, and the sounds that have no file yet beside it.
+fn SaveSession(session Session, file String) Result<void, Fault> {
+    session.TrackVec().Each(fn(index i32, track Track) void capture(session) {
+        discard index
+        track.ClipVec().Each(fn(place i32, clip Clip) void capture(session) {
+            discard place
+            discard PoolId(session, clip.Source(), clip.Path())
+            clip.TakeVec().Each(fn(at i32, take Take) void capture(session) {
+                discard at
+                discard PoolId(session, take.Source, take.Path)
+            })
+        })
+    })
+    const directory = MediaDirectory(file)
+    const pool = poolOf(session)
+    var index = 0
+    while index < pool.Len() {
+        const entry = col.At(pool, index)
+        index += 1
+        if !text.IsEmpty(entry.path) && FileExists(entry.path) continue
+        makeDirectories(directory, 493)
+        const target = joined(directory, entry.id + ".wav")
+        match writeFloatWav(entry.source, target) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+        placeSource(session, entry.source, target)
+    }
+    var archive = zip.NewWriter()
+    const readme = "Wave session. session.json lists tracks, clips, effects and automation; media entries point to audio files by absolute and relative path. Sample positions are in frames at the session rate.\n"
+    const names = ["mimetype", "session.json", "README.txt"]
+    const contents = ["application/x-wave-session", SessionJson(session, dirName(file), true), readme]
+    var place = 0
+    while place < 3 {
+        match archive.AddText(names[asSize(wide(place))], contents[asSize(wide(place))], place > 0) {
+            Err(problem): {
+                return .Err(FaultOf(text.Copy(problem.Message)))
+            }
+            Ok: {}
+        }
+        place += 1
+    }
+    match writeAll(file, blobFromOctets(archive.Finish())) {
+        Err(fault): {
+            return .Err(fault)
+        }
+        Ok: {}
+    }
+    session.SetPath(file)
+    session.SetModified(false)
+    .Ok
+}
+
+fn blobFromOctets(data num.Octets) Blob {
+    match data.ToBytes() {
+        Ok(copied): blobOfBytes(copied)
+        Err(problem): {
+            discard problem
+            NewBlob(false)
+        }
+    }
+}
+
+fn LoadSession(file String, cancel Cancel, report fn(f64) void) Result<Session, Fault> {
+    const data = match readAll(file) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    const raw = data.Bytes() else { return .Err(FaultOf(i18n.Tr("This is not a Wave session"))) }
+    const archive = match zip.ReaderOf(raw) {
+        Ok(found): found
+        Err(problem): {
+            return .Err(FaultOf(text.Copy(problem.Message)))
+        }
+    }
+    const content = match archive.ReadText("session.json") {
+        Ok(found): found
+        Err(problem): {
+            return .Err(FaultOf(text.Copy(problem.Message)))
+        }
+    }
+    const words = content else { return .Err(FaultOf(i18n.Tr("This is not a Wave session"))) }
+    const object = parseObject(words) else { return .Err(FaultOf(i18n.Tr("This is not a Wave session"))) }
+    sessionFrom($object, dirName(file), file, cancel, report)
+}
+
+/// Finds a sound of a session where it was, beside the session, or by its name.
+fn locateMedia(wanted String, near String, base String) String {
+    if FileExists(wanted) return text.Copy(wanted)
+    if !text.IsEmpty(near) {
+        const beside = joined(base, near)
+        if FileExists(beside) return beside
+    }
+    const guess = joined(base, baseName(wanted))
+    if FileExists(guess) return guess
+    ""
+}
+
+fn sessionFrom($source own tree.Object, base String, file String, cancel Cancel, report fn(f64) void) Result<Session, Fault> {
+    var object = source
+    const session = NewSession(num.IntOf(js.TakeInt(&object, "rate", 48000)), num.IntOf(js.TakeInt(&object, "channels", 2)))
+    session.SetPath(file)
+    var entries = col.NewVec<poolRecord>()
+    eachObject(js.TakeArray(&object, "media"), fn($item own tree.Object) void capture(&entries) {
+        var entry = item
+        entries.Push(poolRecord {
+            id = js.TakeText(&entry, "id", "")
+            path = js.TakeText(&entry, "path", "")
+            near = js.TakeText(&entry, "relative", "")
+        })
+    })
+    var opened = 0
+    var index = 0
+    while index < entries.Len() {
+        const entry = col.At(entries, index)
+        index += 1
+        const found = locateMedia(entry.path, entry.near, base)
+        if text.IsEmpty(found) {
+            warn("Wave: missing media " + entry.path)
+            continue
+        }
+        const decoded = match DecodeFile(found, cancel, NoProgress()) {
+            Ok(done): done
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        session.State.Edit(fn(&s SessionData) void capture(entry, decoded, found) {
+            s.pool.Push(poolEntry { id = text.Copy(entry.id) source = decoded.Source.Clone() path = text.Copy(found) })
+        })
+        opened += 1
+        report(num.Real(opened) / num.Real(entries.Len()))
+    }
+    applySession(session, $object)
+    session.Checkpoint(i18n.Tr("Open"))
+    session.SetModified(false)
+    .Ok(session)
+}
+
+struct poolRecord implements col.Cloner<poolRecord> {
+    id String
+    path String
+    near String
+
+    fn Clone(self) poolRecord { poolRecord { id = text.Copy(self.id) path = text.Copy(self.path) near = text.Copy(self.near) } }
+}

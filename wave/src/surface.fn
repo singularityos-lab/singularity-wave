@@ -1,0 +1,293 @@
+package wave
+
+import sinty.cells
+import sinty.collections as col
+import sinty.numeric as num
+import sinty.samples
+import std.text as text
+
+/// Copies samples into a buffer that several owners share.
+fn SinglesFrom(source Samples) samples.Singles {
+    const result = samples.NewSingles(num.IntOf(source.Len()))
+    if source.Len() > 0 {
+        // SAFETY: both runs hold the same count of single precision numbers.
+        unsafe { copyMemory(pointerCast<*void>(result.Data(0)), pointerCast<*const void>(source.at(0)), asSize(source.Len() * 4)) }
+    }
+    result
+}
+
+/// Copies a shared buffer into samples.
+fn SamplesFrom(source samples.Singles) Samples {
+    var result = NewSamples(wide(source.Size()))
+    if source.Size() > 0 {
+        // SAFETY: both runs hold the same count of single precision numbers.
+        unsafe { copyMemory(pointerCast<*void>(result.at(0)), pointerCast<*const void>(source.Data(0)), asSize(result.Len() * 4)) }
+    }
+    result
+}
+
+fn copyBack(source Samples, target samples.Singles) void {
+    const count = minWide(source.Len(), wide(target.Size()))
+    if count <= 0 return
+    // SAFETY: count numbers lie inside both runs.
+    unsafe { copyMemory(pointerCast<*void>(target.Data(0)), pointerCast<*const void>(source.at(0)), asSize(count * 4)) }
+}
+
+methods Marker {
+    fn IsNull(self) bool { self.Start < 0 }
+
+    fn Same(self, other Marker) bool { sameMarker(self, other) }
+}
+
+fn NoMarker() Marker { Marker { Name = "" Start = -1 Length = 0 Kind = "" } }
+
+methods AutomationPoint {
+    fn IsNull(self) bool { self.Frame < 0 }
+}
+
+fn NoAutomationPoint() AutomationPoint { AutomationPoint { Frame = -1 Value = 0.0 Curve = 0 } }
+
+methods AutomationLane {
+    fn IsNull(self) bool { text.IsEmpty(self.Target) }
+}
+
+fn NoAutomationLane() AutomationLane { NewAutomationLane("") }
+
+methods VideoSegment {
+    fn IsNull(self) bool { text.IsEmpty(self.Uri) }
+}
+
+fn NewVideoSegment(uri String, position i64, startMs i64, endMs i64) VideoSegment {
+    VideoSegment { Uri = text.Copy(uri) Position = position StartMs = startMs EndMs = endMs }
+}
+
+fn NoVideoSegment() VideoSegment { NewVideoSegment("", 0, 0, 0) }
+
+fn NewTake(source PcmSource, path String, offset i64, name String) Take {
+    Take { Source = source.Clone() Path = text.Copy(path) Offset = offset Name = text.Copy(name) }
+}
+
+methods EffectParam {
+    fn IsNull(self) bool { text.IsEmpty(self.Id) }
+}
+
+fn NoEffectParam() EffectParam {
+    EffectParam {
+        Id = ""
+        Label = ""
+        Min = 0.0
+        Max = 0.0
+        Fallback = 0.0
+        Unit = ""
+        Toggle = false
+        Logarithmic = false
+        Choices = col.NewVec<String>()
+        Value = 0.0
+    }
+}
+
+methods TrackMeter {
+    fn IsNull(self) bool { self.Peak.Len() == 0 }
+}
+
+fn NoTrackMeter() TrackMeter { TrackMeter { Peak = NewSamples(0) Reduction = 0.0 } }
+
+methods Transcript {
+    fn IsNull(self) bool { self.Rate == 0 }
+}
+
+fn NoTranscript() Transcript { NewTranscript(0, "") }
+
+methods Effect {
+    /// The controls of the effect with their current values.
+    fn Parameters(self) cells.List<EffectParam> {
+        const list = cells.NewList<EffectParam>(fn(value EffectParam) EffectParam { value.Clone() }, fn(left EffectParam, right EffectParam) bool { left.Id == right.Id })
+        var index = 0
+        while index < self.ParamCount() {
+            list.Add(self.Param(index))
+            index += 1
+        }
+        list
+    }
+
+    fn ResponseAt(self, frequencies samples.Singles) samples.Singles { SinglesFrom(self.Response(SamplesFrom(frequencies))) }
+}
+
+methods Document {
+    fn SortMarkers(self) void {
+        var markers = self.MarkerVec()
+        markers.Sort(CompareMarkers)
+        self.SetMarkers(markers)
+    }
+
+    /// Lowest and highest sample of each column.
+    fn PeaksInto(self, start i64, perPixel f64, columns i32, channel i32, low samples.Singles, high samples.Singles) void {
+        var lowest = NewSamples(wide(columns))
+        var highest = NewSamples(wide(columns))
+        self.Peaks(start, perPixel, columns, channel, &lowest, &highest)
+        copyBack(lowest, low)
+        copyBack(highest, high)
+    }
+
+    fn ReadInto(self, start i64, count i64, buffer samples.Singles) void { copyBack(self.Read(start, count), buffer) }
+
+    /// Changes the marker equal to this one and returns it as it became.
+    fn ChangeMarker(self, known Marker, change fn(&Marker) void) Marker {
+        const index = markerIndex(self.MarkerVec(), known)
+        var result = known.Clone()
+        change(&result)
+        if index >= 0 { self.EditMarker(index, change) }
+        result
+    }
+
+    /// Removes the marker equal to this one.
+    fn DropMarker(self, known Marker) void { self.RemoveMarker(markerIndex(self.MarkerVec(), known)) }
+}
+
+fn markerIndex(markers col.Vec<Marker>, known Marker) i32 {
+    var found = -1
+    markers.Each(fn(index i32, marker Marker) void capture(&found, known) {
+        if found < 0 && sameMarker(marker, known) { found = index }
+    })
+    found
+}
+
+methods Session {
+    fn RemoveTrack(self, track Track) void {
+        const index = self.TrackIndex(track)
+        if index < 0 return
+        self.State.Edit(fn(&s SessionData) void capture(index) { discard s.Tracks.RemoveAt(index) })
+    }
+
+    fn InsertTrack(self, index i32, track Track) void {
+        const list = self.Tracks()
+        list.Insert(index, track.Clone())
+        self.UseTracks(list)
+    }
+
+    fn AddMarker(self, marker Marker) void { self.State.Edit(fn(&s SessionData) void capture(marker) { s.Markers.Push(marker.Clone()) }) }
+
+    fn DropMarker(self, known Marker) void {
+        const index = markerIndex(self.MarkerVec(), known)
+        if index < 0 return
+        self.State.Edit(fn(&s SessionData) void capture(index) { discard s.Markers.RemoveAt(index) })
+    }
+
+    fn ChangeMarker(self, known Marker, change fn(&Marker) void) Marker {
+        const index = markerIndex(self.MarkerVec(), known)
+        var result = known.Clone()
+        change(&result)
+        if index >= 0 { self.State.Edit(fn(&s SessionData) void capture(index, change) { s.Markers.Edit(index, change) }) }
+        result
+    }
+
+    fn SortMarkers(self) void { self.State.Edit(fn(&s SessionData) void { s.Markers.Sort(CompareMarkers) }) }
+}
+
+/// The sounds a session file lists, each under its own name.
+struct MediaPool {
+    session Session
+
+    fn IdFor(self, source PcmSource, path String) String { PoolId(self.session, source, path) }
+
+    fn Size(self) i32 { poolOf(self.session).Len() }
+
+    fn IdAt(self, index i32) String {
+        var found = ""
+        poolOf(self.session).Visit(index, fn(entry poolEntry) void capture(&found) { found = text.Copy(entry.id) })
+        found
+    }
+
+    fn SourceAt(self, index i32) PcmSource {
+        var found = NoPcmSource()
+        poolOf(self.session).Visit(index, fn(entry poolEntry) void capture(&found) { found = entry.source.Clone() })
+        found
+    }
+
+    fn PathAt(self, index i32) String {
+        var found = ""
+        poolOf(self.session).Visit(index, fn(entry poolEntry) void capture(&found) { found = text.Copy(entry.path) })
+        found
+    }
+
+    /// Lists a sound under a name chosen before.
+    fn Put(self, id String, source PcmSource, path String) void {
+        self.session.State.Edit(fn(&s SessionData) void capture(id, source, path) {
+            s.pool.Push(poolEntry { id = text.Copy(id) source = source.Clone() path = text.Copy(path) })
+        })
+    }
+}
+
+fn Pool(session Session) MediaPool { MediaPool { session = session.Clone() } }
+
+/// Brings a session back to a state its history kept.
+fn RestoreInto(session Session, state String) void { restoreSession(session, state) }
+
+struct deviceBox {
+    devices Option<InputDevices>
+}
+
+/// The inputs of the system for several owners; the null one has none.
+struct DeviceList {
+    held Held<deviceBox>
+    Changed Signal
+
+    fn Clone(self) DeviceList { DeviceList { held = self.held.Clone() Changed = self.Changed } }
+
+    fn IsNull(self) bool { self.held.IsNull() }
+
+    fn Id(self) u64 { self.held.Id }
+
+    fn All(self) cells.List<InputDevice> {
+        const list = cells.NewList<InputDevice>(fn(value InputDevice) InputDevice { value.Clone() }, fn(left InputDevice, right InputDevice) bool { left.Id == right.Id })
+        self.held.Edit(fn(&held deviceBox) void capture(list) {
+            Peek(held.devices, fn(known InputDevices) void capture(list) {
+                known.All().Each(fn(index i32, device InputDevice) void capture(list) {
+                    discard index
+                    list.Add(device.Clone())
+                })
+            })
+        })
+        list
+    }
+
+    /// The input with this name, or the one of the system.
+    fn Find(self, id String) InputDevice {
+        var found Option<InputDevice> = .None
+        self.held.Edit(fn(&held deviceBox) void capture(&found, id) {
+            Peek(held.devices, fn(known InputDevices) void capture(&found, id) { found = .Some(known.Find(id)) })
+        })
+        match found {
+            Some(device): device
+            None: panic("no list of inputs")
+        }
+    }
+
+    fn Stop(self) void {
+        self.held.Edit(fn(&held deviceBox) void {
+            held.devices = Changed(replace held.devices with .None, fn(&known InputDevices) void { known.Stop() })
+        })
+    }
+}
+
+fn NewDeviceList() DeviceList {
+    const devices = NewInputDevices()
+    const changed = devices.Changed
+    DeviceList { held = Hold<deviceBox>(deviceBox { devices = .Some($devices) }) Changed = changed }
+}
+
+fn NoDeviceList() DeviceList { DeviceList { held = Nothing<deviceBox>() Changed = noSignal() } }
+
+methods PcmSource {
+    /// The peaks block that fits this zoom, copied for drawing.
+    fn PeakBlock(self, perPixel f64) samples.Singles {
+        var found = samples.NoSingles()
+        self.WithPeaks(fn(peaks Peaks) void capture(&found, perPixel) {
+            const level = peaks.LevelFor(perPixel)
+            peaks.Levels.Visit(level, fn(kept PeakLevel) void capture(&found) { found = SinglesFrom(kept.Data) })
+        })
+        found
+    }
+
+    fn ReadInto(self, start i64, count i64, buffer samples.Singles) void { copyBack(self.ReadAll(start, count), buffer) }
+}

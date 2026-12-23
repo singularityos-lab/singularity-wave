@@ -1,0 +1,20 @@
+package wave
+
+import std.text as text
+
+
+struct box {
+    count i32
+    name String
+}
+
+test "held values keep changes" {
+    const held = Hold<box>(box { count = 1 name = "one" })
+    const twin = held.Clone()
+    twin.Edit(fn(&b box) void {
+        b.count += 1
+        b.name = "two"
+    })
+    expect(Look(held, fn(b box) i32 { b.count }) == 2)
+    expect(text.Equal(Look(held, fn(b box) String { text.Copy(b.name) }), "two"))
+}

@@ -1,0 +1,156 @@
+package wave
+
+import sinty.collections as col
+import sinty.json as js
+import std.json as tree
+import std.text as text
+import texts
+
+extern c fn catalogStore(plugins *const u8, problems *const u8) void as wave_catalog_store
+extern c fn catalogVersion() u64 as wave_catalog_version
+extern c fn catalogRead(problems i32) *u8 as wave_catalog_read
+extern c fn pluginCandidates() *u8 as wp_candidates
+extern c fn pluginScan(format *const u8, path *const u8, patience i32, error *u64) *u8 as wave_plugin_scan
+
+/// The plugins this thread has read from the shared scan.
+struct pluginList {
+    version u64
+    plugins col.Vec<PluginInfo>
+    problems col.Vec<String>
+}
+
+@threadlocal
+var knownPlugins pluginList = pluginList { version = 0 plugins = col.NewVec<PluginInfo>() problems = col.NewVec<String>() }
+
+fn parseArray(source String) Option<own tree.Array> {
+    const value = tree.Parse(source) else { return .None }
+    match value {
+        Array(items): .Some(items)
+        _: .None
+    }
+}
+
+/// Tells whether plugins were looked for since the program started.
+fn PluginsScanned() bool { catalogVersion() > 0 }
+
+/// Looks for plugins, each file in a process of its own.
+fn RescanPlugins() void {
+    var found = js.NewWriter(false)
+    var issues = js.NewWriter(false)
+    found.BeginArray()
+    issues.BeginArray()
+    var listing = ""
+    // SAFETY: the library hands over a text the caller frees.
+    unsafe { listing = texts.TextFromMalloc(pluginCandidates()) }
+    eachObject(parseArray(listing), fn($candidate own tree.Object) void capture(&found, &issues) {
+        var object = candidate
+        const format = js.TakeText(&object, "format", "")
+        const file = js.TakeText(&object, "path", "")
+        const outcome = scanPlugin(format, file)
+        match outcome {
+            Err(problem): issues.AddStringValue(problem)
+            Ok(described): {
+                match tree.Parse(described) {
+                    Err(failure): issues.AddStringValue(file + ": " + js.ErrorText(described, failure))
+                    Ok(value): {
+                        match value {
+                            Array(items): eachItem(.Some(items), fn($item tree.Value) void capture(&found) { found.AddValue($item) })
+                            _: {}
+                        }
+                    }
+                }
+            }
+        }
+    })
+    found.EndArray()
+    issues.EndArray()
+    const plugins = texts.NewCText(found.Text())
+    const problems = texts.NewCText(issues.Text())
+    // SAFETY: both texts stay alive during the call, which copies them.
+    unsafe { catalogStore(plugins.Pointer(), problems.Pointer()) }
+}
+
+fn scanPlugin(format String, file String) Result<String, String> {
+    const nativeFormat = texts.NewCText(format)
+    const nativeFile = texts.NewCText(file)
+    var failure u64 = 0
+    // SAFETY: the texts and the place stay alive; both results are texts the caller frees.
+    unsafe {
+        const described = pluginScan(nativeFormat.Pointer(), nativeFile.Pointer(), 10000, addressOf(failure))
+        if !isNull(described) return .Ok(texts.TextFromMalloc(described))
+    }
+    if failure == 0 return .Err(text.Copy(file))
+    .Err(takeText(failure))
+}
+
+/// Reads and frees a native text given by its address.
+fn takeText(address u64) String {
+    if address == 0 return ""
+    // SAFETY: the address names a text the caller owns.
+    unsafe { return texts.TextFromMalloc(pointerFromAddress<*u8>(usize.From(address))) }
+}
+
+fn refreshPlugins() void {
+    if !PluginsScanned() {
+        RescanPlugins()
+    }
+    const version = catalogVersion()
+    const current = knownPlugins.With(fn(known pluginList) u64 { known.version })
+    if current == version return
+    var plugins = col.NewVec<PluginInfo>()
+    var problems = col.NewVec<String>()
+    var found = ""
+    var issues = ""
+    // SAFETY: the library hands over copies the caller frees.
+    unsafe {
+        found = texts.TextFromMalloc(catalogRead(0))
+        issues = texts.TextFromMalloc(catalogRead(1))
+    }
+    eachObject(parseArray(found), fn($item own tree.Object) void capture(&plugins) { plugins.Push(pluginFrom($item)) })
+    eachItem(parseArray(issues), fn($item tree.Value) void capture(&problems) {
+        const problem = js.TextOf(item) else { return }
+        problems.Push($problem)
+    })
+    plugins.Sort(fn(a PluginInfo, b PluginInfo) i32 { collate(a.Name, b.Name) })
+    var held Option<pluginList> = .Some(pluginList { version = version plugins = plugins problems = problems })
+    knownPlugins.Edit(fn(&known pluginList) void capture(&held) {
+        const fresh = replace held with .None else { return }
+        known = fresh
+    })
+}
+
+/// The plugin of a kind.
+fn FindPlugin(kind String) Option<PluginInfo> {
+    refreshPlugins()
+    var found Option<PluginInfo> = .None
+    knownPlugins.With(fn(known pluginList) void capture(&found, kind) {
+        known.plugins.Each(fn(index i32, info PluginInfo) void capture(&found, kind) {
+            discard index
+            if found.IsNone() && text.Equal(info.Kind, kind) {
+                found = .Some(info.Clone())
+            }
+        })
+    })
+    found
+}
+
+/// The plugins of a format, or all of them for an empty one.
+fn PluginsOf(format String) col.Vec<PluginInfo> {
+    refreshPlugins()
+    var list = col.NewVec<PluginInfo>()
+    knownPlugins.With(fn(known pluginList) void capture(&list, format) {
+        known.plugins.Each(fn(index i32, info PluginInfo) void capture(&list, format) {
+            discard index
+            if text.IsEmpty(format) || text.Equal(info.Format, format) {
+                list.Push(info.Clone())
+            }
+        })
+    })
+    list
+}
+
+/// What went wrong with the files that could not be read.
+fn PluginProblems() col.Vec<String> {
+    refreshPlugins()
+    knownPlugins.With(fn(known pluginList) col.Vec<String> { col.CloneTexts(known.problems) })
+}

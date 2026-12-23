@@ -1,0 +1,144 @@
+package wave
+
+import sinty.numeric as num
+
+extern c fn samplesNew(count i64) *void as wave_samples_new
+extern c fn samplesFree(memory *void) void as wave_samples_free
+
+/// Fixed run of single precision samples.
+struct Samples {
+    memory *void
+    count i64
+
+    fn Len(self) i64 { self.count }
+
+    fn At(self, index i64) f64 {
+        if index < 0 || index >= self.count {
+            panic("position outside the samples")
+        }
+        // SAFETY: index lies inside the run.
+        unsafe { return f64.From(*(pointerCast<*f32>(self.memory) + asSize(index))) }
+    }
+
+    fn Set(&self, index i64, value f64) void {
+        if index < 0 || index >= self.count {
+            panic("position outside the samples")
+        }
+        // SAFETY: index lies inside the run.
+        unsafe { *(pointerCast<*f32>(self.memory) + asSize(index)) = narrow(value) }
+    }
+
+    fn single(self, index i64) f32 {
+        if index < 0 || index >= self.count {
+            panic("position outside the samples")
+        }
+        // SAFETY: index lies inside the run.
+        unsafe { return *(pointerCast<*f32>(self.memory) + asSize(index)) }
+    }
+
+    fn put(&self, index i64, value f32) void {
+        if index < 0 || index >= self.count {
+            panic("position outside the samples")
+        }
+        // SAFETY: index lies inside the run.
+        unsafe { *(pointerCast<*f32>(self.memory) + asSize(index)) = value }
+    }
+
+    fn Fill(&self, value f64) void {
+        const single = narrow(value)
+        var index i64 = 0
+        while index < self.count {
+            self.put(index, single)
+            index += 1
+        }
+    }
+
+    /// Silences the first count samples.
+    fn Silence(&self, count i64) void {
+        const size = clampWide(count, 0, self.count)
+        // SAFETY: size samples lie inside the run.
+        unsafe { setMemory(self.memory, 0, asSize(size * 4)) }
+    }
+
+    fn silenceFrom(&self, at i64, count i64) void {
+        if at < 0 || count < 0 || at + count > self.count {
+            panic("range outside the samples")
+        }
+        // SAFETY: the range lies inside the run.
+        unsafe { setMemory(pointerCast<*void>(pointerCast<*f32>(self.memory) + asSize(at)), 0, asSize(count * 4)) }
+    }
+
+    /// Copies a range of another run into this one.
+    fn CopyFrom(&self, at i64, source Samples, from i64, count i64) void {
+        if count <= 0 return
+        if at < 0 || from < 0 || at + count > self.count || from + count > source.count {
+            panic("range outside the samples")
+        }
+        // SAFETY: both ranges were checked and belong to different runs.
+        unsafe {
+            copyMemory(
+                pointerCast<*void>(pointerCast<*f32>(self.memory) + asSize(at)),
+                pointerCast<*const void>(pointerCast<*f32>(source.memory) + asSize(from)),
+                asSize(count * 4)
+            )
+        }
+    }
+
+    fn Copy(self) Samples {
+        var result = NewSamples(self.count)
+        result.CopyFrom(0, self, 0, self.count)
+        result
+    }
+
+    /// Returns a copy of a range.
+    fn Part(self, start i64, end i64) Samples {
+        var result = NewSamples(maxWide(0, end - start))
+        result.CopyFrom(0, self, start, end - start)
+        result
+    }
+
+    /// Address of a position for a native call, valid while the run lives.
+    fn at(self, index i64) *f32 {
+        if index < 0 || index > self.count {
+            panic("position outside the samples")
+        }
+        // SAFETY: the position lies inside the run or just past it.
+        unsafe { return pointerCast<*f32>(self.memory) + asSize(index) }
+    }
+
+    fn drop(&self) void {
+        // SAFETY: memory came from the matching allocator.
+        unsafe { samplesFree(self.memory) }
+    }
+}
+
+/// Makes a silent run.
+fn NewSamples(count i64) Samples {
+    // SAFETY: allocating has no preconditions.
+    unsafe {
+        const memory = samplesNew(count)
+        if isNull(memory) {
+            panic("out of memory for samples")
+        }
+        return Samples { memory = memory count = maxWide(0, count) }
+    }
+}
+
+fn NewFrames(frames i64, channels i32) Samples {
+    NewSamples(frames * wide(channels))
+}
+
+fn SamplesOf(values [f64]) Samples {
+    var count i64 = 0
+    for value in values {
+        discard value
+        count += 1
+    }
+    var result = NewSamples(count)
+    var index i64 = 0
+    for value in values {
+        result.Set(index, value)
+        index += 1
+    }
+    result
+}

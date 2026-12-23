@@ -1,0 +1,418 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.numeric as num
+import std.text as text
+
+/// Loudness and peaks of a sound.
+struct LoudnessResult {
+    Integrated f64
+    ShortTermMax f64
+    MomentaryMax f64
+    Range f64
+    TruePeak f64
+    SamplePeak f64
+
+    fn follow(&self, meter LoudnessMeter) void {
+        const momentary = meter.Momentary()
+        const shortTerm = meter.ShortTerm()
+        if num.IsFinite(momentary) && momentary > self.MomentaryMax {
+            self.MomentaryMax = momentary
+        }
+        if num.IsFinite(shortTerm) && shortTerm > self.ShortTermMax {
+            self.ShortTermMax = shortTerm
+        }
+    }
+
+    fn finish(&self, meter LoudnessMeter) void {
+        self.Integrated = meter.Integrated()
+        self.Range = meter.Range()
+        self.TruePeak = meter.TruePeak()
+        self.SamplePeak = meter.SamplePeak()
+    }
+}
+
+fn silent() f64 { -num.Infinity() }
+
+fn NewLoudnessResult() LoudnessResult {
+    LoudnessResult {
+        Integrated = silent()
+        ShortTermMax = silent()
+        MomentaryMax = silent()
+        Range = 0.0
+        TruePeak = silent()
+        SamplePeak = silent()
+    }
+}
+
+fn FormatLufs(value f64) String {
+    if num.IsFinite(value) return num.Fixed(value, 1) + " LUFS"
+    i18n.Tr("Silent")
+}
+
+fn FormatDb(value f64, unit String) String {
+    if num.IsFinite(value) return num.Fixed(value, 1) + " " + unit
+    "-inf " + unit
+}
+
+/// Loudness a kind of publication asks for.
+struct LoudnessTarget implements col.Cloner<LoudnessTarget> {
+    Id String
+    Label String
+    Lufs f64
+    TruePeak f64
+
+    fn Clone(self) LoudnessTarget { loudnessTarget(self.Id, text.Copy(self.Label), self.Lufs, self.TruePeak) }
+}
+
+fn loudnessTarget(id String, $label String, lufs f64, truePeak f64) LoudnessTarget {
+    LoudnessTarget { Id = text.Copy(id) Label = label Lufs = lufs TruePeak = truePeak }
+}
+
+fn LoudnessTargets() col.Vec<LoudnessTarget> {
+    var list = col.NewVec<LoudnessTarget>()
+    list.Push(loudnessTarget("podcast", i18n.Tr("Podcast, -16 LUFS"), -16.0, -1.0))
+    list.Push(loudnessTarget("streaming", i18n.Tr("Music Streaming, -14 LUFS"), -14.0, -1.0))
+    list.Push(loudnessTarget("broadcast", i18n.Tr("Broadcast EBU R128, -23 LUFS"), -23.0, -1.0))
+    list.Push(loudnessTarget("atsc", i18n.Tr("Broadcast ATSC A/85, -24 LKFS"), -24.0, -2.0))
+    list.Push(loudnessTarget("audiobook", i18n.Tr("Audiobook, -20 LUFS"), -20.0, -3.0))
+    list.Push(loudnessTarget("video", i18n.Tr("Online Video, -14 LUFS"), -14.0, -1.0))
+    list
+}
+
+fn FindLoudnessTarget(id String) LoudnessTarget {
+    const all = LoudnessTargets()
+    var found = 0
+    all.Each(fn(index i32, target LoudnessTarget) void capture(&found, id) {
+        if text.Equal(target.Id, id) {
+            found = index
+        }
+    })
+    col.At(all, found)
+}
+
+fn MeasureLoudness(buffer Samples, frames i64, channels i32, rate i32) LoudnessResult {
+    var meter = NewLoudnessMeter(rate, channels)
+    var result = NewLoudnessResult()
+    const block = wide(rate / 10)
+    var position i64 = 0
+    while position < frames {
+        const count = minWide(block, frames - position)
+        meter.addFrom(buffer, position * wide(channels), count)
+        result.follow(meter)
+        position += block
+    }
+    result.finish(meter)
+    result
+}
+
+fn MeasureRenderable(source Renderable, cancel Cancel, report fn(f64) void) LoudnessResult {
+    const channels = source.Channels()
+    const rate = source.Rate()
+    var meter = NewLoudnessMeter(rate, channels)
+    var result = NewLoudnessResult()
+    const block = wide(rate / 10)
+    var buffer = NewFrames(block, channels)
+    const total = source.Frames()
+    var position i64 = 0
+    while position < total && !cancel.Stopped() {
+        const count = minWide(block, total - position)
+        source.Render(position, num.IntOf(count), &buffer)
+        meter.Add(buffer, count)
+        result.follow(meter)
+        if position % (block * 50) == 0 {
+            report(realOf(position) / realOf(total))
+        }
+        position += block
+    }
+    result.finish(meter)
+    result
+}
+
+/// Brings a sound to a loudness without passing a true peak.
+fn NormalizeLoudness(&buffer Samples, frames i64, channels i32, rate i32, target f64, ceiling f64) void {
+    var pass = 0
+    while pass < 3 {
+        const measured = MeasureLoudness(buffer, frames, channels, rate)
+        if !num.IsFinite(measured.Integrated) return
+        const gain = target - measured.Integrated
+        const limited = measured.TruePeak + gain > ceiling
+        if num.Abs(gain) < 0.05 && !limited return
+        ApplyGain(&buffer, frames * wide(channels), gain)
+        if limited {
+            LimitPeaks(&buffer, frames, channels, rate, ceiling)
+        }
+        pass += 1
+    }
+}
+
+fn LimitPeaks(&buffer Samples, frames i64, channels i32, rate i32, ceiling f64) void {
+    var limiter Option<dspEngine> = .None
+    // SAFETY: making a native processor has no preconditions; its owner frees it.
+    unsafe { limiter = .Some(dspEngine { kind = .Dynamics handle = dspDynNew(1, rate, channels) }) }
+    const engine = limiter else { return }
+    var late i64 = 0
+    // SAFETY: the processor lives until the end of the function.
+    unsafe {
+        dspDynSet(engine.handle, narrow(ceiling - 0.1), 20.0, narrow(0.1), 60.0, 0.0, 0.0, 5.0, 0.0, 0.0, 1)
+        late = wide(dspDynLatency(engine.handle))
+    }
+    const lanes = wide(channels)
+    const block i64 = 4096
+    const total = frames + late
+    const length = frames * lanes
+    var work = NewSamples(block * lanes)
+    var result = NewSamples(length)
+    var position i64 = 0
+    while position < total {
+        const count = minWide(block, total - position)
+        const start = position * lanes
+        const kept = clampWide(length - start, 0, count * lanes)
+        work.Silence(count * lanes)
+        work.CopyFrom(0, buffer, start if kept > 0 else 0, kept)
+        // SAFETY: work holds a whole block.
+        unsafe { dspDynProcess(engine.handle, work.at(0), num.IntOf(count)) }
+        const target = (position - late) * lanes
+        const skipped = maxWide(0, -target)
+        const written = minWide(count * lanes - skipped, length - target - skipped)
+        if written > 0 {
+            result.CopyFrom(target + skipped, work, skipped, written)
+        }
+        position += block
+    }
+    buffer.CopyFrom(0, result, 0, length)
+}
+
+fn NormalizePeak(&buffer Samples, frames i64, channels i32, target f64, perChannel bool) void {
+    const lanes = wide(channels)
+    if !perChannel {
+        const peak = PeakOf(buffer, frames * lanes)
+        if peak <= 0.0 return
+        ApplyGain(&buffer, frames * lanes, target - 20.0 * num.Log10(peak))
+        return
+    }
+    var channel i64 = 0
+    while channel < lanes {
+        var peak = 0.0
+        var frame i64 = 0
+        while frame < frames {
+            peak = num.Max(peak, num.Abs(buffer.At(frame * lanes + channel)))
+            frame += 1
+        }
+        if peak > 0.0 {
+            const gain = num.Pow(10.0, (target - 20.0 * num.Log10(peak)) / 20.0)
+            frame = 0
+            while frame < frames {
+                buffer.Set(frame * lanes + channel, buffer.At(frame * lanes + channel) * gain)
+                frame += 1
+            }
+        }
+        channel += 1
+    }
+}
+
+struct meterState {
+    channels i32
+    rate i32
+    peak Samples
+    rms Samples
+    hold Samples
+    loud LoudnessMeter
+    momentary f64
+    shortTerm f64
+    integrated f64
+    range f64
+    truePeak f64
+    correlation f64
+    scope Samples
+    scopeFrames i32
+    spectrum Samples
+    hasSpectrum bool
+    ring Samples
+    ringAt i64
+
+    fn silence(&self) void {
+        self.integrated = silent()
+        self.momentary = silent()
+        self.shortTerm = silent()
+        self.truePeak = silent()
+        self.range = 0.0
+    }
+
+    fn feed(&self, buffer Samples, frames i64) void {
+        const lanes = wide(self.channels)
+        var channel i64 = 0
+        while channel < lanes {
+            var peak = 0.0
+            var sum = 0.0
+            var frame i64 = 0
+            while frame < frames {
+                const value = buffer.At(frame * lanes + channel)
+                peak = num.Max(peak, num.Abs(value))
+                sum += value * value
+                frame += 1
+            }
+            self.peak.Set(channel, num.Max(peak, self.peak.At(channel) * 0.85))
+            self.rms.Set(channel, num.Sqrt(sum / realOf(frames)))
+            self.hold.Set(channel, num.Max(self.hold.At(channel) * 0.995, peak))
+            channel += 1
+        }
+        self.loud.Add(buffer, frames)
+        self.momentary = self.loud.Momentary()
+        self.shortTerm = self.loud.ShortTerm()
+        self.integrated = self.loud.Integrated()
+        self.range = self.loud.Range()
+        self.truePeak = self.loud.TruePeak()
+        self.feedSpectrum(buffer, frames)
+        if lanes >= 2 {
+            self.correlation = Correlation(buffer, frames)
+            const kept = minWide(frames, self.scope.Len() / 2)
+            var frame i64 = 0
+            while frame < kept {
+                self.scope.Set(frame * 2, buffer.At(frame * lanes))
+                self.scope.Set(frame * 2 + 1, buffer.At(frame * lanes + 1))
+                frame += 1
+            }
+            self.scopeFrames = num.IntOf(kept)
+        }
+    }
+
+    fn feedSpectrum(&self, buffer Samples, frames i64) void {
+        const lanes = wide(self.channels)
+        var frame i64 = 0
+        while frame < frames {
+            var sum = 0.0
+            var channel i64 = 0
+            while channel < lanes {
+                sum += buffer.At(frame * lanes + channel)
+                channel += 1
+            }
+            self.ring.Set(self.ringAt, sum / realOf(lanes))
+            self.ringAt += 1
+            if self.ringAt == self.ring.Len() {
+                const fresh = SpectrumAverage(self.ring, self.ring.Len(), 2048, 0)
+                var bin i64 = 0
+                while bin < fresh.Len() {
+                    var value = fresh.At(bin)
+                    if self.hasSpectrum {
+                        value = self.spectrum.At(bin) * 0.6 + value * 0.4
+                    }
+                    self.spectrum.Set(bin, value)
+                    bin += 1
+                }
+                self.hasSpectrum = true
+                self.ringAt = 0
+            }
+            frame += 1
+        }
+    }
+}
+
+/// What the meters show at one moment.
+struct MeterReading {
+    Channels i32
+    Peak Samples
+    Rms Samples
+    Hold Samples
+    Momentary f64
+    ShortTerm f64
+    Integrated f64
+    Range f64
+    TruePeak f64
+    Correlation f64
+    Scope Samples
+    ScopeFrames i32
+    Spectrum Samples
+    HasSpectrum bool
+}
+
+/// Meter the audio thread feeds and the interface reads.
+struct LiveMeter implements col.Cloner<LiveMeter> {
+    state Held<meterState>
+
+    fn Clone(self) LiveMeter { LiveMeter { state = self.state.Clone() } }
+
+    fn Channels(self) i32 { Look<meterState, i32>(self.state, fn(s meterState) i32 { s.channels }) }
+
+    fn Rate(self) i32 { Look<meterState, i32>(self.state, fn(s meterState) i32 { s.rate }) }
+
+    fn Configure(self, rate i32, channels i32) void {
+        self.state.Edit(fn(&s meterState) void capture(rate, channels) {
+            s.rate = rate
+            s.channels = channels
+            s.peak = NewSamples(wide(channels))
+            s.rms = NewSamples(wide(channels))
+            s.hold = NewSamples(wide(channels))
+            s.loud = NewLoudnessMeter(rate, channels)
+        })
+    }
+
+    fn ResetLoudness(self) void {
+        self.state.Edit(fn(&s meterState) void {
+            s.loud.Reset()
+            s.silence()
+        })
+    }
+
+    fn Feed(self, buffer Samples, frames i64) void {
+        if frames <= 0 return
+        self.state.Edit(fn(&s meterState) void capture(buffer, frames) { s.feed(buffer, frames) })
+    }
+
+    fn Decay(self) void {
+        self.state.Edit(fn(&s meterState) void {
+            var channel i64 = 0
+            while channel < s.peak.Len() {
+                s.peak.Set(channel, s.peak.At(channel) * 0.8)
+                channel += 1
+            }
+        })
+    }
+
+    fn Read(self) MeterReading {
+        Look<meterState, MeterReading>(self.state, fn(s meterState) MeterReading {
+            MeterReading {
+                Channels = s.channels
+                Peak = s.peak.Copy()
+                Rms = s.rms.Copy()
+                Hold = s.hold.Copy()
+                Momentary = s.momentary
+                ShortTerm = s.shortTerm
+                Integrated = s.integrated
+                Range = s.range
+                TruePeak = s.truePeak
+                Correlation = s.correlation
+                Scope = s.scope.Copy()
+                ScopeFrames = s.scopeFrames
+                Spectrum = s.spectrum.Copy()
+                HasSpectrum = s.hasSpectrum
+            }
+        })
+    }
+}
+
+fn NewLiveMeter(rate i32, channels i32) LiveMeter {
+    var state = meterState {
+        channels = channels
+        rate = rate
+        peak = NewSamples(wide(channels))
+        rms = NewSamples(wide(channels))
+        hold = NewSamples(wide(channels))
+        loud = NewLoudnessMeter(rate, channels)
+        momentary = 0.0
+        shortTerm = 0.0
+        integrated = 0.0
+        range = 0.0
+        truePeak = 0.0
+        correlation = 1.0
+        scope = NewSamples(1024)
+        scopeFrames = 0
+        spectrum = NewSamples(1025)
+        hasSpectrum = false
+        ring = NewSamples(2048)
+        ringAt = 0
+    }
+    state.silence()
+    LiveMeter { state = Hold<meterState>($state) }
+}

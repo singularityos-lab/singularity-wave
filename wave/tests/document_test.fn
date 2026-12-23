@@ -1,0 +1,183 @@
+package wave
+
+import sinty.collections as col
+import sinty.numeric as num
+import std.text as text
+
+test "a document cuts, pastes and undoes" {
+    const doc = testDocument(48000, 2, 2.0, 440.0)
+    expect(check(doc.Length() == 96000, "document length"))
+    expect(check(near(doc.Read(1000, 10).At(0), 0.5 * turns(440.0, 1000, 48000), 0.000001), "sample accurate read"))
+    const clip = doc.RangeVec(0, 48000)
+    doc.DeleteRange(0, 24000)
+    expect(check(doc.Length() == 72000, "delete shortens"))
+    doc.Insert(72000, clip, "Paste")
+    expect(check(doc.Length() == 120000, "paste appends"))
+    doc.Silence(0, 4800)
+    expect(check(PeakOf(doc.Read(0, 4800), 9600) == 0.0, "silence writes zeros"))
+    doc.Undo()
+    expect(check(PeakOf(doc.Read(0, 4800), 9600) > 0.1, "undo restores audio"))
+    doc.Redo()
+    expect(check(PeakOf(doc.Read(0, 4800), 9600) == 0.0, "redo reapplies silence"))
+    const steps = doc.LabelVec().Len()
+    var index = 0
+    while index < 300 {
+        expect(worked(Amplify(doc, 0, 100, 0.01)))
+        index += 1
+    }
+    expect(check(doc.LabelVec().Len() == steps + 300, "unlimited history keeps every step"))
+    index = 0
+    while index < 300 {
+        doc.Undo()
+        index += 1
+    }
+    expect(check(doc.HistoryIndex() == steps - 1, "undo walks all the way back"))
+    doc.AddMarker(CueOf("Intro", 60000))
+    doc.AddMarker(MarkerOf("Range", 70000, 4800, "cue"))
+    doc.DeleteRange(0, 12000)
+    expect(check(col.At(doc.MarkerVec(), 0).Start == 48000, "markers shift after delete"))
+    const zero = doc.SnapZero(1003, -1)
+    const around = doc.Read(zero - 1, 2)
+    expect(check(num.Abs(around.At(2)) < 0.02 || (around.At(0) <= 0.0) != (around.At(2) <= 0.0), "snap to zero crossing"))
+    expect(worked(Fade(doc, 0, 4800, true, 2)))
+    expect(check(num.Abs(doc.Read(0, 1).At(0)) < 0.0001, "fade in starts silent"))
+}
+
+test "processes change every sample" {
+    const doc = testDocument(48000, 1, 1.0, 100.0)
+    expect(worked(Reverse(doc, 0, doc.Length())))
+    expect(check(near(doc.Read(0, 1).At(0), 0.5 * turns(100.0, 47999, 48000), 0.000001), "reverse"))
+    const before = doc.Read(100, 1).At(0)
+    expect(worked(Invert(doc, 0, doc.Length())))
+    expect(check(near(doc.Read(100, 1).At(0), -before, 0.000001) && num.Abs(before) > 0.01, "invert flips the polarity"))
+    expect(worked(NormalizePeakOf(doc, 0, doc.Length(), -1.0, false)))
+    const all = doc.Read(0, doc.Length())
+    expect(check(near(num.Log10(PeakOf(all, all.Len())) * 20.0, -1.0, 0.01), "normalize to -1 dBFS"))
+    var low = NewSamples(100)
+    var high = NewSamples(100)
+    doc.Peaks(0, 480.0, 100, 0, &low, &high)
+    expect(check(high.At(50) > 0.8 && low.At(50) < -0.8, "multilevel peaks"))
+    doc.Peaks(1000, 0.5, 100, 0, &low, &high)
+    expect(check(low.At(0) == high.At(0), "zoom to the single sample"))
+}
+
+fn formatDocument() Document {
+    const doc = testDocument(44100, 2, 3.0, 1000.0)
+    var metadata = NewMetadata()
+    metadata.Title = "Episode One"
+    metadata.Artist = "Wave Test"
+    metadata.Description = "Broadcast description"
+    metadata.Originator = "Wave"
+    doc.SetMetadata(metadata)
+    doc.AddMarker(MarkerOf("Chapter A", 0, 0, "chapter"))
+    doc.AddMarker(MarkerOf("Chapter B", 44100, 0, "chapter"))
+    doc.AddMarker(MarkerOf("Chapter C", 88200, 22050, "chapter"))
+    doc
+}
+
+fn checkFormat(doc Document, format ExportFormat) bool {
+    const label = format.Label()
+    var options = NewExportOptions()
+    options.Format = format
+    options.Bits = 16 if format == .Flac else 24
+    options.Metadata = doc.Metadata()
+    options.Markers = doc.MarkerVec()
+    options.Bitrate = 128
+    const extra = ".bwf.wav" if format == .Bwf else ""
+    const file = scratch("roundtrip." + format.Extension() + extra)
+    exported(.Wave(doc.Clone()), file, options)
+    const back = decoded(file)
+    const wanted i64 = 144000 if format == .Opus else 132300
+    const gap = maxWide(back.Source.Frames - wanted, wanted - back.Source.Frames)
+    var good = check(gap < (1 if format.Lossless() else 4000), label + " length " + whole(back.Source.Frames))
+    const sound = back.Source.ReadAll(0, back.Source.Frames)
+    const peak = PeakOf(sound, sound.Len())
+    good = check(near(peak, 0.5, 0.001 if format.Lossless() else 0.08), label + " level " + num.Fixed(peak, 4)) && good
+    if format != .Caf && format != .Aiff {
+        good = check(text.Equal(back.Metadata.Title, "Episode One"), label + " title tag " + back.Metadata.Title) && good
+    }
+    if format != .M4a {
+        const named = back.Markers.Len() == 3 && text.Equal(col.At(back.Markers, 1).Name, "Chapter B")
+        good = check(named, label + " chapters " + wholeInt(back.Markers.Len())) && good
+    }
+    if format == .Bwf {
+        const kept = text.Equal(back.Metadata.Description, "Broadcast description") && text.Equal(back.Metadata.Originator, "Wave")
+        good = check(kept, "BWF bext metadata") && good
+    }
+    if format == .Wav {
+        good = check(back.Markers.Len() == 3 && col.At(back.Markers, 2).Length == 22050, "WAV range marker length") && good
+    }
+    good
+}
+
+test "every format keeps length, level, tags and chapters" {
+    const doc = formatDocument()
+    const formats = ExportFormats()
+    var index = 0
+    while index < formats.Len() {
+        const format = col.At(formats, index)
+        index += 1
+        if !format.Available() {
+            warn("skip " + format.Label() + " (encoder missing)")
+            continue
+        }
+        expect(checkFormat(doc, format))
+    }
+}
+
+test "exports convert, and write cue sheets and chapters" {
+    const doc = formatDocument()
+    var exact = NewExportOptions()
+    exact.IsFloat = true
+    exported(.Wave(doc.Clone()), scratch("float.wav"), exact)
+    const back = decoded(scratch("float.wav"))
+    expect(check(back.Source.ReadAll(1000, 10).At(0) == doc.Read(1000, 1).At(0), "32 bit float WAV is bit exact"))
+    var options = NewExportOptions()
+    options.Rate = 48000
+    options.Channels = 1
+    options.CueSheet = true
+    options.ChaptersJson = true
+    options.Markers = doc.MarkerVec()
+    exported(.Wave(doc.Clone()), scratch("converted.wav"), options)
+    const converted = decoded(scratch("converted.wav"))
+    const gap = converted.Source.Frames - 144000
+    expect(check(converted.Source.Rate == 48000 && converted.Source.Channels == 1 && gap < 64 && gap > -64, "rate and channel conversion on export"))
+    const cue = ReadCue(scratch("converted.cue"), 48000)
+    expect(check(cue.Markers.Len() == 3 && text.Equal(col.At(cue.Markers, 1).Name, "Chapter B"), "CUE sheet chapters"))
+    expect(check(near(realOf(col.At(cue.Markers, 1).Start), 48000.0, 700.0), "CUE sheet times"))
+    const chapters = ReadChaptersJson(scratch("converted.wav.chapters.json"), 48000)
+    expect(check(chapters.Len() == 3 && col.At(chapters, 2).Length == 24000, "podcast chapters JSON"))
+}
+
+test "loudness is measured and matched" {
+    var tone = sine(48000, 2, 10.0, 1000.0, 0.1)
+    const frames = tone.Len() / 2
+    expect(check(near(MeasureLoudness(tone, frames, 2, 48000).Integrated, -20.0, 0.2), "integrated loudness"))
+    NormalizeLoudness(&tone, frames, 2, 48000, -16.0, -1.0)
+    const after = MeasureLoudness(tone, frames, 2, 48000)
+    expect(check(near(after.Integrated, -16.0, 0.3), "normalized to -16 LUFS"))
+    expect(check(after.TruePeak <= -0.9, "true peak under ceiling"))
+    var loud = sine(48000, 2, 10.0, 1000.0, 0.9)
+    NormalizeLoudness(&loud, frames, 2, 48000, -9.0, -1.0)
+    expect(check(MeasureLoudness(loud, frames, 2, 48000).TruePeak <= -0.9, "limiter holds the ceiling when the target is hot"))
+}
+
+test "noise reduction lowers the floor and keeps the tone" {
+    discard scratch("")
+    const rate = 48000
+    const frames i64 = 144000
+    var noisy = NewSamples(frames)
+    var seed = noiseSeed { state = 7 }
+    var index i64 = 0
+    while index < frames {
+        const noise = seed.next() * 0.02
+        noisy.Set(index, noise + (0.4 * turns(440.0, index, rate) if index > 48000 else 0.0))
+        index += 1
+    }
+    const doc = DocumentFromSource(soundOf(noisy, rate, 1), "noisy")
+    CaptureNoise(doc, 0, 48000)
+    expect(check(doc.Noise.Ready(), "noise print captured"))
+    expect(worked(ReduceNoise(doc, 0, doc.Length(), 24.0, 6.0, 0.5)))
+    expect(check(RmsOf(doc.Read(12000, 24000), 24000) < 0.02 / num.Sqrt(3.0) / 5.0, "noise floor lowered"))
+    expect(check(near(RmsOf(doc.Read(96000, 24000), 24000), 0.4 / num.Sqrt(2.0), 0.03), "tone kept after noise reduction"))
+}

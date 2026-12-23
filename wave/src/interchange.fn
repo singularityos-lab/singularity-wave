@@ -1,0 +1,848 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import sinty.xml as xml
+import sit.gio as gio
+import std.json as tree
+import std.text as text
+import texts
+
+/// Time of a CUE sheet, in seconds and 75ths.
+fn CueTime(frame i64, rate i32) String {
+    const total = frame * 75 / wide(rate)
+    zeroed(total / 4500, 2) + ":" + zeroed(total / 75 % 60, 2) + ":" + zeroed(total % 75, 2)
+}
+
+fn cueQuoted(value String) String { texts.Replace(value, "\"", "'") }
+
+fn WriteCue(audio String, name String, format ExportFormat, metadata Metadata, markers col.Vec<Marker>, rate i32) Result<void, Fault> {
+    var out = NewBlob(false)
+    if !text.IsEmpty(metadata.Artist) {
+        out.Text("PERFORMER \"" + cueQuoted(metadata.Artist) + "\"\n")
+    }
+    if !text.IsEmpty(metadata.Title) {
+        out.Text("TITLE \"" + cueQuoted(metadata.Title) + "\"\n")
+    }
+    var kind = "WAVE"
+    if format == .Mp3 {
+        kind = "MP3"
+    }
+    if format == .Aiff {
+        kind = "AIFF"
+    }
+    out.Text("FILE \"" + cueQuoted(name) + "\" " + kind + "\n")
+    var list = col.CloneVec(markers)
+    if list.Len() == 0 || col.At(list, 0).Start > 0 {
+        list.Insert(0, CueOf(filled(metadata.Title, i18n.Tr("Track 1")), 0))
+    }
+    list.Each(fn(index i32, marker Marker) void capture(&out, metadata, rate) {
+        out.Text("  TRACK " + zeroed(wide(index + 1), 2) + " AUDIO\n")
+        out.Text("    TITLE \"" + cueQuoted(marker.Name) + "\"\n")
+        if !text.IsEmpty(metadata.Artist) {
+            out.Text("    PERFORMER \"" + cueQuoted(metadata.Artist) + "\"\n")
+        }
+        out.Text("    INDEX 01 " + CueTime(marker.Start, rate) + "\n")
+    })
+    const dot = lastIndex(audio, 46)
+    const base = part(audio, 0, dot) if dot > 0 else text.Copy(audio)
+    writeAll(base + ".cue", out)
+}
+
+/// Chapters of a CUE sheet and the sound file it names.
+struct CueSheet {
+    Markers col.Vec<Marker>
+    Audio String
+}
+
+fn ReadCue(file String, rate i32) CueSheet {
+    var sheet = CueSheet { Markers = col.NewVec<Marker>() Audio = "" }
+    const data = readAll(file) else { return sheet }
+    var title = ""
+    const lines = texts.Split(data.String(), 10)
+    var index = 0
+    while index < lines.Len() {
+        const line = texts.Trim(lines.At(index))
+        index += 1
+        if text.StartsWith(line, "FILE ") {
+            const first = firstIndex(line, 34)
+            const last = lastIndex(line, 34)
+            if first >= 0 && last > first {
+                sheet.Audio = joined(dirName(file), part(line, first + 1, last))
+            }
+            continue
+        }
+        if text.StartsWith(line, "TRACK ") {
+            title = ""
+            continue
+        }
+        if text.StartsWith(line, "TITLE ") {
+            title = texts.Replace(texts.Trim(texts.Slice(line, 6, text.ByteLen(line))), "\"", "")
+            continue
+        }
+        if !text.StartsWith(line, "INDEX 01 ") continue
+        const fields = texts.Split(texts.Trim(texts.Slice(line, 9, text.ByteLen(line))), 58)
+        if fields.Len() != 3 continue
+        const ticks = wide(num.ParseInt(fields.At(0))) * 4500 + wide(num.ParseInt(fields.At(1))) * 75 + wide(num.ParseInt(fields.At(2)))
+        const fallback = i18n.Fill1(i18n.Tr("Track %d"), wholeInt(sheet.Markers.Len() + 1))
+        sheet.Markers.Push(MarkerOf(filled(title, fallback), ticks * wide(rate) / 75, 0, "chapter"))
+    }
+    sheet
+}
+
+fn firstIndex(value String, code u64) i64 {
+    var index u64 = 0
+    while index < text.ByteLen(value) {
+        if texts.ByteAt(value, index) == code return num.LongOf(index)
+        index += 1
+    }
+    -1
+}
+
+fn thousandths(frames i64, rate i32) f64 { num.Round(realOf(frames) / num.Real(rate) * 1000.0) / 1000.0 }
+
+fn WriteChaptersJson(file String, markers col.Vec<Marker>, rate i32) Result<void, Fault> {
+    var writer = js.NewWriter(true)
+    writer.BeginObject()
+    writeText(&writer, "version", "1.2.0")
+    writer.SetMemberName("chapters")
+    writer.BeginArray()
+    markers.Each(fn(index i32, marker Marker) void capture(&writer, rate) {
+        discard index
+        writer.BeginObject()
+        writeReal(&writer, "startTime", thousandths(marker.Start, rate))
+        if marker.Length > 0 {
+            writeReal(&writer, "endTime", thousandths(marker.End(), rate))
+        }
+        writeText(&writer, "title", marker.Name)
+        writer.EndObject()
+    })
+    writer.EndArray()
+    writer.EndObject()
+    writeAll(file, blobOf(writer.Text()))
+}
+
+fn ReadChaptersJson(file String, rate i32) col.Vec<Marker> {
+    var list = col.NewVec<Marker>()
+    const data = readAll(file) else { return list }
+    const parsed = parseObject(data.String()) else { return list }
+    var root = parsed
+    eachObject(js.TakeArray(&root, "chapters"), fn($item own tree.Object) void capture(&list, rate) {
+        var chapter = item
+        const first = takeReal(&chapter, "startTime", 0.0)
+        const start = roundWide(first * num.Real(rate))
+        const end = roundWide(takeReal(&chapter, "endTime", first) * num.Real(rate))
+        list.Push(MarkerOf(js.TakeText(&chapter, "title", ""), start, end - start, "chapter"))
+    })
+    list
+}
+
+fn attrWhole(source xml.Tree, node i32, name String, fallback i64) i64 {
+    const value = source.GetAttr(node, name) else { return fallback }
+    num.Int64(realText(value))
+}
+
+fn realText(value String) f64 {
+    match num.TryParseDouble(value) {
+        Some(found): found
+        None: 0.0
+    }
+}
+
+fn gainOf(value String) f64 { num.Log10(num.Max(0.000001, realText(value))) * 20.0 }
+
+/// Sounds an import already decoded, by path.
+struct decodeCache {
+    names col.Vec<String>
+    sources col.Vec<PcmSource>
+
+    fn find(self, file String) Option<PcmSource> {
+        var found Option<PcmSource> = .None
+        var place = -1
+        self.names.Each(fn(index i32, name String) void capture(&place, file) {
+            if text.Equal(name, file) { place = index }
+        })
+        if place < 0 return .None
+        .Some(col.At(self.sources, place))
+    }
+
+    fn take(&self, file String) Result<PcmSource, Fault> {
+        match self.find(file) {
+            Some(source): {
+                return .Ok(source)
+            }
+            None: {}
+        }
+        match DecodeFile(file, NewCancel(), NoProgress()) {
+            Err(fault): .Err(fault)
+            Ok(done): {
+                self.names.Push(text.Copy(file))
+                self.sources.Push(done.Source.Clone())
+                .Ok(done.Source.Clone())
+            }
+        }
+    }
+}
+
+fn newDecodeCache() decodeCache { decodeCache { names = col.NewVec<String>() sources = col.NewVec<PcmSource>() } }
+
+fn sesxFiles(source xml.Tree, node i32, directory String) col.Map<String> {
+    var files = col.NewMap<String>()
+    if node < 0 return files
+    var at = source.First(node)
+    while at >= 0 {
+        const file = at
+        at = source.Next(at)
+        if !text.Equal(source.Name(file), "file") continue
+        var chosen = ""
+        if source.HasAttr(file, "relativePath") {
+            const near = joined(directory, source.Attr(file, "relativePath"))
+            if FileExists(near) {
+                chosen = near
+            }
+        }
+        if text.IsEmpty(chosen) && source.HasAttr(file, "absolutePath") {
+            const absolute = source.Attr(file, "absolutePath")
+            const guess = joined(directory, baseName(texts.Replace(absolute, "\\", "/")))
+            if FileExists(absolute) {
+                chosen = absolute
+            } else {
+                if FileExists(guess) {
+                    chosen = guess
+                }
+            }
+        }
+        if !text.IsEmpty(chosen) {
+            files.Set(source.Attr(file, "id"), $chosen)
+        }
+    }
+    files
+}
+
+fn isOn(value String) bool { text.Equal(value, "1") || text.Equal(value, "true") }
+
+fn sesxParameters(source xml.Tree, node i32, track Track) void {
+    const layout = source.Attr(node, "audioChannelType")
+    if text.Equal(layout, "mono") {
+        track.SetChannels(1)
+    }
+    if text.Equal(layout, "5.1") {
+        track.SetChannels(6)
+    }
+    var at = source.First(node)
+    while at >= 0 {
+        const parameter = at
+        at = source.Next(at)
+        if !text.Equal(source.Name(parameter), "parameter") continue
+        if !source.HasAttr(parameter, "parameterValue") continue
+        const name = source.Attr(parameter, "name")
+        const value = source.Attr(parameter, "parameterValue")
+        if text.Equal(name, "volume") {
+            track.SetVolumeDb(gainOf(value))
+        }
+        if text.Equal(name, "pan") {
+            track.SetPan(num.Clamp(realText(value) / 100.0, -1.0, 1.0))
+        }
+        if text.Equal(name, "mute") {
+            track.SetMute(isOn(value))
+        }
+        if text.Equal(name, "solo") {
+            track.SetSolo(isOn(value))
+        }
+    }
+}
+
+fn sesxFade(source xml.Tree, clip i32, name String) i64 {
+    const node = source.Child(clip, name)
+    if node < 0 return -1
+    attrWhole(source, node, "endPoint", 0) - attrWhole(source, node, "startPoint", 0)
+}
+
+/// Opens a session of Adobe Audition.
+fn ImportSesx(file String) Result<Session, Fault> {
+    const data = match readAll(file) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    const source = xml.ParseStrict(data.String()) else { return .Err(FaultOf(i18n.Tr("Can't read this Audition session"))) }
+    const root = source.Root
+    const body = source.Child(root, "session")
+    if body < 0 return .Err(FaultOf(i18n.Tr("Can't read this Audition session")))
+    const session = NewSession(num.IntOf(attrWhole(source, body, "sampleRate", 48000)), 2)
+    session.SetTitle(texts.Replace(baseName(file), ".sesx", ""))
+    const files = sesxFiles(source, source.Child(root, "files"), dirName(file))
+    var decoded = newDecodeCache()
+    const tracks = source.Child(body, "tracks")
+    var at = source.First(tracks) if tracks >= 0 else -1
+    while at >= 0 {
+        const node = at
+        at = source.Next(at)
+        const bus = text.Equal(source.Name(node), "busTrack")
+        if !bus && !text.Equal(source.Name(node), "audioTrack") continue
+        var name = i18n.Fill1(i18n.Tr("Track %d"), wholeInt(session.TrackVec().Len() + 1))
+        const parameters = source.Child(node, "trackParameters")
+        if parameters >= 0 {
+            const title = source.Child(parameters, "name")
+            if title >= 0 {
+                name = source.AllText(title)
+            }
+        }
+        const kind TrackKind = .Bus if bus else .Audio
+        const track = session.AddTrack(name, kind, 2)
+        const sound = source.Child(node, "trackAudioParameters")
+        if sound >= 0 {
+            sesxParameters(source, sound, track)
+        }
+        match sesxClips(source, node, track, session, files, &decoded) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+    }
+    session.SetMarkers(sesxMarkers(source, root, body))
+    session.Checkpoint(i18n.Tr("Import"))
+    .Ok(session)
+}
+
+fn sesxMarkers(source xml.Tree, root i32, body i32) col.Vec<Marker> {
+    var list = col.NewVec<Marker>()
+    var holder = source.Child(body, "markers")
+    if holder < 0 {
+        holder = source.Child(root, "markers")
+    }
+    if holder < 0 return list
+    var at = source.First(holder)
+    while at >= 0 {
+        const node = at
+        at = source.Next(at)
+        if !text.Equal(source.Name(node), "marker") continue
+        const start = attrWhole(source, node, "startSample", attrWhole(source, node, "start", 0))
+        const length = attrWhole(source, node, "durationSamples", attrWhole(source, node, "duration", 0))
+        var marker = CueOf(source.Attr(node, "name"), start)
+        marker.Length = length
+        list.Push($marker)
+    }
+    list
+}
+
+fn sesxClips(source xml.Tree, holder i32, track Track, session Session, files col.Map<String>, &decoded decodeCache) Result<void, Fault> {
+    var at = source.First(holder)
+    while at >= 0 {
+        const node = at
+        at = source.Next(at)
+        if !text.Equal(source.Name(node), "audioClip") continue
+        const file = textIn(files, source.Attr(node, "fileID"), "")
+        if text.IsEmpty(file) continue
+        const sound = match decoded.take(file) {
+            Ok(found): found
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const start = attrWhole(source, node, "startPoint", 0)
+        const end = attrWhole(source, node, "endPoint", start + sound.Frames)
+        const clip = session.AddClip(track, sound, file, start)
+        discard PoolId(session, sound, file)
+        if source.HasAttr(node, "name") {
+            clip.SetName(source.Attr(node, "name"))
+        }
+        clip.SetSourceOffset(attrWhole(source, node, "sourceInPoint", 0))
+        clip.SetLength(maxWide(1, end - start))
+        if source.Child(node, "fadeIn") >= 0 {
+            clip.SetFadeIn(sesxFade(source, node, "fadeIn"))
+        }
+        if source.Child(node, "fadeOut") >= 0 {
+            clip.SetFadeOut(sesxFade(source, node, "fadeOut"))
+        }
+        if source.HasAttr(node, "volume") {
+            clip.SetGainDb(gainOf(source.Attr(node, "volume")))
+        }
+    }
+    .Ok
+}
+
+fn writeRational(&writer js.Writer, key String, value f64, rate f64) void {
+    writer.SetMemberName(key)
+    writer.BeginObject()
+    writeText(&writer, "OTIO_SCHEMA", "RationalTime.1")
+    writeReal(&writer, "rate", rate)
+    writeReal(&writer, "value", value)
+    writer.EndObject()
+}
+
+fn writeRange(&writer js.Writer, start f64, duration f64, rate f64) void {
+    writer.SetMemberName("source_range")
+    writer.BeginObject()
+    writeText(&writer, "OTIO_SCHEMA", "TimeRange.1")
+    writeRational(&writer, "start_time", start, rate)
+    writeRational(&writer, "duration", duration, rate)
+    writer.EndObject()
+}
+
+fn writeGap(&writer js.Writer, duration f64, rate f64) void {
+    writer.BeginObject()
+    writeText(&writer, "OTIO_SCHEMA", "Gap.1")
+    writeRange(&writer, 0.0, duration, rate)
+    writer.EndObject()
+}
+
+fn writeOtioClip(&writer js.Writer, name String, uri String, start f64, duration f64, rate f64) void {
+    writer.BeginObject()
+    writeText(&writer, "OTIO_SCHEMA", "Clip.2")
+    writeText(&writer, "name", name)
+    writeRange(&writer, start, duration, rate)
+    writer.SetMemberName("media_references")
+    writer.BeginObject()
+    writer.SetMemberName("DEFAULT_MEDIA")
+    writer.BeginObject()
+    writeText(&writer, "OTIO_SCHEMA", "ExternalReference.1")
+    writeText(&writer, "target_url", uri)
+    writer.EndObject()
+    writer.EndObject()
+    writeText(&writer, "active_media_reference_key", "DEFAULT_MEDIA")
+    writer.EndObject()
+}
+
+/// Text of a session as an OpenTimelineIO timeline.
+fn ExportOtio(session Session) String {
+    var writer = js.NewWriter(true)
+    writer.BeginObject()
+    writeText(&writer, "OTIO_SCHEMA", "Timeline.1")
+    writeText(&writer, "name", filled(session.Title(), i18n.Tr("Wave Session")))
+    writer.SetMemberName("metadata")
+    writer.BeginObject()
+    writer.EndObject()
+    writer.SetMemberName("tracks")
+    writer.BeginObject()
+    writeText(&writer, "OTIO_SCHEMA", "Stack.1")
+    writeText(&writer, "name", "tracks")
+    writer.SetMemberName("children")
+    writer.BeginArray()
+    const rate = num.Real(session.Rate())
+    session.TrackVec().Each(fn(index i32, track Track) void capture(&writer, rate) {
+        discard index
+        if track.Kind() == .Bus return
+        const video = track.Kind() == .Video
+        writer.BeginObject()
+        writeText(&writer, "OTIO_SCHEMA", "Track.1")
+        writeText(&writer, "name", track.Name())
+        writeText(&writer, "kind", "Video" if video else "Audio")
+        writer.SetMemberName("children")
+        writer.BeginArray()
+        if video {
+            writeVideoItems(&writer, track, rate)
+        } else {
+            writeSoundItems(&writer, track, rate)
+        }
+        writer.EndArray()
+        writer.EndObject()
+    })
+    writer.EndArray()
+    writer.EndObject()
+    writer.EndObject()
+    writer.Text()
+}
+
+fn writeVideoItems(&writer js.Writer, track Track, rate f64) void {
+    var cursor i64 = 0
+    track.VideoVec().Each(fn(index i32, segment VideoSegment) void capture(&writer, &cursor, rate) {
+        discard index
+        if segment.Position > cursor {
+            writeGap(&writer, realOf(segment.Position - cursor) * 1000.0 / rate, 1000.0)
+        }
+        const length = segment.EndMs - segment.StartMs
+        writeOtioClip(&writer, baseName(segment.Uri), segment.Uri, realOf(segment.StartMs), realOf(length), 1000.0)
+        cursor = segment.Position + length * num.Int64(rate) / 1000
+    })
+}
+
+fn writeSoundItems(&writer js.Writer, track Track, rate f64) void {
+    track.SortClips()
+    var cursor i64 = 0
+    track.ClipVec().Each(fn(index i32, clip Clip) void capture(&writer, &cursor, rate) {
+        discard index
+        const position = clip.Position()
+        if position > cursor {
+            writeGap(&writer, realOf(position - cursor), rate)
+        }
+        const hidden = cursor - position if position < cursor else 0
+        const length = clip.End() - cursor if position < cursor else clip.Length()
+        if length <= 0 return
+        writeOtioClip(&writer, clip.Name(), gio.LocalFileUri(clip.Path()), realOf(clip.SourceOffset() + hidden), realOf(length), rate)
+        cursor = maxWide(cursor, clip.End())
+    })
+}
+
+fn takeSeconds($source Option<own tree.Object>) f64 {
+    match source {
+        None: 0.0
+        Some(found): {
+            var object = found
+            const rate = takeReal(&object, "rate", 1.0)
+            takeReal(&object, "value", 0.0) / (rate if rate > 0.0 else 1.0)
+        }
+    }
+}
+
+/// An item of an OpenTimelineIO track, with its times in seconds.
+struct otioItem implements col.Cloner<otioItem> {
+    schema String
+    name Option<String>
+    url String
+    start f64
+    duration f64
+
+    fn Clone(self) otioItem {
+        otioItem {
+            schema = text.Copy(self.schema)
+            name = copyOption(self.name)
+            url = text.Copy(self.url)
+            start = self.start
+            duration = self.duration
+        }
+    }
+}
+
+fn copyOption(value Option<String>) Option<String> {
+    match value {
+        Some(words): .Some(text.Copy(words))
+        None: .None
+    }
+}
+
+fn hasText(value Option<String>, fallback String) String {
+    match value {
+        Some(words): text.Copy(words)
+        None: text.Copy(fallback)
+    }
+}
+
+fn takeItem($source own tree.Object) otioItem {
+    var object = source
+    var item = otioItem { schema = js.TakeText(&object, "OTIO_SCHEMA", "") name = .None url = "" start = 0.0 duration = 0.0 }
+    const absent = "\0"
+    const name = js.TakeText(&object, "name", absent)
+    if !text.Equal(name, absent) {
+        item.name = .Some(name)
+    }
+    match js.TakeObject(&object, "source_range") {
+        None: {}
+        Some(found): {
+            var span = found
+            item.start = takeSeconds(js.TakeObject(&span, "start_time"))
+            item.duration = takeSeconds(js.TakeObject(&span, "duration"))
+        }
+    }
+    const key = js.TakeText(&object, "active_media_reference_key", "DEFAULT_MEDIA")
+    match js.TakeObject(&object, "media_references") {
+        Some(found): {
+            var references = found
+            item.url = targetOf(js.TakeObject(&references, key))
+        }
+        None: { item.url = targetOf(js.TakeObject(&object, "media_reference")) }
+    }
+    item
+}
+
+fn targetOf($source Option<own tree.Object>) String {
+    match source {
+        None: ""
+        Some(found): {
+            var object = found
+            js.TakeText(&object, "target_url", "")
+        }
+    }
+}
+
+/// Path a media reference names, seen from the directory of its file.
+fn mediaPath(url String, directory String) String {
+    if text.StartsWith(url, "file://") {
+        match gio.FileUriPath(url) {
+            Some(found): {
+                return found
+            }
+            None: {}
+        }
+    }
+    if text.StartsWith(url, "/") return text.Copy(url)
+    joined(directory, url)
+}
+
+fn readObject(file String) Result<own tree.Object, Fault> {
+    const data = match readAll(file) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    match parseObject(data.String()) {
+        Some(object): .Ok(object)
+        None: .Err(FaultOf(i18n.Fill1(i18n.Tr("Can't open this file: %s"), baseName(file))))
+    }
+}
+
+struct otioTrack implements col.Cloner<otioTrack> {
+    name String
+    video bool
+    items col.Vec<otioItem>
+
+    fn Clone(self) otioTrack { otioTrack { name = text.Copy(self.name) video = self.video items = col.CloneVec(self.items) } }
+}
+
+fn ImportOtio(file String, rate i32) Result<Session, Fault> {
+    var timeline = match readObject(file) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    const session = NewSession(rate, 2)
+    session.SetTitle(js.TakeText(&timeline, "name", baseName(file)))
+    var tracks = col.NewVec<otioTrack>()
+    match js.TakeObject(&timeline, "tracks") {
+        None: {}
+        Some(found): {
+            var stack = found
+            eachObject(js.TakeArray(&stack, "children"), fn($item own tree.Object) void capture(&tracks) {
+                var node = item
+                var items = col.NewVec<otioItem>()
+                eachObject(js.TakeArray(&node, "children"), fn($child own tree.Object) void capture(&items) { items.Push(takeItem($child)) })
+                tracks.Push(otioTrack {
+                    name = js.TakeText(&node, "name", "")
+                    video = text.Equal(js.TakeText(&node, "kind", "Audio"), "Video")
+                    items = items
+                })
+            })
+        }
+    }
+    var decoded = newDecodeCache()
+    var index = 0
+    while index < tracks.Len() {
+        match placeOtioTrack(session, col.At(tracks, index), rate, dirName(file), &decoded) {
+            Err(fault): {
+                return .Err(fault)
+            }
+            Ok: {}
+        }
+        index += 1
+    }
+    session.Checkpoint(i18n.Tr("Import"))
+    .Ok(session)
+}
+
+fn placeOtioTrack(session Session, wanted otioTrack, rate i32, directory String, &decoded decodeCache) Result<void, Fault> {
+    const kind TrackKind = .Video if wanted.video else .Audio
+    const track = session.AddTrack(wanted.name, kind, 2)
+    const speed = num.Real(rate)
+    var cursor = 0.0
+    var index = 0
+    while index < wanted.items.Len() {
+        const item = col.At(wanted.items, index)
+        index += 1
+        if !text.StartsWith(item.schema, "Gap") && !text.StartsWith(item.schema, "Clip") continue
+        const at = cursor
+        cursor += item.duration
+        if text.StartsWith(item.schema, "Gap") || text.IsEmpty(item.url) continue
+        const file = mediaPath(item.url, directory)
+        if wanted.video {
+            track.AddVideo(VideoSegment {
+                Uri = gio.LocalFileUri(file)
+                Position = num.Int64(at * speed)
+                StartMs = num.Int64(item.start * 1000.0)
+                EndMs = num.Int64((item.start + item.duration) * 1000.0)
+            })
+            continue
+        }
+        if !FileExists(file) continue
+        const sound = match decoded.take(file) {
+            Ok(found): found
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const clip = session.AddClip(track, sound, file, roundWide(at * speed))
+        discard PoolId(session, sound, file)
+        clip.SetName(hasText(item.name, clip.Name()))
+        clip.SetSourceOffset(roundWide(item.start * num.Real(sound.Rate)))
+        clip.SetLength(maxWide(1, roundWide(item.duration * speed)))
+    }
+    .Ok
+}
+
+/// A clip of a Montage project, with its times in nanoseconds.
+struct montageClip implements col.Cloner<montageClip> {
+    uri String
+    track String
+    position i64
+    start i64
+    end i64
+
+    fn Clone(self) montageClip {
+        montageClip { uri = text.Copy(self.uri) track = text.Copy(self.track) position = self.position start = self.start end = self.end }
+    }
+}
+
+/// Frames of a time in nanoseconds.
+fn framesOf(time i64, rate i32) i64 { time / 1000000000 * wide(rate) + time % 1000000000 * wide(rate) / 1000000000 }
+
+fn ImportMontage(file String, rate i32) Result<Session, Fault> {
+    var root = match readObject(file) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    const session = NewSession(rate, 2)
+    session.SetTitle(texts.Replace(baseName(file), ".montage", ""))
+    session.SetTemplate("montage:" + file)
+    var muted = col.NewMap<bool>()
+    var tracks = col.NewMap<Track>()
+    eachObject(js.TakeArray(&root, "tracks"), fn($item own tree.Object) void capture(&muted, &tracks, session) {
+        var node = item
+        const id = js.TakeText(&node, "id", "")
+        if js.TakeBool(&node, "muted", false) {
+            muted.Set(id, true)
+        }
+        if text.Equal(js.TakeText(&node, "kind", "video"), "audio") {
+            tracks.Set(id, session.AddTrack(js.TakeText(&node, "name", i18n.Tr("Audio")), .Audio, 2))
+        }
+    })
+    var clips = col.NewVec<montageClip>()
+    eachObject(js.TakeArray(&root, "clips"), fn($item own tree.Object) void capture(&clips) {
+        var node = item
+        clips.Push(montageClip {
+            uri = js.TakeText(&node, "uri", "")
+            track = js.TakeText(&node, "track", "video-1")
+            position = js.TakeInt(&node, "position", 0)
+            start = js.TakeInt(&node, "start", 0)
+            end = js.TakeInt(&node, "end", 0)
+        })
+    })
+    var decoded = newDecodeCache()
+    var picture Option<Track> = .None
+    var spoken Option<Track> = .None
+    var index = 0
+    while index < clips.Len() {
+        const clip = col.At(clips, index)
+        index += 1
+        var target = trackIn(tracks, clip.track)
+        if target.IsNone() {
+            if picture.IsNone() {
+                const added = session.AddTrack(i18n.Tr("Video"), .Video, 2)
+                moveFirst(session, added)
+                picture = .Some(added)
+            }
+            Peek(picture, fn(track Track) void capture(clip, rate) {
+                track.AddVideo(VideoSegment {
+                    Uri = text.Copy(clip.uri)
+                    Position = framesOf(clip.position, rate)
+                    StartMs = clip.start / 1000000
+                    EndMs = clip.end / 1000000
+                })
+            })
+            if muted.Has(clip.track) continue
+            if spoken.IsNone() {
+                const sound = session.AddTrack(i18n.Tr("Video Sound"), .Audio, 2)
+                sound.SetRole("dialogue")
+                spoken = .Some(sound)
+            }
+            target = shareTrack(spoken)
+        }
+        const track = target else { continue }
+        const file = mediaPath(clip.uri, "")
+        const source = decoded.take(file) else { continue }
+        const placed = session.AddClip(track, source, file, framesOf(clip.position, rate))
+        discard PoolId(session, source, file)
+        placed.SetSourceOffset(framesOf(clip.start, source.Rate))
+        placed.SetLength(maxWide(1, framesOf(clip.end - clip.start, rate)))
+    }
+    session.Checkpoint(i18n.Tr("Import"))
+    .Ok(session)
+}
+
+fn shareTrack(track Option<Track>) Option<Track> { Ask<Track, Option<Track>>(track, .None, fn(known Track) Option<Track> { .Some(known.Clone()) }) }
+
+fn trackIn(tracks col.Map<Track>, id String) Option<Track> {
+    var found Option<Track> = .None
+    discard tracks.Visit(id, fn(track Track) void capture(&found) { found = .Some(track.Clone()) })
+    found
+}
+
+fn moveFirst(session Session, wanted Track) void {
+    var ordered = col.NewVec<Track>()
+    ordered.Push(wanted.Clone())
+    session.TrackVec().Each(fn(index i32, track Track) void capture(&ordered, wanted) {
+        discard index
+        if !track.Same(wanted) {
+            ordered.Push(track.Clone())
+        }
+    })
+    session.SetTracks(ordered)
+}
+
+/// Puts a finished mix in a Montage project and silences the tracks it replaces.
+fn ReturnToMontage(project String, mix String, duration i64) Result<void, Fault> {
+    const root = match readObject(project) {
+        Ok(found): found
+        Err(fault): {
+            return .Err(fault)
+        }
+    }
+    const id = "wave-mix"
+    var members = js.MembersOf($root)
+    var tracks = tree.NewArray()
+    eachObject(arrayOf(members.Take("tracks")), fn($item own tree.Object) void capture(&tracks, id) {
+        var node = js.MembersOf($item)
+        if text.Equal(memberText(&node, "id", ""), id) return
+        const video = text.Equal(memberText(&node, "kind", "video"), "video")
+        node.SetBool("muted", !video)
+        pushObject(&tracks, js.MembersObject($node))
+    })
+    var added = js.NewMembers()
+    added.SetText("id", id)
+    added.SetText("name", i18n.Tr("Wave Mix"))
+    added.SetText("kind", "audio")
+    added.SetBool("locked", false)
+    added.SetBool("muted", false)
+    added.SetBool("visible", true)
+    pushObject(&tracks, js.MembersObject($added))
+    var clips = tree.NewArray()
+    eachObject(arrayOf(members.Take("clips")), fn($item own tree.Object) void capture(&clips, id) {
+        var node = js.MembersOf($item)
+        if text.Equal(memberText(&node, "track", ""), id) return
+        pushObject(&clips, js.MembersObject($node))
+    })
+    var clip = js.NewMembers()
+    clip.SetText("id", randomId())
+    clip.SetText("uri", gio.LocalFileUri(mix))
+    clip.SetText("track", id)
+    clip.Set("position", tree.Value.Number("0"))
+    clip.Set("start", tree.Value.Number("0"))
+    clip.Set("end", tree.Value.Number(whole(duration)))
+    pushObject(&clips, js.MembersObject($clip))
+    members.Set("tracks", tree.Value.Array(tracks))
+    members.Set("clips", tree.Value.Array(clips))
+    writeAll(project, blobOf(js.MembersText($members, true)))
+}
+
+fn arrayOf($value Option<tree.Value>) Option<own tree.Array> {
+    const found = value else { return .None }
+    match found {
+        Array(items): .Some(items)
+        _: .None
+    }
+}
+
+fn memberText(&node js.Members, key String, fallback String) String {
+    const value = node.Take(key) else { return text.Copy(fallback) }
+    const words = hasText(js.TextOf(value), fallback)
+    node.Set(key, $value)
+    words
+}
+
+fn pushObject(&list tree.Array, $object own tree.Object) void { list.Add(tree.Value.Object(object)) }

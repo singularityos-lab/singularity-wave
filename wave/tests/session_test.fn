@@ -1,0 +1,269 @@
+package wave
+
+import sinty.collections as col
+import sinty.numeric as num
+import sinty.zip as zip
+import std.json as tree
+import std.text as text
+
+test "a session mixes pans, solos, sends and lanes" {
+    const session = testSession()
+    const voice = session.TrackAt(0)
+    const music = session.TrackAt(1)
+    expect(check(session.Length() == 168000 || session.Length() == 192000, "session length"))
+    music.SetMute(true)
+    var mix = rendered(session, 0, 4800)
+    const level = RmsOf(mix, mix.Len())
+    expect(check(near(level, 0.5 * num.Cos(num.Pi() / 4.0) / num.Sqrt(2.0), 0.01), "mono track panned centre at -3 dB"))
+    voice.SetPan(-1.0)
+    mix = rendered(session, 0, 4800)
+    var right = 0.0
+    var row i64 = 0
+    while row < 4800 {
+        right = num.Max(right, num.Abs(mix.At(row * 2 + 1)))
+        row += 1
+    }
+    expect(check(right < 0.000001, "hard left pan silences the right side"))
+    voice.SetPan(0.0)
+    const across = rendered(session, 84000, 1)
+    const only = clipOf(voice, 0).Source().ReadAll(84000, 1).At(0)
+    expect(check(num.Abs(across.At(0)) < num.Abs(only * 0.7071) + 0.5, "crossfade region renders"))
+    voice.SetSolo(true)
+    music.SetMute(false)
+    mix = rendered(session, 0, 4800)
+    expect(check(near(RmsOf(mix, mix.Len()), level, 0.01), "solo excludes the other track"))
+    voice.SetSolo(false)
+    music.SetMute(true)
+    const bus = session.AddTrack("Reverb", .Bus, 2)
+    voice.AddSend(Send { Bus = bus.Id() LevelDb = 0.0 PreFader = true })
+    voice.SetVolumeDb(-60.0)
+    mix = rendered(session, 0, 4800)
+    expect(check(RmsOf(mix, mix.Len()) > 0.1, "pre fader send reaches the bus with the fader down"))
+    voice.EditSend(0, fn(&send Send) void { send.PreFader = false })
+    session.Mixer.Reset()
+    mix = rendered(session, 0, 4800)
+    expect(check(RmsOf(mix, mix.Len()) < 0.01, "post fader send follows the fader"))
+    voice.SetSends(col.NewVec<Send>())
+    voice.SetVolumeDb(0.0)
+    voice.EditLane("volume", fn(&lane AutomationLane) void {
+        lane.Add(0, 0.0, 0)
+        lane.Add(48000, -60.0, 0)
+    })
+    mix = rendered(session, 47000, 100)
+    expect(check(RmsOf(mix, 200) < 0.01, "volume automation is read"))
+    voice.EditLane("volume", fn(&lane AutomationLane) void { lane.Points.Clear() })
+    const gain = effectOf("utility")
+    session.Master.Rack.Add(gain, -1)
+    gain.SetValue("gain", -6.0)
+    mix = rendered(session, 0, 4800)
+    expect(check(near(RmsOf(mix, mix.Len()), level / 2.0, 0.01), "master rack processes the mix"))
+    session.Master.Rack.Clear()
+}
+
+test "moving a fader writes automation" {
+    const session = testSession()
+    const voice = session.TrackAt(0)
+    const recorder = NewAutomationRecorder()
+    session.Mixer.SetRecorder(.Some(recorder.Clone()))
+    voice.SetAutomation(.Touch)
+    recorder.Touch(voice, "volume", -12.0)
+    discard rendered(session, 96000, 1024)
+    recorder.Release(voice, "volume")
+    const lane = voice.FindLane("volume") else { panic("no volume lane") }
+    expect(check(lane.Points.Len() > 0 && near(lane.Point(0).Value, -12.0, 0.01), "touch automation writes points"))
+}
+
+fn clipPitch(clip Clip) f64 {
+    const source = clip.Rendered() else { return 0.0 }
+    var mono = NewSamples(4096)
+    source.Read(20000, 4096, &mono, 0, 1)
+    pitchOf(mono, 4096, 48000)
+}
+
+test "clips stretch and change pitch, and edits undo" {
+    const session = testSession()
+    const voice = session.TrackAt(0)
+    const clip = clipOf(voice, 0)
+    clip.SetStretch(1.5)
+    clip.SetLength(144000)
+    expect(worked(clip.PrepareRender()))
+    const stretched = clip.Rendered() else { panic("not rendered") }
+    expect(check(near(realOf(stretched.Frames), 144000.0, 64.0), "clip time stretch renders"))
+    expect(check(near(clipPitch(clip), 440.0, 5.0), "stretch keeps the pitch"))
+    clip.SetStretch(1.0)
+    clip.SetLength(96000)
+    clip.SetPitch(12.0)
+    expect(worked(clip.PrepareRender()))
+    expect(check(near(clipPitch(clip), 880.0, 12.0), "clip pitch shift"))
+    clip.SetPitch(0.0)
+    expect(worked(clip.PrepareRender()))
+    session.Checkpoint("edit")
+    voice.SetName("Changed")
+    session.Checkpoint("rename")
+    session.Undo()
+    expect(check(text.Equal(session.TrackAt(0).Name(), "Voice"), "session undo"))
+    session.Redo()
+    expect(check(text.Equal(session.TrackAt(0).Name(), "Changed"), "session redo"))
+}
+
+test "the metronome clicks on the beat" {
+    const session = testSession()
+    session.TrackAt(0).SetMute(true)
+    session.TrackAt(1).SetMute(true)
+    session.SetTempo(120.0)
+    session.SetMetronome(true)
+    session.Mixer.SetIncludeMetronome(true)
+    const mix = rendered(session, 0, 96000)
+    var peaks = NewSamples(4)
+    var beat i64 = 0
+    while beat < 4 {
+        var first i64 = -1
+        var frame = beat * 24000
+        while frame < (beat + 1) * 24000 {
+            const value = num.Abs(mix.At(frame * 2))
+            if first < 0 && value > 0.01 {
+                first = frame
+            }
+            peaks.Set(beat, num.Max(peaks.At(beat), value))
+            frame += 1
+        }
+        expect(check(first >= beat * 24000 && first < beat * 24000 + 8, "metronome clicks on every beat at 120 BPM"))
+        beat += 1
+    }
+    expect(check(peaks.At(0) > peaks.At(1) * 1.2, "first beat of the bar is accented"))
+    session.Mixer.SetIncludeMetronome(false)
+    const silent = rendered(session, 0, 96000)
+    expect(check(RmsOf(silent, silent.Len()) < 0.000001, "metronome left out of renders and exports"))
+}
+
+fn channelLevel(mix Samples, channel i64) f64 { channelPeak(mix, mix.Len() / 6, 6, channel) }
+
+test "surround panning, export and loudness" {
+    discard scratch("")
+    const session = NewSession(48000, 6)
+    const dialog = session.AddTrack("Dialog", .Audio, 1)
+    discard session.AddClip(dialog, soundOf(sine(48000, 1, 1.0, 440.0, 0.5), 48000, 1), "", 0)
+    dialog.SetAzimuth(0.0)
+    var mix = rendered(session, 0, 4800)
+    const centred = channelLevel(mix, 2) > 0.45 && channelLevel(mix, 0) < 0.01 && channelLevel(mix, 1) < 0.01
+    expect(check(centred, "centre azimuth feeds the centre speaker"))
+    dialog.SetAzimuth(110.0)
+    discard rendered(session, 0, 4800)
+    mix = rendered(session, 0, 4800)
+    expect(check(channelLevel(mix, 5) > 0.45 && channelLevel(mix, 2) < 0.01, "right surround azimuth"))
+    dialog.SetLfe(0.5)
+    mix = rendered(session, 0, 4800)
+    expect(check(channelLevel(mix, 3) > 0.2, "LFE send"))
+    exported(.Mix(session.Clone()), scratch("surround.wav"), NewExportOptions())
+    expect(check(decoded(scratch("surround.wav")).Source.Channels == 6, "5.1 export has six channels"))
+    const result = MeasureRenderable(.Mix(session.Clone()), NewCancel(), NoProgress())
+    expect(check(num.IsFinite(result.Integrated), "5.1 loudness measured"))
+}
+
+fn loadedSession(file String) Session {
+    match LoadSession(file, NewCancel(), NoProgress()) {
+        Ok(session): session
+        Err(fault): panic(fault.Message)
+    }
+}
+
+fn imported(outcome Result<Session, Fault>) Session {
+    match outcome {
+        Ok(session): session
+        Err(fault): panic(fault.Message)
+    }
+}
+
+test "a session saves, loads and travels to other programs" {
+    const session = testSession()
+    session.TrackAt(0).Rack.Add(effectOf("compressor"), -1)
+    session.TrackAt(0).EditLane("volume", fn(&lane AutomationLane) void { lane.Add(1000, -3.0, 0) })
+    var markers = session.MarkerVec()
+    markers.Push(CueOf("Hello", 4800))
+    session.SetMarkers(markers)
+    const file = scratch("io.wave")
+    expect(worked(SaveSession(session, file)))
+    expect(check(IsDirectory(MediaDirectory(file)), "recorded media written next to the session"))
+    const back = loadedSession(file)
+    const voice = back.TrackAt(0)
+    expect(check(back.TrackVec().Len() == 2 && voice.ClipVec().Len() == 2, "session reloads tracks and clips"))
+    expect(check(voice.Rack.Len() == 1 && !voice.Rack.FindKind("compressor").IsNone(), "session keeps effect racks"))
+    const lane = voice.FindLane("volume") else { panic("no lane") }
+    expect(check(lane.Points.Len() == 1, "session keeps automation"))
+    expect(check(back.MarkerVec().Len() == 1 && text.Equal(col.At(back.MarkerVec(), 0).Name, "Hello"), "session keeps markers"))
+    const first = rendered(session, 1000, 4800)
+    const second = rendered(back, 1000, 4800)
+    var gap = 0.0
+    var index i64 = 0
+    while index < 9600 {
+        gap = num.Max(gap, num.Abs(first.At(index) - second.At(index)))
+        index += 1
+    }
+    expect(check(gap < 0.00001, "reloaded session renders the same audio"))
+    const data = readAll(file) else { panic("no session file") }
+    const raw = data.Bytes() else { panic("no session bytes") }
+    const archive = zip.ReaderOf(raw) else { panic("not a zip") }
+    expect(check(archive.Has("session.json") && archive.Has("mimetype"), "session is an open zip with JSON"))
+    expect(worked(writeAll(scratch("io.otio"), blobOf(ExportOtio(back)))))
+    const timeline = imported(ImportOtio(scratch("io.otio"), 48000))
+    const cut = timeline.TrackAt(0)
+    const kept = timeline.TrackVec().Len() == 2 && cut.ClipVec().Len() == 2 && clipOf(cut, 1).Position() == 96000
+    expect(check(kept && clipOf(timeline.TrackAt(1), 0).Length() == 192000, "OpenTimelineIO round trip (overlaps become cuts)"))
+    var options = NewExportOptions()
+    options.Bits = 16
+    exported(.Mix(back.Clone()), scratch("music.wav"), options)
+    const head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sesx version=\"1.9\"><session appBuild=\"1\" sampleRate=\"48000\" duration=\"96000\"><tracks>\n"
+    const track = "<audioTrack id=\"10001\" index=\"1\"><trackParameters><name>Interview</name></trackParameters>\n<trackAudioParameters audioChannelType=\"stereo\"><parameter index=\"1\" name=\"volume\" parameterValue=\"0.5\"/></trackAudioParameters>\n"
+    const clip = "<audioClip id=\"1\" name=\"Take\" fileID=\"0\" startPoint=\"4800\" endPoint=\"52800\" sourceInPoint=\"0\" sourceOutPoint=\"48000\"><fadeIn startPoint=\"0\" endPoint=\"2400\" shape=\"0\"/></audioClip>\n"
+    const tail = "</audioTrack></tracks></session><files><file id=\"0\" relativePath=\"music.wav\" absolutePath=\"/nowhere/music.wav\"/></files></sesx>"
+    expect(worked(writeAll(scratch("import.sesx"), blobOf(head + track + clip + tail))))
+    const audition = imported(ImportSesx(scratch("import.sesx")))
+    const interview = audition.TrackAt(0)
+    const placed = audition.TrackVec().Len() == 1 && text.Equal(interview.Name(), "Interview") && clipOf(interview, 0).Position() == 4800
+    expect(check(placed && clipOf(interview, 0).FadeIn() == 2400, "Audition SESX import"))
+    expect(check(near(interview.VolumeDb(), -6.02, 0.05), "SESX track volume"))
+}
+
+test "a Montage project comes in and gets its mix back" {
+    exported(.Mix(testSession()), scratch("montage-music.wav"), NewExportOptions())
+    const uri = "file://" + scratch("montage-music.wav")
+    const project = scratch("film Sound.montage")
+    const tracks = "{\"version\": 2, \"tracks\": [{\"id\": \"video-1\", \"name\": \"Video\", \"kind\": \"video\", \"muted\": false}, {\"id\": \"audio-1\", \"name\": \"Dialogue\", \"kind\": \"audio\", \"muted\": false}], "
+    const first = "\"clips\": [{\"id\": \"c1\", \"uri\": \"" + uri + "\", \"track\": \"video-1\", \"position\": 0, \"start\": 0, \"end\": 1000000000}, "
+    const second = "{\"id\": \"c2\", \"uri\": \"" + uri + "\", \"track\": \"audio-1\", \"position\": 1000000000, \"start\": 500000000, \"end\": 2500000000}]}"
+    expect(worked(writeAll(project, blobOf(tracks + first + second))))
+    const session = imported(ImportMontage(project, 48000))
+    const video = session.TrackAt(0)
+    expect(check(video.Kind() == .Video && video.VideoVec().Len() == 1, "Montage video track becomes the video reference"))
+    var dialogue Option<Clip> = .None
+    session.TrackVec().Each(fn(index i32, track Track) void capture(&dialogue) {
+        discard index
+        if text.Equal(track.Name(), "Dialogue") && track.ClipVec().Len() == 1 {
+            dialogue = .Some(clipOf(track, 0))
+        }
+    })
+    const spoken = dialogue else { panic("no dialogue clip") }
+    const exact = spoken.Position() == 48000 && spoken.SourceOffset() == 24000 && spoken.Length() == 96000
+    expect(check(exact, "Montage audio clip keeps position, in point and length"))
+    const mix = scratch("film mix.wav")
+    expect(worked(session.Mixer.PrepareClips()))
+    exported(.Mix(session.Clone()), mix, NewExportOptions())
+    expect(worked(ReturnToMontage(project, mix, 3000000000)))
+    const saved = readObject(project) else { panic("no project") }
+    var root = saved
+    var states = ""
+    eachObject(takeList(&root, "tracks"), fn($item own tree.Object) void capture(&states) {
+        var node = item
+        states = states + takeWord(&node, "id") + ":" + ("on " if !takeFlag(&node, "muted") else "off ")
+    })
+    expect(check(text.Equal(states, "video-1:on audio-1:off wave-mix:on "), "mix returned to the Montage project: " + states))
+    var clips = ""
+    eachObject(takeList(&root, "clips"), fn($item own tree.Object) void capture(&clips) {
+        var node = item
+        if text.Equal(takeWord(&node, "track"), "wave-mix") {
+            clips = takeWord(&node, "uri")
+        }
+    })
+    expect(check(contains(clips, "film%20mix.wav"), "the mix clip names its file"))
+    expect(check(decoded(mix).Source.Frames > 0, "returned mix is a playable file"))
+}

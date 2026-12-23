@@ -1,0 +1,254 @@
+package wave
+
+import sinty.collections as col
+import sinty.numeric as num
+import sit.gio as gio
+import std.text as text
+import texts
+
+fn speechLike(rate i32, frames i64) Samples {
+    var speech = NewSamples(frames)
+    var seed = noiseSeed { state = 3 }
+    var index i64 = 0
+    while index < frames {
+        const noise = seed.next()
+        if index / wide(rate) % 4 < 2 {
+            const envelope = 0.5 + 0.5 * turns(4.0, index, rate)
+            speech.Set(index, envelope * (0.3 * turns(180.0, index, rate) + 0.15 * turns(360.0, index, rate) + 0.05 * noise))
+        }
+        index += 1
+    }
+    speech
+}
+
+test "ducking, roles and essential sound" {
+    discard scratch("")
+    const session = PodcastSession(48000, -16.0)
+    const host = session.TrackAt(0)
+    const music = session.TrackAt(2)
+    expect(check(session.TrackVec().Len() >= 4 && text.Equal(host.Role(), "dialogue") && music.Duck(), "podcast template tracks"))
+    discard session.AddClip(host, soundOf(speechLike(48000, 384000), 48000, 1), "", 0)
+    discard session.AddClip(music, soundOf(sine(48000, 2, 8.0, 330.0, 0.2), 48000, 2), "", 0)
+    const ducks = ApplyDucking(session, music, -15.0, 200.0, 400.0)
+    const lane = music.FindLane("volume") else { panic("no lane") }
+    expect(check(ducks >= 2 && lane.ValueAt(48000) < music.VolumeDb() - 10.0, "auto ducking lowers music under speech"))
+    expect(check(lane.ValueAt(144000) > music.VolumeDb() - 1.0, "music comes back between sentences"))
+    const scores = ClassifySource(clipOf(host, 0).Source(), 0, 384000)
+    expect(check(BestRole(scores) == .Dialogue, "essential sound classifies speech"))
+    const rack = NewEffectRack(48000, 1)
+    SetNoiseAmount(rack, 0.5)
+    SetClarityAmount(rack, 0.5)
+    SetRumbleAmount(rack, 0.5)
+    expect(check(rack.Len() == 3, "essential sound controls build the chain"))
+}
+
+test "batches and loudness matching write every file" {
+    makeDirectories(scratch("batch/in"), 493)
+    var index = 0
+    while index < 3 {
+        const step = num.Real(index)
+        const doc = DocumentFromSource(soundOf(sine(48000, 2, 2.0, 300.0 + step * 100.0, 0.05 + step * 0.2), 48000, 2), "b")
+        var options = NewExportOptions()
+        options.Bits = 16
+        exported(.Wave(doc), scratch("batch/in/file" + wholeInt(index) + ".wav"), options)
+        index += 1
+    }
+    var job = NewBatchJob()
+    job.Files = CollectMedia(scratch("batch/in"), false)
+    const chain = NewEffectRack(48000, 2)
+    chain.Add(effectOf("eq"), -1)
+    job.Rack = chain.ToJson()
+    job.Normalize = true
+    job.TargetLufs = -18.0
+    job.OutputDirectory = scratch("batch/out")
+    job.Options.Format = .Flac if ExportFormat.Flac.Available() else .Wav
+    job.Options.Bits = 16
+    expect(check(job.Run(fn(outcome BatchOutcome) void { discard check(text.IsEmpty(outcome.Problem), outcome.Problem) }) == 3, "batch processed every file"))
+    CollectMedia(scratch("batch/out"), false).Each(fn(place i32, file String) void {
+        discard place
+        const measured = measureFile(file) else { panic("cannot measure " + file) }
+        expect(check(near(measured.Integrated, -18.0, 0.5), "batch output matches the loudness target"))
+    })
+    var entries = AnalyzeLoudness(CollectMedia(scratch("batch/in"), false))
+    ApplyLoudnessMatch(&entries, -20.0, -1.0, scratch("batch/match"), .Wav)
+    expect(check(entries.Len() == 3, "match loudness reads every file"))
+    entries.Each(fn(place i32, entry MatchEntry) void {
+        discard place
+        const after = Ask<LoudnessResult, f64>(entry.After, 0.0, fn(result LoudnessResult) f64 { result.Integrated })
+        expect(check(near(after, -20.0, 0.5), "match loudness aligns several files"))
+    })
+}
+
+fn talk(rate i32, frames i64, lastEnd i64) Samples {
+    var buffer = NewSamples(frames)
+    const unit = wide(rate)
+    var index i64 = 0
+    while index < frames {
+        const on = (index > unit / 2 && index < unit * 2) || (index > unit * 3 && index < unit * lastEnd)
+        if on {
+            buffer.Set(index, (0.5 + 0.5 * turns(4.0, index, rate)) * 0.3 * turns(200.0, index, rate))
+        }
+        index += 1
+    }
+    buffer
+}
+
+test "words are aligned, and deleting them cuts the sound" {
+    discard scratch("")
+    const rate = 16000
+    const sound = talk(rate, 96000, 5)
+    const spans = Utterances(sound, 96000, rate)
+    expect(check(spans.Len() == 4, "speech split into utterances"))
+    var transcript = NewTranscript(rate, "")
+    AlignWords(&transcript.Words, "hello there world", sound, frameAt(spans, 0), frameAt(spans, 1), rate)
+    AlignWords(&transcript.Words, "second sentence here", sound, frameAt(spans, 2), frameAt(spans, 3), rate)
+    const inside = transcript.Word(0).Start >= frameAt(spans, 0) && transcript.Word(5).End == frameAt(spans, 3)
+    expect(check(transcript.Words.Len() == 6 && inside, "words aligned inside utterances"))
+    const doc = DocumentFromSource(soundOf(sound, rate, 1), "speech")
+    const before = doc.Length()
+    transcript.Words.Edit(1, fn(&word TranscriptWord) void { word.Deleted = true })
+    const cuts = CutWordsFromDocument(doc, &transcript)
+    expect(check(cuts == 1 && doc.Length() < before && transcript.Words.Len() == 5, "deleting a word cuts the audio"))
+    expect(check(text.Equal(transcript.Text(), "hello world second sentence here"), "transcript text after edit"))
+    const session = NewSession(rate, 2)
+    const voice = session.AddTrack("Voice", .Audio, 1)
+    discard session.AddClip(voice, soundOf(sound, rate, 1), "", 0)
+    var spoken = NewTranscript(rate, "")
+    AlignWords(&spoken.Words, "hello there world", sound, frameAt(spans, 0), frameAt(spans, 1), rate)
+    spoken.Words.Edit(2, fn(&word TranscriptWord) void { word.Deleted = true })
+    const length = session.Length()
+    discard CutWordsFromSession(session, &spoken)
+    expect(check(session.Length() < length && voice.ClipVec().Len() == 2, "deleting a word splits the session clip"))
+    expect(check(contains(transcript.Srt(), "-->"), "subtitle export"))
+}
+
+test "a configured command transcribes" {
+    const directory = scratch("config/singularity")
+    makeDirectories(directory, 493)
+    const settings = "[Transcription]\nCommand=/bin/echo hello world again\n"
+    expect(worked(writeAll(joined(directory, "wave.conf"), blobOf(settings))))
+    discard gio.Setenv("XDG_CONFIG_HOME", scratch("config"), true)
+    const command = ConfigValue("Transcription", "Command") else { panic("no command in wave.conf") }
+    expect(check(contains(command, "hello world"), "command transcription backend from wave.conf"))
+    const engine = commandFromConfig() else { panic("no engine") }
+    const doc = DocumentFromSource(soundOf(talk(16000, 80000, 4), 16000, 1), "speech")
+    match TranscribeSource(.Wave(doc), engine, "", NewCancel(), NoProgress()) {
+        Err(fault): expect(check(false, fault.Message))
+        Ok(transcript): expect(check(transcript.Words.Len() == 6 && transcript.Word(3).Start > 32000, "two utterances transcribed with word times"))
+    }
+}
+
+test "recording, looping and monitoring run live" {
+    discard scratch("")
+    discard gio.Setenv("SINGULARITY_WAVE_TEST_INPUT", "tone", true)
+    discard gio.Setenv("SINGULARITY_WAVE_AUDIO_SINK", "fakesink sync=true", true)
+    const devices = NewInputDevices()
+    const device = devices.Find("test")
+    expect(check(text.Equal(device.Id, "test"), "test input device listed"))
+    const recorder = NewRecorder()
+    expect(worked(recorder.Start(device, 48000, 1, "")))
+    runLoop(1500)
+    recorder.Stop()
+    const sound = recorder.TakeResult() else { panic("nothing recorded") }
+    expect(check(sound.Frames > 24000, "recording captured frames"))
+    var mono = NewSamples(4096)
+    sound.Read(sound.Frames / 2, 4096, &mono, 0, 1)
+    expect(check(near(pitchOf(mono, 4096, 48000), 440.0, 5.0), "recorded the 440 Hz input"))
+    const punch = NewRecorder()
+    punch.SetRange(0, 24000, 48000)
+    expect(worked(punch.Start(device, 48000, 1, "")))
+    runLoop(1600)
+    punch.Stop()
+    const take = punch.TakeResult() else { panic("nothing punched in") }
+    expect(check(punch.TimelineStart() == 24000 && near(realOf(take.Frames), 24000.0, 2400.0), "punch in keeps only the range"))
+    const player = NewPlayer()
+    player.Open(.Wave(testDocument(48000, 2, 3.0, 440.0)))
+    player.SetLooping(true)
+    player.SetLoop(0, 24000)
+    player.Play(0)
+    runLoop(1200)
+    const position = player.Position()
+    const playing = player.Playing()
+    player.Stop()
+    expect(check(playing && position >= 0 && position < 24000, "loop playback stays inside the loop: " + whole(position)))
+    const reading = player.Meter.Read()
+    expect(check(num.IsFinite(reading.Integrated) || num.IsFinite(reading.Momentary), "live loudness meter runs during playback"))
+    const monitor = NewRecorder()
+    expect(worked(monitor.StartMonitor(device, 48000, 2, 128)))
+    runLoop(600)
+    expect(check(monitor.Monitoring(), "input monitoring pipeline runs"))
+    monitor.StopMonitor()
+}
+
+fn wavWith(channels u32, bits u32) Blob {
+    var data = NewBlob(false)
+    data.Text("RIFF")
+    data.U32(100)
+    data.Text("WAVEfmt ")
+    data.U32(16)
+    data.U16(1)
+    data.U16(channels)
+    data.U32(44100)
+    data.U32(176400)
+    data.U16(4)
+    data.U16(bits)
+    data.Text("data")
+    data.U32(64)
+    data.Zeros(64)
+    data
+}
+
+fn probed(data Blob) Option<PcmFile> {
+    const file = scratch("damaged.audio")
+    match writeAll(file, data) {
+        Ok: ProbePcm(file)
+        Err(fault): panic(fault.Message)
+    }
+}
+
+test "damaged files are refused" {
+    const good = probed(wavWith(2, 16)) else { panic("valid wav does not probe") }
+    expect(check(good.Channels == 2 && good.Bits == 16, "valid wav probes"))
+    expect(check(probed(wavWith(2, 4)).IsNone(), "4-bit wav rejected"))
+    expect(check(probed(wavWith(65535, 16)).IsNone(), "65535 channels rejected"))
+    expect(check(probed(wavWith(2, 16).Part(0, 30)).IsNone(), "truncated fmt rejected"))
+    var caf = NewBlob(true)
+    caf.Text("caff")
+    caf.U32(65536)
+    caf.Text("free")
+    caf.U32(4294967295)
+    caf.U32(4294967040)
+    caf.Text("strg")
+    caf.U32(0)
+    caf.U32(8)
+    caf.U32(4294967280)
+    caf.U32(0)
+    expect(check(probed(caf).IsNone(), "hostile caf terminates"))
+    var aiff = NewBlob(true)
+    aiff.Text("FORM")
+    aiff.U32(20)
+    aiff.Text("AIFFCOMM")
+    aiff.U32(18)
+    aiff.U16(2)
+    expect(check(probed(aiff).IsNone(), "truncated aiff rejected"))
+    var state u64 = 7
+    const random = fn(limit u64) u64 capture(&state) {
+        state = (state * 1664525 + 1013904223) & 4294967295
+        (state >> 8) % limit
+    }
+    var round = 0
+    while round < 300 {
+        var data = wavWith(2, 16)
+        var flips = random(5) + 1
+        while flips > 0 {
+            const place = num.LongOf(random(44))
+            data.Put(place, num.UnsignedOf(num.LongOf(random(256))))
+            flips -= 1
+        }
+        match probed(data) {
+            Some(file): expect(check(file.Frames >= 0 && file.Channels >= 1 && file.Channels <= 64, "mutated wav sane"))
+            None: {}
+        }
+        round += 1
+    }
+}

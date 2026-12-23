@@ -1,0 +1,196 @@
+package wave
+
+import sinty
+import sinty.collections as col
+import sit
+import std.text as text
+import texts
+
+extern c fn postOpen() i32 as wave_post_open
+extern c fn postIsHome() i32 as wave_post_is_home
+extern c fn postIsOpen() i32 as wave_post_is_open
+extern c fn postSend(signal u64, whole i64, real f64, words *const u8) void as wave_post_send
+extern c fn postTake(signal *u64, whole *i64, real *f64) *void as wave_post_take
+extern c fn postText(entry *void) *const u8 as wave_post_text
+extern c fn postFree(entry *void) void as wave_post_free
+
+/// What a signal tells its handlers.
+struct Event {
+    Whole i64
+    Real f64
+    Text String
+}
+
+struct signalTable {
+    handlers col.Map<sinty.HandlersOf<Event>>
+    watching bool
+}
+
+@threadlocal
+var signals signalTable = signalTable { handlers = col.NewMap<sinty.HandlersOf<Event>>() watching = false }
+
+/// Something the engine tells the interface; it may be sent from any thread and arrives on the interface thread.
+struct Signal {
+    Id u64
+
+    fn key(self) String { texts.FormatUnsigned(self.Id, 10) }
+
+    /// Connects a handler and returns its number. Only the interface thread connects.
+    fn Connect(self, $handler fn(Event) void) i32 {
+        watchPosts()
+        const key = self.key()
+        var pending Option<fn(Event) void> = .Some($handler)
+        signals.Edit(fn(&table signalTable) i32 capture(key, &pending) {
+            const run = replace pending with .None else { return -1 }
+            if !table.handlers.Has(key) {
+                table.handlers.Set(key, sinty.NewHandlersOf<Event>())
+            }
+            var held Option<fn(Event) void> = .Some($run)
+            var id = -1
+            discard table.handlers.Edit(key, fn(&list sinty.HandlersOf<Event>) void capture(&held, &id) {
+                const added = replace held with .None else { return }
+                id = list.Add($added)
+            })
+            id
+        })
+    }
+
+    fn Disconnect(self, handler i32) void {
+        const key = self.key()
+        signals.Edit(fn(&table signalTable) void capture(key, handler) {
+            discard table.handlers.Edit(key, fn(&list sinty.HandlersOf<Event>) void capture(handler) { list.Remove(handler) })
+        })
+    }
+
+    fn Emit(self) void { self.send(0, 0.0, "") }
+
+    fn EmitWhole(self, value i64) void { self.send(value, 0.0, "") }
+
+    fn EmitReal(self, value f64) void { self.send(0, value, "") }
+
+    fn EmitText(self, value String) void { self.send(0, 0.0, value) }
+
+    fn EmitAll(self, wholePart i64, real f64, value String) void { self.send(wholePart, real, value) }
+
+    fn send(self, wholePart i64, real f64, value String) void {
+        if postIsHome() != 0 {
+            deliver(self.key(), Event { Whole = wholePart Real = real Text = text.Copy(value) })
+            return
+        }
+        const native = texts.NewCText(value)
+        // SAFETY: the text stays alive during the call, which copies it.
+        unsafe { postSend(self.Id, wholePart, real, native.Pointer()) }
+    }
+
+    /// Sends a text that arrives later even on the interface thread, for senders that hold a lock.
+    fn Post(self, value String) void {
+        const native = texts.NewCText(value)
+        // SAFETY: the text stays alive during the call, which copies it.
+        unsafe { postSend(self.Id, 0, 0.0, native.Pointer()) }
+    }
+
+    /// Forgets the handlers once the sender is gone.
+    fn Close(self) void {
+        if postIsHome() == 0 {
+            self.sendClose()
+            return
+        }
+        dropHandlers(self.key())
+    }
+
+    fn sendClose(self) void {
+        // SAFETY: a null text is allowed.
+        unsafe { postSend(self.Id, -9223372036854775807, 0.0, null<*const u8>()) }
+    }
+}
+
+fn NewSignal() Signal {
+    Signal { Id = nextId() }
+}
+
+fn dropHandlers(key String) void {
+    const gone = signals.Edit(fn(&table signalTable) Option<sinty.HandlersOf<Event>> capture(key) { table.handlers.Remove(key) })
+    discard gone
+}
+
+fn deliver(key String, event Event) void {
+    var batch Option<sinty.HandlerBatchOf<Event>> = .None
+    signals.Edit(fn(&table signalTable) void capture(key, &batch) {
+        discard table.handlers.Edit(key, fn(&list sinty.HandlersOf<Event>) void capture(&batch) { batch = .Some(list.Take()) })
+    })
+    match batch {
+        Some(held): held.Call(event)
+        None: {}
+    }
+}
+
+/// Delivers what other threads sent. The interface loop calls it; tests may too.
+fn DrainPosts() void {
+    if postIsOpen() == 0 return
+    while true {
+        var signal u64 = 0
+        var wholePart i64 = 0
+        var real = 0.0
+        var words = ""
+        var closing = false
+        // SAFETY: every place outlives the call and the entry is freed once read.
+        unsafe {
+            const entry = postTake(addressOf(signal), addressOf(wholePart), addressOf(real))
+            if isNull(entry) return
+            const native = postText(entry)
+            closing = isNull(native) && wholePart == -9223372036854775807
+            if !isNull(native) {
+                words = texts.TextFromPointer(native)
+            }
+            postFree(entry)
+        }
+        const target = Signal { Id = signal }
+        if closing {
+            dropHandlers(target.key())
+            continue
+        }
+        deliver(target.key(), Event { Whole = wholePart Real = real Text = words })
+    }
+}
+
+fn watchPosts() void {
+    const watching = signals.Edit(fn(&table signalTable) bool {
+        const before = table.watching
+        table.watching = true
+        before
+    })
+    if watching return
+    const fd = postOpen()
+    discard sit.AddFd(0, fd, 1, fn(events u32) bool {
+        discard events
+        DrainPosts()
+        true
+    })
+}
+
+/// Runs work on another thread, then done on the interface thread.
+fn RunApart($work fn() void, $done fn() void) void {
+    discard sinty.RunInThread($work, $done)
+}
+
+/// Runs work on another thread and hands its result to done on the interface thread.
+fn RunFor<T>($work fn() T, $done fn($T) void) void {
+    const slot = Hold<placed<T>>(placed<T> { value = .None })
+    const filled = slot.Clone()
+    var pending Option<fn($T) void> = .Some($done)
+    RunApart(
+        fn() void capture($work, $filled) {
+            var result Option<T> = .Some(work())
+            filled.Edit(fn(&place placed<T>) void capture(&result) { place.value = replace result with .None })
+        },
+        fn() void capture($slot, var $pending) {
+            var result Option<T> = .None
+            slot.Edit(fn(&place placed<T>) void capture(&result) { result = replace place.value with .None })
+            const finish = replace pending with .None else { return }
+            match result {
+                Some(value): finish($value)
+                None: {}
+            }
+        }
+    )
+}

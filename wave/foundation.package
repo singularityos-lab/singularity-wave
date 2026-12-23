@@ -1,0 +1,47 @@
+format foundation.package/v1
+name wave
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+test_source tests
+native_source native/glue.c target linux
+native_source native/dsp/fft.c target linux
+native_source native/dsp/spectral.c target linux
+native_source native/dsp/restore.c target linux
+native_source native/dsp/eq.c target linux
+native_source native/dsp/dynamics.c target linux
+native_source native/dsp/loudness.c target linux
+native_source native/dsp/reverb.c target linux
+native_source native/dsp/mod.c target linux
+native_source native/dsp/pitch.c target linux
+native_source native/dsp/util.c target linux
+native_source native/plugins/ttl.c target linux
+native_source native/plugins/wp_util.c target linux
+native_source native/plugins/lv2.c target linux
+native_source native/plugins/ladspa.c target linux
+native_source native/plugins/clap.c target linux
+native_source native/plugins/plugin.c target linux
+native_source native/plugins/instance.c target linux
+native_source native/plugins/presets.c target linux
+native_link m target linux
+native_link dl target linux
+native_link pthread target linux
+foreign c wave-native 0.1.0 path native abi c/v1
+dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
+dependency sit.gio 1.0.0 path ../../libsinty-own/sit/foundation/gio
+dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
+dependency sinty.collections ^0.1.1 registry foundation
+dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
+dependency sinty.samples 0.1.0 path ../../libsinty-own/repo/samples
+dependency sinty.json 0.1.4 path ../../libsinty-own/repo/json
+dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
+dependency sinty.xml 0.1.0 path ../../libsinty-own/repo/xml
+dependency sinty.media 0.1.0 path ../../libsinty-own/repo/media
+dependency sinty.zip 0.1.0 path ../../libsinty-own/repo/zip
+dependency gvariant ^0.1.0 registry foundation
+dependency keyfile ^0.1.0 registry foundation
+dependency reals ^0.1.5 registry foundation
+dependency texts ^0.1.15 registry foundation

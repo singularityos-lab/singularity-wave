@@ -1,0 +1,1221 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import std.json as tree
+import std.text as text
+import texts
+
+enum TrackKind {
+    Audio
+    Bus
+    Video
+}
+
+methods TrackKind {
+    fn Id(self) String {
+        match self {
+            Bus: "bus"
+            Video: "video"
+            Audio: "audio"
+        }
+    }
+}
+
+fn TrackKindFrom(id String) TrackKind {
+    if text.Equal(id, "bus") return .Bus
+    if text.Equal(id, "video") return .Video
+    .Audio
+}
+
+enum AutomationMode {
+    Off
+    Read
+    Write
+    Touch
+    Latch
+}
+
+methods AutomationMode {
+    fn Id(self) String {
+        match self {
+            Read: "read"
+            Write: "write"
+            Touch: "touch"
+            Latch: "latch"
+            Off: "off"
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Read: i18n.Tr("Read")
+            Write: i18n.Tr("Write")
+            Touch: i18n.Tr("Touch")
+            Latch: i18n.Tr("Latch")
+            Off: i18n.Tr("Off")
+        }
+    }
+}
+
+fn AutomationModeFrom(id String) AutomationMode {
+    if text.Equal(id, "read") return .Read
+    if text.Equal(id, "write") return .Write
+    if text.Equal(id, "touch") return .Touch
+    if text.Equal(id, "latch") return .Latch
+    .Off
+}
+
+struct AutomationPoint implements col.Cloner<AutomationPoint> {
+    Frame i64
+    Value f64
+    Curve i32
+
+    fn Clone(self) AutomationPoint { AutomationPoint { Frame = self.Frame Value = self.Value Curve = self.Curve } }
+}
+
+/// Values of one control over time.
+struct AutomationLane implements col.Cloner<AutomationLane> {
+    Target String
+    Visible bool
+    Points col.Vec<AutomationPoint>
+    Min f64
+    Max f64
+    Fallback f64
+
+    fn Clone(self) AutomationLane {
+        AutomationLane {
+            Target = text.Copy(self.Target)
+            Visible = self.Visible
+            Points = col.CloneVec(self.Points)
+            Min = self.Min
+            Max = self.Max
+            Fallback = self.Fallback
+        }
+    }
+
+    fn Active(self) bool { self.Points.Len() > 0 }
+
+    fn Point(self, index i32) AutomationPoint { col.At(self.Points, index) }
+
+    fn Sort(&self) void {
+        self.Points.Sort(fn(a AutomationPoint, b AutomationPoint) i32 { compareFrames(a.Frame, b.Frame) })
+    }
+
+    /// Adds a point, or changes the one already at that frame.
+    fn Add(&self, frame i64, value f64, curve i32) void {
+        var known = -1
+        self.Points.Each(fn(index i32, point AutomationPoint) void capture(&known, frame) {
+            if known < 0 && point.Frame == frame {
+                known = index
+            }
+        })
+        if known >= 0 {
+            self.Points.Edit(known, fn(&point AutomationPoint) void capture(value) { point.Value = value })
+            return
+        }
+        self.Points.Push(AutomationPoint { Frame = frame Value = num.Clamp(value, self.Min, self.Max) Curve = curve })
+        self.Sort()
+    }
+
+    fn RemoveRange(&self, from i64, to i64) void {
+        var keep = col.NewVec<AutomationPoint>()
+        self.Points.Each(fn(index i32, point AutomationPoint) void capture(&keep, from, to) {
+            discard index
+            if point.Frame < from || point.Frame > to {
+                keep.Push(point.Clone())
+            }
+        })
+        self.Points = keep
+    }
+
+    fn ValueAt(self, frame i64) f64 {
+        const count = self.Points.Len()
+        if count == 0 return self.Fallback
+        const first = self.Point(0)
+        if frame <= first.Frame return first.Value
+        const last = self.Point(count - 1)
+        if frame >= last.Frame return last.Value
+        var low = 0
+        var high = count - 1
+        while high - low > 1 {
+            const middle = (low + high) / 2
+            if self.Point(middle).Frame <= frame {
+                low = middle
+            } else {
+                high = middle
+            }
+        }
+        const a = self.Point(low)
+        const b = self.Point(high)
+        if a.Curve == 1 return a.Value
+        var t = realOf(frame - a.Frame) / realOf(maxWide(1, b.Frame - a.Frame))
+        if a.Curve == 2 {
+            t = 0.5 - 0.5 * num.Cos(num.Pi() * t)
+        }
+        a.Value + (b.Value - a.Value) * t
+    }
+
+    fn WriteJson(self, &writer js.Writer) void {
+        writer.BeginObject()
+        writeText(&writer, "target", self.Target)
+        writeBool(&writer, "visible", self.Visible)
+        writer.SetMemberName("points")
+        writer.BeginArray()
+        self.Points.Each(fn(index i32, point AutomationPoint) void capture(&writer) {
+            discard index
+            writer.BeginArray()
+            writer.AddIntValue(point.Frame)
+            writer.AddDoubleValue(point.Value)
+            writer.AddIntValue(wide(point.Curve))
+            writer.EndArray()
+        })
+        writer.EndArray()
+        writer.EndObject()
+    }
+}
+
+fn compareFrames(a i64, b i64) i32 {
+    if a < b return -1
+    if a > b return 1
+    0
+}
+
+fn NewAutomationLane(target String) AutomationLane {
+    var low = 0.0
+    var high = 1.0
+    if text.Equal(target, "volume") {
+        low = -60.0
+        high = 12.0
+    }
+    if text.Equal(target, "pan") {
+        low = -1.0
+    }
+    AutomationLane {
+        Target = text.Copy(target)
+        Visible = true
+        Points = col.NewVec<AutomationPoint>()
+        Min = low
+        Max = high
+        Fallback = 0.0
+    }
+}
+
+fn laneFrom($source own tree.Object) AutomationLane {
+    var object = source
+    var lane = NewAutomationLane(js.TakeText(&object, "target", ""))
+    lane.Visible = js.TakeBool(&object, "visible", true)
+    eachItem(js.TakeArray(&object, "points"), fn($item tree.Value) void capture(&lane) {
+        match item {
+            Array(found): {
+                var values = found
+                const frame = values.PopFront() else { return }
+                const value = values.PopFront() else { return }
+                const curve = values.PopFront() else { return }
+                lane.Points.Push(AutomationPoint { Frame = js.IntOf(frame) Value = js.DoubleOf(value) Curve = num.IntOf(js.IntOf(curve)) })
+            }
+            _: {}
+        }
+    })
+    lane.Sort()
+    lane
+}
+
+/// Part of a track that also goes to a bus.
+struct Send implements col.Cloner<Send> {
+    Bus String
+    LevelDb f64
+    PreFader bool
+
+    fn Clone(self) Send { Send { Bus = text.Copy(self.Bus) LevelDb = self.LevelDb PreFader = self.PreFader } }
+}
+
+fn NewSend(bus String) Send { Send { Bus = text.Copy(bus) LevelDb = -6.0 PreFader = false } }
+
+/// Part of a video shown along the session.
+struct VideoSegment implements col.Cloner<VideoSegment> {
+    Uri String
+    Position i64
+    StartMs i64
+    EndMs i64
+
+    fn Clone(self) VideoSegment {
+        VideoSegment { Uri = text.Copy(self.Uri) Position = self.Position StartMs = self.StartMs EndMs = self.EndMs }
+    }
+}
+
+/// One recording of several of the same passage.
+struct Take implements col.Cloner<Take> {
+    Source PcmSource
+    Path String
+    Offset i64
+    Name String
+
+    fn Clone(self) Take {
+        Take { Source = self.Source.Clone() Path = text.Copy(self.Path) Offset = self.Offset Name = text.Copy(self.Name) }
+    }
+}
+
+struct ClipData {
+    Id String
+    Name String
+    Path String
+    Source PcmSource
+    SourceOffset i64
+    Length i64
+    Position i64
+    GainDb f64
+    FadeIn i64
+    FadeOut i64
+    FadeInCurve i32
+    FadeOutCurve i32
+    Stretch f64
+    Pitch f64
+    Muted bool
+    Role String
+    Takes col.Vec<Take>
+    ActiveTake i32
+    rendered Option<PcmSource>
+    renderedKey String
+
+    fn read(self, start i64, frames i64, &dest Samples, channels i32) void {
+        const local = start - self.Position
+        if self.rendered.IsNone() {
+            self.Source.Read(self.SourceOffset + local, frames, &dest, 0, channels)
+            return
+        }
+        Peek(self.rendered, fn(source PcmSource) void capture(local, frames, &dest, channels) { source.Read(local, frames, &dest, 0, channels) })
+    }
+
+    fn gainAt(self, frame i64) f64 {
+        const local = frame - self.Position
+        var gain = 1.0
+        if self.FadeIn > 0 && local < self.FadeIn {
+            gain *= FadeGain(realOf(local) / realOf(self.FadeIn), self.FadeInCurve)
+        }
+        if self.FadeOut > 0 && local > self.Length - self.FadeOut {
+            gain *= FadeGain(realOf(self.Length - local) / realOf(self.FadeOut), self.FadeOutCurve)
+        }
+        gain
+    }
+
+    fn end(self) i64 { self.Position + self.Length }
+}
+
+/// A piece of sound on a track. Copies of the handle reach the same clip.
+struct Clip implements col.Cloner<Clip> {
+    State Held<ClipData>
+    Rack EffectRack
+
+    fn Clone(self) Clip { Clip { State = self.State.Clone() Rack = self.Rack.Clone() } }
+
+    fn Same(self, other Clip) bool { self.State.Same(other.State) }
+
+    fn Key(self) u64 { self.State.Id }
+
+    fn Id(self) String { Look<ClipData, String>(self.State, fn(s ClipData) String { text.Copy(s.Id) }) }
+
+    fn SetId(self, value String) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Id = text.Copy(value) })
+    }
+
+    fn Name(self) String { Look<ClipData, String>(self.State, fn(s ClipData) String { text.Copy(s.Name) }) }
+
+    fn SetName(self, value String) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Name = text.Copy(value) })
+    }
+
+    fn Path(self) String { Look<ClipData, String>(self.State, fn(s ClipData) String { text.Copy(s.Path) }) }
+
+    fn SetPath(self, value String) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Path = text.Copy(value) })
+    }
+
+    fn SourceOffset(self) i64 { Look<ClipData, i64>(self.State, fn(s ClipData) i64 { s.SourceOffset }) }
+
+    fn SetSourceOffset(self, value i64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.SourceOffset = value })
+    }
+
+    fn Length(self) i64 { Look<ClipData, i64>(self.State, fn(s ClipData) i64 { s.Length }) }
+
+    fn SetLength(self, value i64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Length = value })
+    }
+
+    fn Position(self) i64 { Look<ClipData, i64>(self.State, fn(s ClipData) i64 { s.Position }) }
+
+    fn SetPosition(self, value i64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Position = value })
+    }
+
+    fn GainDb(self) f64 { Look<ClipData, f64>(self.State, fn(s ClipData) f64 { s.GainDb }) }
+
+    fn SetGainDb(self, value f64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.GainDb = value })
+    }
+
+    fn FadeIn(self) i64 { Look<ClipData, i64>(self.State, fn(s ClipData) i64 { s.FadeIn }) }
+
+    fn SetFadeIn(self, value i64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.FadeIn = value })
+    }
+
+    fn FadeOut(self) i64 { Look<ClipData, i64>(self.State, fn(s ClipData) i64 { s.FadeOut }) }
+
+    fn SetFadeOut(self, value i64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.FadeOut = value })
+    }
+
+    fn FadeInCurve(self) i32 { Look<ClipData, i32>(self.State, fn(s ClipData) i32 { s.FadeInCurve }) }
+
+    fn SetFadeInCurve(self, value i32) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.FadeInCurve = value })
+    }
+
+    fn FadeOutCurve(self) i32 { Look<ClipData, i32>(self.State, fn(s ClipData) i32 { s.FadeOutCurve }) }
+
+    fn SetFadeOutCurve(self, value i32) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.FadeOutCurve = value })
+    }
+
+    fn Stretch(self) f64 { Look<ClipData, f64>(self.State, fn(s ClipData) f64 { s.Stretch }) }
+
+    fn SetStretch(self, value f64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Stretch = value })
+    }
+
+    fn Pitch(self) f64 { Look<ClipData, f64>(self.State, fn(s ClipData) f64 { s.Pitch }) }
+
+    fn SetPitch(self, value f64) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Pitch = value })
+    }
+
+    fn Muted(self) bool { Look<ClipData, bool>(self.State, fn(s ClipData) bool { s.Muted }) }
+
+    fn SetMuted(self, value bool) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Muted = value })
+    }
+
+    fn Role(self) String { Look<ClipData, String>(self.State, fn(s ClipData) String { text.Copy(s.Role) }) }
+
+    fn SetRole(self, value String) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.Role = text.Copy(value) })
+    }
+
+    fn ActiveTake(self) i32 { Look<ClipData, i32>(self.State, fn(s ClipData) i32 { s.ActiveTake }) }
+
+    fn SetActiveTake(self, value i32) void {
+        self.State.Edit(fn(&s ClipData) void capture(value) { s.ActiveTake = value })
+    }
+
+    fn End(self) i64 { Look<ClipData, i64>(self.State, fn(s ClipData) i64 { s.end() }) }
+
+    fn Source(self) PcmSource { Look<ClipData, PcmSource>(self.State, fn(s ClipData) PcmSource { s.Source.Clone() }) }
+
+    fn SetSource(self, source PcmSource) void {
+        self.State.Edit(fn(&s ClipData) void capture(source) { s.Source = source.Clone() })
+    }
+
+    fn TakeVec(self) col.Vec<Take> {
+        Look<ClipData, col.Vec<Take>>(self.State, fn(s ClipData) col.Vec<Take> { col.CloneVec(s.Takes) })
+    }
+
+    fn AddTake(self, take Take) void {
+        self.State.Edit(fn(&s ClipData) void capture(take) { s.Takes.Push(take.Clone()) })
+    }
+
+    fn Rendered(self) Option<PcmSource> {
+        Look<ClipData, Option<PcmSource>>(self.State, fn(s ClipData) Option<PcmSource> { cloneSource(s.rendered) })
+    }
+
+    fn DropRendered(self) void {
+        self.State.Edit(fn(&s ClipData) void {
+            s.rendered = .None
+            s.renderedKey = ""
+        })
+    }
+
+    fn NeedsRender(self) bool { self.Stretch() != 1.0 || self.Pitch() != 0.0 || self.Rack.HasOffline() }
+
+    fn RenderKey(self) String {
+        const effects = self.Rack.ToJson() if self.Rack.HasOffline() else ""
+        const head = self.Source().Path() + ":" + whole(self.SourceOffset()) + ":" + whole(self.Length())
+        head + ":" + num.Shortest(self.Stretch()) + ":" + num.Shortest(self.Pitch()) + ":" + effects
+    }
+
+    /// Makes the sound of a clip that is stretched, tuned or repaired.
+    fn PrepareRender(self) Result<void, Fault> {
+        if !self.NeedsRender() {
+            self.DropRendered()
+            return .Ok
+        }
+        const key = self.RenderKey()
+        const fresh = Look<ClipData, bool>(self.State, fn(s ClipData) bool capture(key) {
+            text.Equal(s.renderedKey, key) && !s.rendered.IsNone()
+        })
+        if fresh return .Ok
+        const source = self.Source()
+        const stretch = self.Stretch()
+        const pitch = self.Pitch()
+        const count = num.Int64(num.Ceil(realOf(self.Length()) / stretch))
+        var buffer = NewFrames(count, source.Channels)
+        source.Read(self.SourceOffset(), count, &buffer, 0, source.Channels)
+        self.Rack.Configure(source.Rate, source.Channels)
+        self.Rack.ProcessOffline(&buffer, count)
+        if stretch != 1.0 || pitch != 0.0 {
+            const made = Stretched(buffer, count, source.Channels, source.Rate, stretch, pitch)
+            buffer = made.Data.Copy()
+        }
+        match SourceFromSamples(buffer, source.Rate, source.Channels) {
+            Err(fault): .Err(fault)
+            Ok(result): {
+                self.State.Edit(fn(&s ClipData) void capture(result, key) {
+                    s.rendered = .Some(result.Clone())
+                    s.renderedKey = text.Copy(key)
+                })
+                .Ok
+            }
+        }
+    }
+
+    fn Read(self, start i64, frames i64, &dest Samples, channels i32) void {
+        self.State.Edit(fn(&s ClipData) void capture(start, frames, &dest, channels) { s.read(start, frames, &dest, channels) })
+    }
+
+    fn GainAt(self, frame i64) f64 {
+        Look<ClipData, f64>(self.State, fn(s ClipData) f64 capture(frame) { s.gainAt(frame) })
+    }
+
+    fn UseTake(self, index i32) void {
+        self.State.Edit(fn(&s ClipData) void capture(index) {
+            if index < 0 || index >= s.Takes.Len() return
+            const take = col.At(s.Takes, index)
+            s.Source = take.Source.Clone()
+            s.Path = text.Copy(take.Path)
+            s.SourceOffset = take.Offset
+            s.ActiveTake = index
+            s.rendered = .None
+        })
+    }
+
+    fn Duplicate(self) Clip {
+        var data Option<ClipData> = .None
+        self.State.Edit(fn(&s ClipData) void capture(&data) {
+            data = .Some(ClipData {
+                Id = randomId()
+                Name = text.Copy(s.Name)
+                Path = text.Copy(s.Path)
+                Source = s.Source.Clone()
+                SourceOffset = s.SourceOffset
+                Length = s.Length
+                Position = s.Position
+                GainDb = s.GainDb
+                FadeIn = s.FadeIn
+                FadeOut = s.FadeOut
+                FadeInCurve = s.FadeInCurve
+                FadeOutCurve = s.FadeOutCurve
+                Stretch = s.Stretch
+                Pitch = s.Pitch
+                Muted = s.Muted
+                Role = text.Copy(s.Role)
+                Takes = col.CloneVec(s.Takes)
+                ActiveTake = s.ActiveTake
+                rendered = .None
+                renderedKey = ""
+            })
+        })
+        match data {
+            Some(fresh): Clip { State = Hold<ClipData>($fresh) Rack = self.Rack.Copy() }
+            None: panic("empty clip")
+        }
+    }
+}
+
+fn NewClip(source PcmSource, path String, position i64) Clip {
+    const name = baseName(path)
+    const shown = i18n.Tr("Clip") if text.IsEmpty(name) else name
+    Clip {
+        State = Hold<ClipData>(ClipData {
+            Id = randomId()
+            Name = shown
+            Path = text.Copy(path)
+            Source = source.Clone()
+            SourceOffset = 0
+            Length = source.Frames
+            Position = position
+            GainDb = 0.0
+            FadeIn = 0
+            FadeOut = 0
+            FadeInCurve = 2
+            FadeOutCurve = 2
+            Stretch = 1.0
+            Pitch = 0.0
+            Muted = false
+            Role = ""
+            Takes = col.NewVec<Take>()
+            ActiveTake = -1
+            rendered = .None
+            renderedKey = ""
+        })
+        Rack = NewEffectRack(source.Rate, source.Channels)
+    }
+}
+
+struct TrackData {
+    Id String
+    Name String
+    Kind TrackKind
+    Channels i32
+    Clips col.Vec<Clip>
+    VolumeDb f64
+    Pan f64
+    Azimuth f64
+    Spread f64
+    Lfe f64
+    Mute bool
+    Solo bool
+    Armed bool
+    Monitor bool
+    Input String
+    Output String
+    Sends col.Vec<Send>
+    Lanes col.Vec<AutomationLane>
+    Automation AutomationMode
+    Role String
+    Duck bool
+    DuckDb f64
+    Color String
+    Video col.Vec<VideoSegment>
+
+    fn laneIndex(self, target String) i32 {
+        var found = -1
+        self.Lanes.Each(fn(index i32, lane AutomationLane) void capture(&found, target) {
+            if found < 0 && text.Equal(lane.Target, target) {
+                found = index
+            }
+        })
+        found
+    }
+}
+
+/// A row of the session. Copies of the handle reach the same track.
+struct Track implements col.Cloner<Track> {
+    State Held<TrackData>
+    Rack EffectRack
+
+    fn Clone(self) Track { Track { State = self.State.Clone() Rack = self.Rack.Clone() } }
+
+    fn Same(self, other Track) bool { self.State.Same(other.State) }
+
+    fn Key(self) u64 { self.State.Id }
+
+    fn Id(self) String { Look<TrackData, String>(self.State, fn(s TrackData) String { text.Copy(s.Id) }) }
+
+    fn SetId(self, value String) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Id = text.Copy(value) })
+    }
+
+    fn Name(self) String { Look<TrackData, String>(self.State, fn(s TrackData) String { text.Copy(s.Name) }) }
+
+    fn SetName(self, value String) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Name = text.Copy(value) })
+    }
+
+    fn Kind(self) TrackKind { Look<TrackData, TrackKind>(self.State, fn(s TrackData) TrackKind { s.Kind }) }
+
+    fn SetKind(self, value TrackKind) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Kind = value })
+    }
+
+    fn Channels(self) i32 { Look<TrackData, i32>(self.State, fn(s TrackData) i32 { s.Channels }) }
+
+    fn SetChannels(self, value i32) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Channels = value })
+    }
+
+    fn VolumeDb(self) f64 { Look<TrackData, f64>(self.State, fn(s TrackData) f64 { s.VolumeDb }) }
+
+    fn SetVolumeDb(self, value f64) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.VolumeDb = value })
+    }
+
+    fn Pan(self) f64 { Look<TrackData, f64>(self.State, fn(s TrackData) f64 { s.Pan }) }
+
+    fn SetPan(self, value f64) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Pan = value })
+    }
+
+    fn Azimuth(self) f64 { Look<TrackData, f64>(self.State, fn(s TrackData) f64 { s.Azimuth }) }
+
+    fn SetAzimuth(self, value f64) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Azimuth = value })
+    }
+
+    fn Spread(self) f64 { Look<TrackData, f64>(self.State, fn(s TrackData) f64 { s.Spread }) }
+
+    fn SetSpread(self, value f64) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Spread = value })
+    }
+
+    fn Lfe(self) f64 { Look<TrackData, f64>(self.State, fn(s TrackData) f64 { s.Lfe }) }
+
+    fn SetLfe(self, value f64) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Lfe = value })
+    }
+
+    fn Mute(self) bool { Look<TrackData, bool>(self.State, fn(s TrackData) bool { s.Mute }) }
+
+    fn SetMute(self, value bool) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Mute = value })
+    }
+
+    fn Solo(self) bool { Look<TrackData, bool>(self.State, fn(s TrackData) bool { s.Solo }) }
+
+    fn SetSolo(self, value bool) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Solo = value })
+    }
+
+    fn Armed(self) bool { Look<TrackData, bool>(self.State, fn(s TrackData) bool { s.Armed }) }
+
+    fn SetArmed(self, value bool) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Armed = value })
+    }
+
+    fn Monitor(self) bool { Look<TrackData, bool>(self.State, fn(s TrackData) bool { s.Monitor }) }
+
+    fn SetMonitor(self, value bool) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Monitor = value })
+    }
+
+    fn Input(self) String { Look<TrackData, String>(self.State, fn(s TrackData) String { text.Copy(s.Input) }) }
+
+    fn SetInput(self, value String) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Input = text.Copy(value) })
+    }
+
+    fn Output(self) String { Look<TrackData, String>(self.State, fn(s TrackData) String { text.Copy(s.Output) }) }
+
+    fn SetOutput(self, value String) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Output = text.Copy(value) })
+    }
+
+    fn Automation(self) AutomationMode { Look<TrackData, AutomationMode>(self.State, fn(s TrackData) AutomationMode { s.Automation }) }
+
+    fn SetAutomation(self, value AutomationMode) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Automation = value })
+    }
+
+    fn Role(self) String { Look<TrackData, String>(self.State, fn(s TrackData) String { text.Copy(s.Role) }) }
+
+    fn SetRole(self, value String) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Role = text.Copy(value) })
+    }
+
+    fn Duck(self) bool { Look<TrackData, bool>(self.State, fn(s TrackData) bool { s.Duck }) }
+
+    fn SetDuck(self, value bool) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Duck = value })
+    }
+
+    fn DuckDb(self) f64 { Look<TrackData, f64>(self.State, fn(s TrackData) f64 { s.DuckDb }) }
+
+    fn SetDuckDb(self, value f64) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.DuckDb = value })
+    }
+
+    fn Color(self) String { Look<TrackData, String>(self.State, fn(s TrackData) String { text.Copy(s.Color) }) }
+
+    fn SetColor(self, value String) void {
+        self.State.Edit(fn(&s TrackData) void capture(value) { s.Color = text.Copy(value) })
+    }
+
+    fn ClipVec(self) col.Vec<Clip> {
+        Look<TrackData, col.Vec<Clip>>(self.State, fn(s TrackData) col.Vec<Clip> { col.CloneVec(s.Clips) })
+    }
+
+    fn AddClip(self, clip Clip) void {
+        self.State.Edit(fn(&s TrackData) void capture(clip) { s.Clips.Push(clip.Clone()) })
+    }
+
+    fn SetClips(self, clips col.Vec<Clip>) void {
+        self.State.Edit(fn(&s TrackData) void capture(clips) { s.Clips = col.CloneVec(clips) })
+    }
+
+    fn RemoveClip(self, clip Clip) bool {
+        var found = -1
+        self.State.Edit(fn(&s TrackData) void capture(clip, &found) {
+            s.Clips.Each(fn(index i32, known Clip) void capture(clip, &found) {
+                if known.Same(clip) {
+                    found = index
+                }
+            })
+            if found >= 0 {
+                discard s.Clips.RemoveAt(found)
+            }
+        })
+        found >= 0
+    }
+
+    fn SendVec(self) col.Vec<Send> {
+        Look<TrackData, col.Vec<Send>>(self.State, fn(s TrackData) col.Vec<Send> { col.CloneVec(s.Sends) })
+    }
+
+    fn SetSends(self, sends col.Vec<Send>) void {
+        self.State.Edit(fn(&s TrackData) void capture(sends) { s.Sends = col.CloneVec(sends) })
+    }
+
+    fn AddSend(self, send Send) void {
+        self.State.Edit(fn(&s TrackData) void capture(send) { s.Sends.Push(send.Clone()) })
+    }
+
+    fn EditSend(self, index i32, change fn(&Send) void) void {
+        self.State.Edit(fn(&s TrackData) void capture(index, change) {
+            if index >= 0 && index < s.Sends.Len() {
+                s.Sends.Edit(index, change)
+            }
+        })
+    }
+
+    fn VideoVec(self) col.Vec<VideoSegment> {
+        Look<TrackData, col.Vec<VideoSegment>>(self.State, fn(s TrackData) col.Vec<VideoSegment> { col.CloneVec(s.Video) })
+    }
+
+    fn AddVideo(self, segment VideoSegment) void {
+        self.State.Edit(fn(&s TrackData) void capture(segment) { s.Video.Push(segment.Clone()) })
+    }
+
+    fn LaneVec(self) col.Vec<AutomationLane> {
+        Look<TrackData, col.Vec<AutomationLane>>(self.State, fn(s TrackData) col.Vec<AutomationLane> { col.CloneVec(s.Lanes) })
+    }
+
+    fn FindLane(self, target String) Option<AutomationLane> {
+        Look<TrackData, Option<AutomationLane>>(self.State, fn(s TrackData) Option<AutomationLane> capture(target) {
+            const index = s.laneIndex(target)
+            if index < 0 return .None
+            .Some(col.At(s.Lanes, index))
+        })
+    }
+
+    /// Changes the lane of a control, adding it when it is missing.
+    fn EditLane(self, target String, change fn(&AutomationLane) void) void {
+        self.State.Edit(fn(&s TrackData) void capture(target, change) {
+            var index = s.laneIndex(target)
+            if index < 0 {
+                var lane = NewAutomationLane(target)
+                if text.Equal(target, "volume") {
+                    lane.Fallback = s.VolumeDb
+                }
+                s.Lanes.Push($lane)
+                index = s.Lanes.Len() - 1
+            }
+            s.Lanes.Edit(index, change)
+        })
+    }
+
+    fn AddLane(self, target String) void { self.EditLane(target, fn(&lane AutomationLane) void { discard lane.Visible }) }
+
+    fn SetLanes(self, lanes col.Vec<AutomationLane>) void {
+        self.State.Edit(fn(&s TrackData) void capture(lanes) { s.Lanes = col.CloneVec(lanes) })
+    }
+
+    fn End(self) i64 {
+        var last i64 = 0
+        self.ClipVec().Each(fn(index i32, clip Clip) void capture(&last) {
+            discard index
+            last = maxWide(last, clip.End())
+        })
+        last
+    }
+
+    fn SortClips(self) void {
+        self.State.Edit(fn(&s TrackData) void {
+            s.Clips.Sort(fn(a Clip, b Clip) i32 { compareFrames(a.Position(), b.Position()) })
+        })
+    }
+
+    /// Topmost clip under a frame.
+    fn ClipAt(self, frame i64) Option<Clip> {
+        var found Option<Clip> = .None
+        self.ClipVec().Each(fn(index i32, clip Clip) void capture(&found, frame) {
+            discard index
+            if frame >= clip.Position() && frame < clip.End() {
+                found = .Some(clip.Clone())
+            }
+        })
+        found
+    }
+}
+
+fn NewTrack(name String, kind TrackKind, channels i32, rate i32) Track {
+    Track {
+        State = Hold<TrackData>(TrackData {
+            Id = randomId()
+            Name = text.Copy(name)
+            Kind = kind
+            Channels = channels
+            Clips = col.NewVec<Clip>()
+            VolumeDb = 0.0
+            Pan = 0.0
+            Azimuth = 0.0
+            Spread = 0.0
+            Lfe = 0.0
+            Mute = false
+            Solo = false
+            Armed = false
+            Monitor = false
+            Input = ""
+            Output = "master"
+            Sends = col.NewVec<Send>()
+            Lanes = col.NewVec<AutomationLane>()
+            Automation = .Read
+            Role = ""
+            Duck = false
+            DuckDb = -15.0
+            Color = "#3584e4"
+            Video = col.NewVec<VideoSegment>()
+        })
+        Rack = NewEffectRack(rate, channels)
+    }
+}
+
+/// A sound file a session uses.
+struct poolEntry implements col.Cloner<poolEntry> {
+    id String
+    source PcmSource
+    path String
+
+    fn Clone(self) poolEntry { poolEntry { id = text.Copy(self.id) source = self.source.Clone() path = text.Copy(self.path) } }
+}
+
+struct SessionData {
+    Path String
+    Title String
+    Rate i32
+    Channels i32
+    Tracks col.Vec<Track>
+    Tempo f64
+    BeatsPerBar i32
+    Metronome bool
+    SnapToGrid bool
+    Markers col.Vec<Marker>
+    Metadata Metadata
+    Modified bool
+    Template String
+    LoudnessTarget f64
+    History col.Vec<String>
+    HistoryLabels col.Vec<String>
+    HistoryIndex i32
+    Transcript String
+    pool col.Vec<poolEntry>
+    changed Signal
+    structureChanged Signal
+
+    fn drop(&self) void {
+        self.changed.Close()
+        self.structureChanged.Close()
+    }
+}
+
+/// A multitrack project. Copies of the handle reach the same session.
+struct Session implements col.Cloner<Session> {
+    State Held<SessionData>
+    Master Track
+    Mixer SessionMixer
+    Changed Signal
+    StructureChanged Signal
+
+    fn Clone(self) Session {
+        Session {
+            State = self.State.Clone()
+            Master = self.Master.Clone()
+            Mixer = self.Mixer.Clone()
+            Changed = self.Changed
+            StructureChanged = self.StructureChanged
+        }
+    }
+
+    fn Same(self, other Session) bool { self.State.Same(other.State) }
+
+    fn Key(self) u64 { self.State.Id }
+
+    fn Path(self) String { Look<SessionData, String>(self.State, fn(s SessionData) String { text.Copy(s.Path) }) }
+
+    fn SetPath(self, value String) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Path = text.Copy(value) })
+    }
+
+    fn Title(self) String { Look<SessionData, String>(self.State, fn(s SessionData) String { text.Copy(s.Title) }) }
+
+    fn SetTitle(self, value String) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Title = text.Copy(value) })
+    }
+
+    fn Rate(self) i32 { Look<SessionData, i32>(self.State, fn(s SessionData) i32 { s.Rate }) }
+
+    fn SetRate(self, value i32) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Rate = value })
+    }
+
+    fn Channels(self) i32 { Look<SessionData, i32>(self.State, fn(s SessionData) i32 { s.Channels }) }
+
+    fn SetChannels(self, value i32) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Channels = value })
+    }
+
+    fn Tempo(self) f64 { Look<SessionData, f64>(self.State, fn(s SessionData) f64 { s.Tempo }) }
+
+    fn SetTempo(self, value f64) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Tempo = value })
+    }
+
+    fn BeatsPerBar(self) i32 { Look<SessionData, i32>(self.State, fn(s SessionData) i32 { s.BeatsPerBar }) }
+
+    fn SetBeatsPerBar(self, value i32) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.BeatsPerBar = value })
+    }
+
+    fn Metronome(self) bool { Look<SessionData, bool>(self.State, fn(s SessionData) bool { s.Metronome }) }
+
+    fn SetMetronome(self, value bool) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Metronome = value })
+    }
+
+    fn SnapToGrid(self) bool { Look<SessionData, bool>(self.State, fn(s SessionData) bool { s.SnapToGrid }) }
+
+    fn SetSnapToGrid(self, value bool) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.SnapToGrid = value })
+    }
+
+    fn Modified(self) bool { Look<SessionData, bool>(self.State, fn(s SessionData) bool { s.Modified }) }
+
+    fn SetModified(self, value bool) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Modified = value })
+    }
+
+    fn Template(self) String { Look<SessionData, String>(self.State, fn(s SessionData) String { text.Copy(s.Template) }) }
+
+    fn SetTemplate(self, value String) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Template = text.Copy(value) })
+    }
+
+    fn LoudnessTarget(self) f64 { Look<SessionData, f64>(self.State, fn(s SessionData) f64 { s.LoudnessTarget }) }
+
+    fn SetLoudnessTarget(self, value f64) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.LoudnessTarget = value })
+    }
+
+    fn Transcript(self) String { Look<SessionData, String>(self.State, fn(s SessionData) String { text.Copy(s.Transcript) }) }
+
+    fn SetTranscript(self, value String) void {
+        self.State.Edit(fn(&s SessionData) void capture(value) { s.Transcript = text.Copy(value) })
+    }
+
+    fn Metadata(self) Metadata { Look<SessionData, Metadata>(self.State, fn(s SessionData) Metadata { s.Metadata.Copy() }) }
+
+    fn SetMetadata(self, metadata Metadata) void {
+        self.State.Edit(fn(&s SessionData) void capture(metadata) { s.Metadata = metadata.Copy() })
+    }
+
+    fn MarkerVec(self) col.Vec<Marker> {
+        Look<SessionData, col.Vec<Marker>>(self.State, fn(s SessionData) col.Vec<Marker> { col.CloneVec(s.Markers) })
+    }
+
+    fn SetMarkers(self, markers col.Vec<Marker>) void {
+        self.State.Edit(fn(&s SessionData) void capture(markers) { s.Markers = col.CloneVec(markers) })
+    }
+
+    fn TrackVec(self) col.Vec<Track> {
+        Look<SessionData, col.Vec<Track>>(self.State, fn(s SessionData) col.Vec<Track> { col.CloneVec(s.Tracks) })
+    }
+
+    fn SetTracks(self, tracks col.Vec<Track>) void {
+        self.State.Edit(fn(&s SessionData) void capture(tracks) { s.Tracks = col.CloneVec(tracks) })
+    }
+
+    fn TrackAt(self, index i32) Track { col.At(self.TrackVec(), index) }
+
+    fn TrackIndex(self, wanted Track) i32 {
+        var found = -1
+        self.TrackVec().Each(fn(index i32, track Track) void capture(&found, wanted) {
+            if track.Same(wanted) {
+                found = index
+            }
+        })
+        found
+    }
+
+    fn Length(self) i64 {
+        var last i64 = 0
+        self.TrackVec().Each(fn(index i32, track Track) void capture(&last) {
+            discard index
+            if track.Kind() == .Audio {
+                last = maxWide(last, track.End())
+            }
+        })
+        last
+    }
+
+    /// Adds a track; zero channels picks the usual number for its kind.
+    fn AddTrack(self, name String, kind TrackKind, channels i32) Track {
+        var count = 2
+        if kind == .Bus {
+            count = self.Channels()
+        }
+        if channels > 0 {
+            count = channels
+        }
+        const track = NewTrack(name, kind, count, self.Rate())
+        const colors = ["#3584e4", "#2ec27e", "#e5a50a", "#c061cb", "#e66100", "#1c71d8", "#26a269", "#a51d2d"]
+        track.SetColor(colors[asSize(wide(self.TrackVec().Len() % 8))])
+        self.State.Edit(fn(&s SessionData) void capture(track) { s.Tracks.Push(track.Clone()) })
+        self.StructureChanged.Emit()
+        track
+    }
+
+    fn FindTrack(self, id String) Option<Track> {
+        if text.Equal(id, "master") return .Some(self.Master.Clone())
+        self.firstTrack(fn(track Track) bool capture(id) { text.Equal(track.Id(), id) })
+    }
+
+    fn firstTrack(self, wanted fn(Track) bool) Option<Track> {
+        var found Option<Track> = .None
+        self.TrackVec().Each(fn(index i32, track Track) void capture(&found, wanted) {
+            discard index
+            if found.IsNone() && wanted(track) {
+                found = .Some(track.Clone())
+            }
+        })
+        found
+    }
+
+    fn BusVec(self) col.Vec<Track> {
+        var list = col.NewVec<Track>()
+        self.TrackVec().Each(fn(index i32, track Track) void capture(&list) {
+            discard index
+            if track.Kind() == .Bus {
+                list.Push(track.Clone())
+            }
+        })
+        list
+    }
+
+    fn VideoTrack(self) Option<Track> { self.firstTrack(fn(track Track) bool { track.Kind() == .Video }) }
+
+    fn AddClip(self, track Track, source PcmSource, path String, position i64) Clip {
+        const clip = NewClip(source, path, position)
+        clip.Rack.Configure(self.Rate(), source.Channels)
+        track.AddClip(clip)
+        track.SortClips()
+        clip
+    }
+
+    fn GridFrames(self) i64 { num.Int64(num.Real(self.Rate()) * 60.0 / self.Tempo()) }
+
+    fn Snap(self, frame i64) i64 {
+        if !self.SnapToGrid() return frame
+        const grid = self.GridFrames()
+        ((frame + grid / 2) / grid) * grid
+    }
+
+    fn LabelVec(self) col.Vec<String> {
+        Look<SessionData, col.Vec<String>>(self.State, fn(s SessionData) col.Vec<String> { col.CloneTexts(s.HistoryLabels) })
+    }
+
+    fn StateVec(self) col.Vec<String> {
+        Look<SessionData, col.Vec<String>>(self.State, fn(s SessionData) col.Vec<String> { col.CloneTexts(s.History) })
+    }
+
+    fn HistoryIndex(self) i32 { Look<SessionData, i32>(self.State, fn(s SessionData) i32 { s.HistoryIndex }) }
+
+    fn Checkpoint(self, label String) void {
+        const saved = SessionText(self)
+        self.State.Edit(fn(&s SessionData) void capture(label, saved) {
+            s.History.Truncate(s.HistoryIndex + 1)
+            s.HistoryLabels.Truncate(s.HistoryIndex + 1)
+            s.History.Push(text.Copy(saved))
+            s.HistoryLabels.Push(text.Copy(label))
+            s.HistoryIndex = s.History.Len() - 1
+            if s.History.Len() > 1 {
+                s.Modified = true
+            }
+        })
+    }
+
+    fn CanUndo(self) bool { self.HistoryIndex() > 0 }
+
+    fn CanRedo(self) bool {
+        Look<SessionData, bool>(self.State, fn(s SessionData) bool { s.HistoryIndex < s.History.Len() - 1 })
+    }
+
+    fn RestoreHistory(self, states col.Vec<String>, labels col.Vec<String>, index i32) void {
+        self.State.Edit(fn(&s SessionData) void capture(states, labels, index) {
+            s.History = col.CloneTexts(states)
+            s.HistoryLabels = col.CloneTexts(labels)
+            s.HistoryIndex = num.ClampInt(index, -1, s.History.Len() - 1)
+        })
+    }
+
+    fn Restore(self, index i32) void {
+        const states = self.StateVec()
+        if index < 0 || index >= states.Len() return
+        restoreSession(self, col.TextAt(states, index))
+        self.State.Edit(fn(&s SessionData) void capture(index) {
+            s.HistoryIndex = index
+            s.Modified = true
+        })
+        self.StructureChanged.Emit()
+        self.Changed.Emit()
+    }
+
+    fn Undo(self) void {
+        if self.CanUndo() {
+            self.Restore(self.HistoryIndex() - 1)
+        }
+    }
+
+    fn Redo(self) void {
+        if self.CanRedo() {
+            self.Restore(self.HistoryIndex() + 1)
+        }
+    }
+
+    fn AnySolo(self) bool { !self.firstTrack(fn(track Track) bool { track.Solo() }).IsNone() }
+
+    fn ClearTracks(self) void { self.SetTracks(col.NewVec<Track>()) }
+}
+
+fn NewSession(rate i32, channels i32) Session {
+    const changed = NewSignal()
+    const structure = NewSignal()
+    const master = NewTrack(i18n.Tr("Master"), .Bus, channels, rate)
+    master.SetId("master")
+    master.SetOutput("")
+    const state = Hold<SessionData>(SessionData {
+        Path = ""
+        Title = ""
+        Rate = rate
+        Channels = channels
+        Tracks = col.NewVec<Track>()
+        Tempo = 120.0
+        BeatsPerBar = 4
+        Metronome = false
+        SnapToGrid = false
+        Markers = col.NewVec<Marker>()
+        Metadata = NewMetadata()
+        Modified = false
+        Template = ""
+        LoudnessTarget = -16.0
+        History = col.NewVec<String>()
+        HistoryLabels = col.NewVec<String>()
+        HistoryIndex = -1
+        Transcript = ""
+        pool = col.NewVec<poolEntry>()
+        changed = changed
+        structureChanged = structure
+    })
+    const mixer = newSessionMixer(state, master)
+    Session { State = state Master = master Mixer = mixer Changed = changed StructureChanged = structure }
+}

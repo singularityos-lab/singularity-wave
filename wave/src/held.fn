@@ -1,0 +1,104 @@
+package wave
+
+import std.shared as shared
+
+extern c fn lockNew() *void as wave_lock_new
+extern c fn lockEnter(lock *void) void as wave_lock_enter
+extern c fn lockLeave(lock *void) void as wave_lock_leave
+extern c fn lockFree(lock *void) void as wave_lock_free
+
+/// Serializes the threads that reach one shared value.
+struct Lock {
+    handle *void
+
+    fn Enter(self) void {
+        // SAFETY: the mutex lives as long as this owner.
+        unsafe { lockEnter(self.handle) }
+    }
+
+    fn Leave(self) void {
+        // SAFETY: the mutex lives as long as this owner and this thread entered it.
+        unsafe { lockLeave(self.handle) }
+    }
+
+    fn drop(&self) void {
+        // SAFETY: nobody holds the mutex when its owner goes.
+        unsafe { lockFree(self.handle) }
+    }
+}
+
+fn NewLock() Lock {
+    // SAFETY: creating a mutex has no preconditions.
+    unsafe {
+        const handle = lockNew()
+        if isNull(handle) {
+            panic("out of memory for a lock")
+        }
+        return Lock { handle = handle }
+    }
+}
+
+/// Reference to a value that the interface and the audio threads share, or to none.
+struct Held<T> {
+    Id u64
+    inner Option<shared.Shared<fn(fn(&T) void) void>>
+
+    /// Returns another reference to the same value.
+    fn Clone(self) Held<T> {
+        var inner Option<shared.Shared<fn(fn(&T) void) void>> = .None
+        Peek(self.inner, fn(known shared.Shared<fn(fn(&T) void) void>) void capture(&inner) { inner = .Some(known.Clone()) })
+        Held<T> { Id = self.Id inner = inner }
+    }
+
+    /// Tells whether both references reach the same value.
+    fn Same(self, other Held<T>) bool {
+        self.Id == other.Id
+    }
+
+    /// Tells whether this reference reaches nothing.
+    fn IsNull(self) bool { self.Id == 0 }
+
+    /// Runs a change on the value while no other thread can reach it.
+    fn Edit(self, change fn(&T) void) void {
+        if self.Id == 0 { panic("null reference") }
+        Peek(self.inner, fn(known shared.Shared<fn(fn(&T) void) void>) void capture(change) {
+            known.With(fn(run fn(fn(&T) void) void) void capture(change) { run(change) })
+        })
+    }
+}
+
+/// A value that one thread leaves and another takes.
+struct placed<T> {
+    value Option<T>
+}
+
+extern c fn nextId() u64 as wave_next_id
+
+/// Shares a value between threads.
+fn Hold<T>($value T) Held<T> {
+    const lock = NewLock()
+    const body = fn(change fn(&T) void) void capture(var $value) {
+        change(&value)
+    }
+    const guarded = fn(change fn(&T) void) void capture($lock, $body) {
+        lock.Enter()
+        body(change)
+        lock.Leave()
+    }
+    Held<T> { Id = nextId() inner = .Some(shared.New<fn(fn(&T) void) void>($guarded)) }
+}
+
+/// The reference to nothing.
+fn Nothing<T>() Held<T> { Held<T> { Id = 0 inner = .None } }
+
+/// Reads something out of a shared value.
+fn Look<T, R>(held Held<T>, read fn(T) R) R {
+    var found Option<R> = .None
+    held.Edit(fn(&value T) void capture(&found, read) {
+        found = .Some(read(value))
+    })
+    match found {
+        Some(result): result
+        None: panic("empty look")
+    }
+}

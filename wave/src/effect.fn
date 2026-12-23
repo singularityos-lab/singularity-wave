@@ -1,0 +1,345 @@
+package wave
+
+import reals
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import std.json as tree
+import std.text as text
+
+/// A value the user can turn on an effect.
+struct EffectParam implements col.Cloner<EffectParam> {
+    Id String
+    Label String
+    Min f64
+    Max f64
+    Fallback f64
+    Unit String
+    Toggle bool
+    Logarithmic bool
+    Choices col.Vec<String>
+    Value f64
+
+    fn Clone(self) EffectParam {
+        EffectParam {
+            Id = text.Copy(self.Id)
+            Label = text.Copy(self.Label)
+            Min = self.Min
+            Max = self.Max
+            Fallback = self.Fallback
+            Unit = text.Copy(self.Unit)
+            Toggle = self.Toggle
+            Logarithmic = self.Logarithmic
+            Choices = col.CloneTexts(self.Choices)
+            Value = self.Value
+        }
+    }
+
+    fn FormatValue(self, value f64) String {
+        if self.Toggle {
+            if value >= 0.5 return i18n.Tr("On")
+            return i18n.Tr("Off")
+        }
+        if self.Choices.Len() > 0 {
+            return col.TextAt(self.Choices, num.ClampInt(num.RoundInt(value), 0, self.Choices.Len() - 1))
+        }
+        const size = reals.Abs(value)
+        var decimals u32 = 2
+        if size >= 10.0 {
+            decimals = 1
+        }
+        if size >= 100.0 {
+            decimals = 0
+        }
+        const digits = num.Fixed(value, decimals)
+        if text.IsEmpty(self.Unit) return digits
+        digits + " " + self.Unit
+    }
+}
+
+/// Everything one effect keeps.
+struct effectState {
+    kind String
+    bypass bool
+    rate i32
+    channels i32
+    params col.Vec<EffectParam>
+    engine Option<dspEngine>
+    impulse impulseState
+    profile Option<Samples>
+    plugin Option<pluginState>
+    reduction f64
+    changed Signal
+    crashed Signal
+
+    fn param(&self, id String, $label String, low f64, high f64, fallback f64, unit String) void {
+        self.params.Push(EffectParam {
+            Id = text.Copy(id)
+            Label = label
+            Min = low
+            Max = high
+            Fallback = fallback
+            Unit = text.Copy(unit)
+            Toggle = false
+            Logarithmic = false
+            Choices = col.NewVec<String>()
+            Value = fallback
+        })
+    }
+
+    fn logarithmic(&self) void {
+        self.params.Edit(self.params.Len() - 1, fn(&p EffectParam) void { p.Logarithmic = true })
+    }
+
+    fn toggle(&self, id String, $label String, fallback bool) void {
+        self.param(id, $label, 0.0, 1.0, num.Real(flagOf(fallback)), "")
+        self.params.Edit(self.params.Len() - 1, fn(&p EffectParam) void { p.Toggle = true })
+    }
+
+    fn choice(&self, id String, $label String, $choices col.Vec<String>, fallback i32) void {
+        self.param(id, $label, 0.0, num.Real(choices.Len() - 1), num.Real(fallback), "")
+        var held = choices
+        self.params.Edit(self.params.Len() - 1, fn(&p EffectParam) void capture(&held) {
+            p.Choices = replace held with col.NewVec<String>()
+        })
+    }
+
+    fn indexOf(self, id String) i32 {
+        var found = -1
+        self.params.Each(fn(index i32, p EffectParam) void capture(&found, id) {
+            if found < 0 && text.Equal(p.Id, id) {
+                found = index
+            }
+        })
+        found
+    }
+
+    fn has(self, id String) bool { self.indexOf(id) >= 0 }
+
+    fn valueAt(self, index i32) f64 {
+        var value = 0.0
+        self.params.Visit(index, fn(p EffectParam) void capture(&value) { value = p.Value })
+        value
+    }
+
+    fn value(self, id String) f64 {
+        const index = self.indexOf(id)
+        if index < 0 return 0.0
+        self.valueAt(index)
+    }
+
+    fn on(self, id String) bool { self.value(id) >= 0.5 }
+
+    /// Stores a value as it is; tells whether it changed.
+    fn store(&self, index i32, value f64) bool {
+        if self.valueAt(index) == value return false
+        self.params.Edit(index, fn(&p EffectParam) void capture(value) { p.Value = value })
+        true
+    }
+
+    fn clamped(self, index i32, value f64) f64 {
+        var result = value
+        self.params.Visit(index, fn(p EffectParam) void capture(&result, value) { result = num.Clamp(value, p.Min, p.Max) })
+        result
+    }
+
+    fn drop(&self) void {
+        self.changed.Close()
+        self.crashed.Close()
+    }
+}
+
+/// One processor of a rack. Copies of the handle reach the same effect.
+struct Effect implements col.Cloner<Effect> {
+    state Held<effectState>
+    Changed Signal
+    Crashed Signal
+
+    fn Clone(self) Effect {
+        Effect { state = self.state.Clone() Changed = self.Changed Crashed = self.Crashed }
+    }
+
+    fn Same(self, other Effect) bool { self.state.Same(other.state) }
+
+    fn Key(self) u64 { self.state.Id }
+
+    fn Kind(self) String {
+        Look<effectState, String>(self.state, fn(s effectState) String { text.Copy(s.kind) })
+    }
+
+    fn IsKind(self, kind String) bool {
+        Look<effectState, bool>(self.state, fn(s effectState) bool capture(kind) { text.Equal(s.kind, kind) })
+    }
+
+    fn Title(self) String {
+        Look<effectState, String>(self.state, fn(s effectState) String { effectTitle(s) })
+    }
+
+    fn Bypass(self) bool {
+        Look<effectState, bool>(self.state, fn(s effectState) bool { s.bypass })
+    }
+
+    fn SetBypass(self, bypass bool) void {
+        var turned = false
+        self.state.Edit(fn(&s effectState) void capture(bypass, &turned) {
+            turned = s.bypass != bypass
+            s.bypass = bypass
+        })
+        if turned {
+            self.Changed.Emit()
+        }
+    }
+
+    fn Rate(self) i32 {
+        Look<effectState, i32>(self.state, fn(s effectState) i32 { s.rate })
+    }
+
+    fn Channels(self) i32 {
+        Look<effectState, i32>(self.state, fn(s effectState) i32 { s.channels })
+    }
+
+    fn ParamCount(self) i32 {
+        Look<effectState, i32>(self.state, fn(s effectState) i32 { s.params.Len() })
+    }
+
+    fn Param(self, index i32) EffectParam {
+        var found Option<EffectParam> = .None
+        self.state.Edit(fn(&s effectState) void capture(index, &found) {
+            s.params.Visit(index, fn(p EffectParam) void capture(&found) { found = .Some(p.Clone()) })
+        })
+        match found {
+            Some(param): param
+            None: panic("no such parameter")
+        }
+    }
+
+    fn Find(self, id String) i32 {
+        Look<effectState, i32>(self.state, fn(s effectState) i32 capture(id) { s.indexOf(id) })
+    }
+
+    fn Value(self, id String) f64 {
+        Look<effectState, f64>(self.state, fn(s effectState) f64 capture(id) { s.value(id) })
+    }
+
+    fn ValueAt(self, index i32) f64 {
+        Look<effectState, f64>(self.state, fn(s effectState) f64 capture(index) { s.valueAt(index) })
+    }
+
+    /// Sets a value by name, held to its range.
+    fn SetValue(self, id String, value f64) void {
+        const index = self.Find(id)
+        if index < 0 return
+        if self.ValueAt(index) == value return
+        self.SetValueAt(index, Look<effectState, f64>(self.state, fn(s effectState) f64 capture(index, value) { s.clamped(index, value) }))
+    }
+
+    fn SetValueAt(self, index i32, value f64) void {
+        if self.setQuietly(index, value) {
+            self.Changed.Emit()
+        }
+    }
+
+    /// Sets a value without telling anyone, as automation does while it plays.
+    fn setQuietly(self, index i32, value f64) bool {
+        var turned = false
+        self.state.Edit(fn(&s effectState) void capture(index, value, &turned) {
+            turned = s.store(index, value)
+            if turned {
+                updateEffect(&s)
+            }
+        })
+        turned
+    }
+
+    fn Prepare(self, rate i32, channels i32) void {
+        self.state.Edit(fn(&s effectState) void capture(rate, channels) { prepareEffect(&s, rate, channels) })
+    }
+
+    fn Reset(self) void {
+        self.state.Edit(fn(&s effectState) void { resetEffect(&s) })
+    }
+
+    fn Latency(self) i32 {
+        Look<effectState, i32>(self.state, fn(s effectState) i32 { effectLatency(s) })
+    }
+
+    /// Tells whether the effect needs the whole sound at once.
+    fn OfflineOnly(self) bool {
+        Look<effectState, bool>(self.state, fn(s effectState) bool { isRestoration(s.kind) })
+    }
+
+    fn Run(self, &buf Samples, frames i64) void {
+        if frames <= 0 return
+        self.state.Edit(fn(&s effectState) void capture(&buf, frames) {
+            if !s.bypass {
+                processEffect(&s, &buf, frames)
+            }
+        })
+    }
+
+    fn WriteJson(self, &writer js.Writer) void {
+        self.state.Edit(fn(&s effectState) void capture(&writer) {
+            writer.BeginObject()
+            writeText(&writer, "kind", s.kind)
+            writeBool(&writer, "bypass", s.bypass)
+            writer.SetMemberName("params")
+            writer.BeginObject()
+            s.params.Each(fn(index i32, p EffectParam) void capture(&writer) {
+                discard index
+                writeReal(&writer, p.Id, p.Value)
+            })
+            writer.EndObject()
+            writeEffectExtras(&s, &writer)
+            writer.EndObject()
+        })
+    }
+
+    fn LoadJson(self, $source own tree.Object) void {
+        var object = source
+        if object.Len() == 0 return
+        match object.Take("bypass") {
+            Some(value): self.SetBypass(js.BoolOf(value))
+            None: {}
+        }
+        match js.TakeObject(&object, "params") {
+            Some(found): {
+                var values = found
+                var index = 0
+                const count = self.ParamCount()
+                while index < count {
+                    const param = self.Param(index)
+                    match values.Take(param.Id) {
+                        Some(value): self.SetValueAt(index, num.Clamp(js.DoubleOf(value), param.Min, param.Max))
+                        None: {}
+                    }
+                    index += 1
+                }
+            }
+            None: {}
+        }
+        loadEffectExtras(self, &object)
+    }
+}
+
+/// Makes an effect whose parameters a builder fills in.
+fn newEffect(kind String, build fn(&effectState) void) Effect {
+    const changed = NewSignal()
+    const crashed = NewSignal()
+    var state = effectState {
+        kind = text.Copy(kind)
+        bypass = false
+        rate = 48000
+        channels = 2
+        params = col.NewVec<EffectParam>()
+        engine = .None
+        impulse = noImpulse()
+        profile = .None
+        plugin = .None
+        reduction = 0.0
+        changed = changed
+        crashed = crashed
+    }
+    build(&state)
+    Effect { state = Hold<effectState>($state) Changed = changed Crashed = crashed }
+}

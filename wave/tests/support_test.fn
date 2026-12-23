@@ -1,0 +1,148 @@
+package wave
+
+import sinty.json as js
+import sinty.numeric as num
+import sit
+import sit.gio as gio
+import std.json as tree
+import std.text as text
+import texts
+
+/// Prints the label of a check that does not hold.
+fn check(holds bool, what String) bool {
+    if !holds {
+        warn("FAIL " + what)
+    }
+    holds
+}
+
+fn scratch(name String) String {
+    const base = joined(filled(gio.Getenv("WAVE_TEST_DIR"), joined(filled(gio.Getenv("TMPDIR"), "/tmp"), "wave-test")), "")
+    makeDirectories(base, 493)
+    discard gio.Setenv("XDG_CACHE_HOME", joined(base, "cache"), true)
+    discard gio.Setenv("XDG_DATA_HOME", joined(base, "data"), true)
+    joined(base, name)
+}
+
+fn turns(frequency f64, frame i64, rate i32) f64 { num.Sin(num.Pi() * 2.0 * frequency * realOf(frame) / num.Real(rate)) }
+
+fn sine(rate i32, channels i32, seconds f64, frequency f64, level f64) Samples {
+    const frames = num.Int64(seconds * num.Real(rate))
+    const lanes = wide(channels)
+    var buffer = NewFrames(frames, channels)
+    var frame i64 = 0
+    while frame < frames {
+        const value = level * turns(frequency, frame, rate)
+        var lane i64 = 0
+        while lane < lanes {
+            buffer.Set(frame * lanes + lane, value)
+            lane += 1
+        }
+        frame += 1
+    }
+    buffer
+}
+
+fn soundOf(buffer Samples, rate i32, channels i32) PcmSource {
+    match SourceFromSamples(buffer, rate, channels) {
+        Ok(source): source
+        Err(fault): panic(fault.Message)
+    }
+}
+
+fn testDocument(rate i32, channels i32, seconds f64, frequency f64) Document {
+    discard scratch("")
+    DocumentFromSource(soundOf(sine(rate, channels, seconds, frequency, 0.5), rate, channels), "test")
+}
+
+fn decoded(file String) DecodedMedia {
+    match DecodeFile(file, NewCancel(), NoProgress()) {
+        Ok(found): found
+        Err(fault): panic(file + ": " + fault.Message)
+    }
+}
+
+fn exported(source Renderable, file String, options ExportOptions) void {
+    match ExportFile(source, file, options, NewCancel(), NoProgress()) {
+        Ok: {}
+        Err(fault): panic(file + ": " + fault.Message)
+    }
+}
+
+fn worked(outcome Result<void, Fault>) bool {
+    match outcome {
+        Ok: true
+        Err(fault): check(false, fault.Message)
+    }
+}
+
+fn effectOf(kind String) Effect {
+    match CreateEffect(kind, false) {
+        Some(effect): effect
+        None: panic("no effect " + kind)
+    }
+}
+
+fn near(value f64, wanted f64, slack f64) bool { num.Abs(value - wanted) < slack }
+
+fn pitchOf(mono Samples, frames i32, rate i32) f64 {
+    // SAFETY: mono holds the frames.
+    unsafe { return f64.From(dspDetectPitch(mono.at(0), frames, rate)) }
+}
+
+/// The noise generator the sound tests share.
+struct noiseSeed {
+    state u64
+
+    fn next(&self) f64 {
+        self.state = (self.state * 1664525 + 1013904223) & 4294967295
+        num.RealOfUnsigned(self.state >> 8) / 8388608.0 - 1.0
+    }
+}
+
+/// Lets the interface loop run for a while.
+fn runLoop(ms u32) void {
+    const over = Hold<bool>(false)
+    const mark = over.Clone()
+    discard sit.AddTimeout(sit.PriorityDefault(), ms, fn() bool capture($mark) {
+        mark.Edit(fn(&place bool) void { place = true })
+        false
+    })
+    while !Look<bool, bool>(over, fn(place bool) bool { place }) {
+        discard sit.Iterate(true)
+    }
+}
+
+fn testSession() Session {
+    discard scratch("")
+    const session = NewSession(48000, 2)
+    const voice = session.AddTrack("Voice", .Audio, 1)
+    const music = session.AddTrack("Music", .Audio, 2)
+    discard session.AddClip(voice, soundOf(sine(48000, 1, 2.0, 440.0, 0.5), 48000, 1), "", 0)
+    discard session.AddClip(voice, soundOf(sine(48000, 1, 2.0, 660.0, 0.5), 48000, 1), "", 72000)
+    discard session.AddClip(music, soundOf(sine(48000, 2, 4.0, 220.0, 0.25), 48000, 2), "", 0)
+    session
+}
+
+fn rendered(session Session, start i64, frames i32) Samples {
+    var mix = NewFrames(wide(frames), session.Channels())
+    session.Mixer.Render(start, frames, &mix)
+    mix
+}
+
+fn clipOf(track Track, index i32) Clip {
+    var found Option<Clip> = .None
+    track.ClipVec().Visit(index, fn(clip Clip) void capture(&found) { found = .Some(clip.Clone()) })
+    match found {
+        Some(clip): clip
+        None: panic("no clip")
+    }
+}
+
+fn contains(value String, piece String) bool { !text.IsEmpty(texts.Cut(value, piece).After) }
+
+fn takeList(&object tree.Object, key String) Option<own tree.Array> { js.TakeArray(&object, key) }
+
+fn takeWord(&object tree.Object, key String) String { js.TakeText(&object, key, "") }
+
+fn takeFlag(&object tree.Object, key String) bool { js.TakeBool(&object, key, false) }

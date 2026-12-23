@@ -1,0 +1,789 @@
+package wave
+
+import sinty.collections as col
+import sinty.numeric as num
+import std.text as text
+import texts
+
+/// Levels of a strip after the last block.
+struct TrackMeter implements col.Cloner<TrackMeter> {
+    Peak Samples
+    Reduction f64
+
+    fn Clone(self) TrackMeter { TrackMeter { Peak = self.Peak.Copy() Reduction = self.Reduction } }
+}
+
+struct mixerState {
+    includeMetronome bool
+    onlyTrack String
+    skipMasterRack bool
+    meters col.Map<TrackMeter>
+    recorder Option<AutomationRecorder>
+    buffers col.Map<Samples>
+    expected i64
+}
+
+/// Turns the tracks of a session into sound.
+struct SessionMixer implements col.Cloner<SessionMixer> {
+    state Held<mixerState>
+    session Held<SessionData>
+    master Track
+    MasterMeter LiveMeter
+
+    fn Clone(self) SessionMixer {
+        SessionMixer {
+            state = self.state.Clone()
+            session = self.session.Clone()
+            master = self.master.Clone()
+            MasterMeter = self.MasterMeter.Clone()
+        }
+    }
+
+    fn IncludeMetronome(self) bool { Look<mixerState, bool>(self.state, fn(s mixerState) bool { s.includeMetronome }) }
+
+    fn SetIncludeMetronome(self, value bool) void {
+        self.state.Edit(fn(&s mixerState) void capture(value) { s.includeMetronome = value })
+    }
+
+    fn OnlyTrack(self) String { Look<mixerState, String>(self.state, fn(s mixerState) String { text.Copy(s.onlyTrack) }) }
+
+    /// Renders one track alone; an empty name renders them all.
+    fn SetOnlyTrack(self, id String) void {
+        self.state.Edit(fn(&s mixerState) void capture(id) { s.onlyTrack = text.Copy(id) })
+    }
+
+    fn SkipMasterRack(self) bool { Look<mixerState, bool>(self.state, fn(s mixerState) bool { s.skipMasterRack }) }
+
+    fn SetSkipMasterRack(self, value bool) void {
+        self.state.Edit(fn(&s mixerState) void capture(value) { s.skipMasterRack = value })
+    }
+
+    fn SetRecorder(self, recorder Option<AutomationRecorder>) void {
+        self.state.Edit(fn(&s mixerState) void capture(recorder) { s.recorder = cloneRecorder(recorder) })
+    }
+
+    fn Recorder(self) Option<AutomationRecorder> {
+        Look<mixerState, Option<AutomationRecorder>>(self.state, fn(s mixerState) Option<AutomationRecorder> { cloneRecorder(s.recorder) })
+    }
+
+    fn Meter(self, id String) Option<TrackMeter> {
+        var found Option<TrackMeter> = .None
+        self.state.Edit(fn(&s mixerState) void capture(&found, id) {
+            discard s.meters.Visit(id, fn(meter TrackMeter) void capture(&found) { found = .Some(meter.Clone()) })
+        })
+        found
+    }
+
+    fn tracks(self) col.Vec<Track> {
+        Look<SessionData, col.Vec<Track>>(self.session, fn(s SessionData) col.Vec<Track> { col.CloneVec(s.Tracks) })
+    }
+
+    fn rate(self) i32 { Look<SessionData, i32>(self.session, fn(s SessionData) i32 { s.Rate }) }
+
+    fn Reset(self) void {
+        const tracks = self.tracks()
+        const master = self.master.Clone()
+        self.state.Edit(fn(&s mixerState) void capture(tracks, master) {
+            tracks.Each(fn(index i32, track Track) void {
+                discard index
+                track.Rack.Reset()
+                track.ClipVec().Each(fn(place i32, clip Clip) void {
+                    discard place
+                    clip.Rack.Reset()
+                })
+            })
+            master.Rack.Reset()
+            s.expected = -1
+        })
+    }
+
+    fn Render(self, start i64, frames i32, &dest Samples) void {
+        const tracks = self.tracks()
+        const solo = anySolo(tracks)
+        const plan = mixPlan {
+            tracks = tracks
+            master = self.master.Clone()
+            start = start
+            frames = wide(frames)
+            rate = self.rate()
+            channels = Look<SessionData, i32>(self.session, fn(s SessionData) i32 { s.Channels })
+            solo = solo
+        }
+        self.state.Edit(fn(&s mixerState) void capture(plan, &dest) { s.render(plan, &dest) })
+        if self.IncludeMetronome() && Look<SessionData, bool>(self.session, fn(s SessionData) bool { s.Metronome }) {
+            const tempo = Look<SessionData, f64>(self.session, fn(s SessionData) f64 { s.Tempo })
+            const bar = Look<SessionData, i32>(self.session, fn(s SessionData) i32 { s.BeatsPerBar })
+            addClick(start, wide(frames), &dest, plan.channels, plan.rate, tempo, bar)
+        }
+        self.state.Edit(fn(&s mixerState) void capture(plan, &dest) { s.meterMaster(plan, dest) })
+    }
+
+    /// Makes the sound of every clip that needs it before playing.
+    fn PrepareClips(self) Result<void, Fault> {
+        var problem Option<Fault> = .None
+        self.tracks().Each(fn(index i32, track Track) void capture(&problem) {
+            discard index
+            track.ClipVec().Each(fn(place i32, clip Clip) void capture(&problem) {
+                discard place
+                if !problem.IsNone() return
+                match clip.PrepareRender() {
+                    Ok: {}
+                    Err(fault): { problem = .Some(fault) }
+                }
+            })
+        })
+        match problem {
+            Some(fault): .Err(fault)
+            None: .Ok
+        }
+    }
+}
+
+fn newSessionMixer(session Held<SessionData>, master Track) SessionMixer {
+    const rate = Look<SessionData, i32>(session, fn(s SessionData) i32 { s.Rate })
+    const channels = Look<SessionData, i32>(session, fn(s SessionData) i32 { s.Channels })
+    SessionMixer {
+        state = Hold<mixerState>(mixerState {
+            includeMetronome = false
+            onlyTrack = ""
+            skipMasterRack = false
+            meters = col.NewMap<TrackMeter>()
+            recorder = .None
+            buffers = col.NewMap<Samples>()
+            expected = -1
+        })
+        session = session.Clone()
+        master = master.Clone()
+        MasterMeter = NewLiveMeter(rate, channels)
+    }
+}
+
+fn anySolo(tracks col.Vec<Track>) bool {
+    var found = false
+    tracks.Each(fn(index i32, track Track) void capture(&found) {
+        discard index
+        if track.Solo() {
+            found = true
+        }
+    })
+    found
+}
+
+/// What one block of the mix needs to know.
+struct mixPlan {
+    tracks col.Vec<Track>
+    master Track
+    start i64
+    frames i64
+    rate i32
+    channels i32
+    solo bool
+
+    fn find(self, id String) Option<Track> {
+        if text.Equal(id, "master") return .Some(self.master.Clone())
+        var found Option<Track> = .None
+        self.tracks.Each(fn(index i32, track Track) void capture(&found, id) {
+            discard index
+            if found.IsNone() && text.Equal(track.Id(), id) {
+                found = .Some(track.Clone())
+            }
+        })
+        found
+    }
+}
+
+/// Gains from each source channel to each destination channel, one row for each source.
+fn PanGains(from i32, to i32, pan f64, azimuth f64, spread f64, lfe f64) Samples {
+    var gains = NewSamples(wide(from) * wide(to))
+    if to == 6 {
+        surroundGains(from, azimuth, spread, lfe, &gains)
+        return gains
+    }
+    if to == 1 {
+        gains.Fill(1.0 / num.Real(from))
+        return gains
+    }
+    if from == 1 {
+        const angle = (num.Clamp(pan, -1.0, 1.0) + 1.0) * num.Pi() / 4.0
+        gains.Set(0, num.Cos(angle))
+        gains.Set(1, num.Sin(angle))
+        return gains
+    }
+    const lanes = wide(to)
+    gains.Set(0, 1.0 - pan if pan > 0.0 else 1.0)
+    gains.Set(lanes + 1, 1.0 + pan if pan < 0.0 else 1.0)
+    var lane i64 = 2
+    while lane < wide(from) && lane < lanes {
+        gains.Set(lane * lanes + lane, 1.0)
+        lane += 1
+    }
+    gains
+}
+
+fn surroundGains(from i32, azimuth f64, spread f64, lfe f64, &gains Samples) void {
+    const ring = [2, 1, 5, 4, 0]
+    const angles = [0.0, 30.0, 110.0, -110.0, -30.0]
+    var turned = azimuth
+    while turned > 180.0 {
+        turned -= 360.0
+    }
+    while turned < -180.0 {
+        turned += 360.0
+    }
+    var source i64 = 0
+    while source < wide(from) {
+        const row = source * 6
+        var angle = turned
+        if from == 2 {
+            const side = 30.0 * (1.0 - spread * 0.5)
+            angle += -side if source == 0 else side
+        }
+        var k = 0
+        while k < 5 {
+            const next = (k + 1) % 5
+            var span = angles[asSize(wide(next))] - angles[asSize(wide(k))]
+            if span <= 0.0 {
+                span += 360.0
+            }
+            var offset = angle - angles[asSize(wide(k))]
+            while offset < 0.0 {
+                offset += 360.0
+            }
+            while offset >= 360.0 {
+                offset -= 360.0
+            }
+            if offset <= span {
+                const t = offset / span
+                const first = row + wide(ring[asSize(wide(k))])
+                const second = row + wide(ring[asSize(wide(next))])
+                gains.Set(first, gains.At(first) + num.Cos(t * num.Pi() / 2.0))
+                gains.Set(second, gains.At(second) + num.Sin(t * num.Pi() / 2.0))
+                break
+            }
+            k += 1
+        }
+        if spread > 0.0 {
+            var lane i64 = 0
+            while lane < 6 {
+                if lane != 3 {
+                    gains.Set(row + lane, (1.0 - spread) * gains.At(row + lane) + spread * 0.45)
+                }
+                lane += 1
+            }
+        }
+        gains.Set(row + 3, lfe)
+        source += 1
+    }
+}
+
+/// Adds a buffer to another through a gain table that slides from one gain to another.
+fn route(source Samples, from i32, &dest Samples, to i32, frames i64, gains Samples, first f64, last f64) void {
+    const inputs = wide(from)
+    const outputs = wide(to)
+    var frame i64 = 0
+    while frame < frames {
+        const gain = first + (last - first) * realOf(frame) / realOf(frames)
+        var input i64 = 0
+        while input < inputs {
+            const value = source.At(frame * inputs + input) * gain
+            var output i64 = 0
+            while output < outputs && value != 0.0 {
+                const share = gains.At(input * outputs + output)
+                if share != 0.0 {
+                    const at = frame * outputs + output
+                    dest.Set(at, dest.At(at) + value * share)
+                }
+                output += 1
+            }
+            input += 1
+        }
+        frame += 1
+    }
+}
+
+fn linear(db f64) f64 {
+    if db <= -60.0 return 0.0
+    num.Pow(10.0, db / 20.0)
+}
+
+fn channelPeak(buffer Samples, frames i64, lanes i64, channel i64) f64 {
+    var peak = 0.0
+    var frame i64 = 0
+    while frame < frames {
+        peak = num.Max(peak, num.Abs(buffer.At(frame * lanes + channel)))
+        frame += 1
+    }
+    peak
+}
+
+/// Value of a lane when it is drawn and the strip reads it.
+fn laneValue(track Track, target String, frame i64, active bool, fallback f64) f64 {
+    if !active return fallback
+    const lane = track.FindLane(target) else { return fallback }
+    if !lane.Active() return fallback
+    lane.ValueAt(frame)
+}
+
+methods mixerState {
+    fn clear(&self, id String, samples i64) void {
+        var ready = false
+        discard self.buffers.Edit(id, fn(&buffer Samples) void capture(&ready, samples) {
+            if buffer.Len() >= samples {
+                buffer.Silence(samples)
+                ready = true
+            }
+        })
+        if !ready {
+            self.buffers.Set(id, NewSamples(samples))
+        }
+    }
+
+    fn take(&self, id String) Samples {
+        match self.buffers.Remove(id) {
+            Some(buffer): buffer
+            None: NewSamples(0)
+        }
+    }
+
+    fn render(&self, plan mixPlan, &dest Samples) void {
+        if self.expected != plan.start {
+            plan.tracks.Each(fn(index i32, track Track) void {
+                discard index
+                track.Rack.Reset()
+            })
+        }
+        self.expected = plan.start + plan.frames
+        self.clear("master", plan.frames * wide(plan.channels))
+        const buses = busOrder(plan.tracks)
+        buses.Each(fn(index i32, bus Track) void capture(&self, plan) {
+            discard index
+            self.clear(bus.Id(), plan.frames * wide(bus.Channels()))
+        })
+        plan.tracks.Each(fn(index i32, track Track) void capture(&self, plan) {
+            discard index
+            if track.Kind() != .Audio return
+            const key = "t:" + track.Id()
+            self.clear(key, plan.frames * wide(track.Channels()))
+            var buffer = self.take(key)
+            mixClips(track, plan, &buffer)
+            var audible = !track.Mute() && (!plan.solo || track.Solo())
+            if !text.IsEmpty(self.onlyTrack) {
+                audible = text.Equal(track.Id(), self.onlyTrack)
+            }
+            self.processStrip(track, plan, &buffer, audible)
+            self.buffers.Set(key, $buffer)
+        })
+        buses.Each(fn(index i32, bus Track) void capture(&self, plan) {
+            discard index
+            const key = bus.Id()
+            var buffer = self.take(key)
+            var audible = !bus.Mute() && (!plan.solo || bus.Solo() || !hasSoloedSources(plan, bus))
+            if !text.IsEmpty(self.onlyTrack) {
+                audible = audible && self.feedsTrack(plan, bus)
+            }
+            self.processStrip(bus, plan, &buffer, audible)
+            self.buffers.Set(key, $buffer)
+        })
+        self.finishMaster(plan, &dest)
+    }
+
+    fn finishMaster(&self, plan mixPlan, &dest Samples) void {
+        const master = plan.master.Clone()
+        var buffer = self.take("master")
+        if !self.skipMasterRack {
+            master.Rack.Configure(plan.rate, plan.channels)
+            applyEffectLanes(master, plan.start)
+            master.Rack.Process(&buffer, plan.frames)
+        }
+        var first = laneValue(master, "volume", plan.start, true, master.VolumeDb())
+        var last = laneValue(master, "volume", plan.start + plan.frames, true, master.VolumeDb())
+        if master.Mute() {
+            first = -100.0
+            last = -100.0
+        }
+        const lanes = wide(plan.channels)
+        const steady = linear(first)
+        var frame i64 = 0
+        while frame < plan.frames {
+            const gain = steady if first == last else linear(first + (last - first) * realOf(frame) / realOf(plan.frames))
+            var channel i64 = 0
+            while channel < lanes {
+                dest.Set(frame * lanes + channel, buffer.At(frame * lanes + channel) * gain)
+                channel += 1
+            }
+            frame += 1
+        }
+        self.buffers.Set("master", $buffer)
+    }
+
+    fn meterMaster(&self, plan mixPlan, dest Samples) void {
+        const lanes = wide(plan.channels)
+        self.editMeter("master", fn(&meter TrackMeter) void capture(plan, dest, lanes) {
+            var channel i64 = 0
+            while channel < minWide(lanes, 8) {
+                meter.Peak.Set(channel, channelPeak(dest, plan.frames, lanes, channel))
+                channel += 1
+            }
+        })
+    }
+
+    fn editMeter(&self, id String, change fn(&TrackMeter) void) void {
+        if !self.meters.Has(id) {
+            self.meters.Set(id, TrackMeter { Peak = NewSamples(8) Reduction = 0.0 })
+        }
+        discard self.meters.Edit(id, change)
+    }
+
+    fn feedsTrack(self, plan mixPlan, bus Track) bool {
+        const track = plan.find(self.onlyTrack) else { return false }
+        const id = bus.Id()
+        text.Equal(track.Output(), id) || sendsTo(track, id)
+    }
+
+    fn processStrip(&self, track Track, plan mixPlan, &buffer Samples, audible bool) void {
+        const channels = track.Channels()
+        const start = plan.start
+        const frames = plan.frames
+        applyEffectLanes(track, start)
+        track.Rack.Configure(plan.rate, channels)
+        track.Rack.Process(&buffer, frames)
+        const mode = track.Automation()
+        const reads = mode != .Off && mode != .Write
+        const volumeFirst = laneValue(track, "volume", start, reads, track.VolumeDb())
+        const volumeLast = laneValue(track, "volume", start + frames, reads, track.VolumeDb())
+        const pan = laneValue(track, "pan", start, reads, track.Pan())
+        Peek(self.recorder, fn(recorder AutomationRecorder) void capture(track, start, volumeFirst, pan) {
+            recorder.Capture(track, start, volumeFirst, pan)
+        })
+        const first = linear(volumeFirst)
+        const last = linear(volumeLast)
+        const azimuth = track.Azimuth()
+        const spread = track.Spread()
+        const lfe = track.Lfe()
+        if audible {
+            track.SendVec().Each(fn(index i32, send Send) void capture(&self, track, plan, &buffer, channels, frames, start, reads, pan, first, last, azimuth, spread, lfe) {
+                discard index
+                const bus = plan.find(send.Bus) else { return }
+                if bus.Same(track) return
+                const gains = PanGains(channels, bus.Channels(), pan, azimuth, spread, lfe)
+                const level = linear(laneValue(track, "send:" + send.Bus, start, reads, send.LevelDb))
+                const from = level if send.PreFader else level * first
+                const to = level if send.PreFader else level * last
+                discard self.buffers.Edit(bus.Id(), fn(&dest Samples) void capture(&buffer, channels, frames, gains, from, to, bus) {
+                    route(buffer, channels, &dest, bus.Channels(), frames, gains, from, to)
+                })
+            })
+        }
+        const lanes = wide(channels)
+        const reduction = rackReduction(track.Rack)
+        self.editMeter(track.Id(), fn(&meter TrackMeter) void capture(&buffer, frames, lanes, audible, last, reduction) {
+            var channel i64 = 0
+            while channel < minWide(lanes, 8) {
+                const peak = channelPeak(buffer, frames, lanes, channel) * last if audible else 0.0
+                meter.Peak.Set(channel, peak)
+                channel += 1
+            }
+            meter.Reduction = reduction
+        })
+        if !audible return
+        var target = plan.master.Clone()
+        match plan.find(track.Output()) {
+            Some(found): {
+                if !found.Same(track) {
+                    target = found
+                }
+            }
+            None: {}
+        }
+        const gains = PanGains(channels, target.Channels(), pan, azimuth, spread, lfe)
+        discard self.buffers.Edit(target.Id(), fn(&dest Samples) void capture(&buffer, channels, frames, gains, first, last, target) {
+            route(buffer, channels, &dest, target.Channels(), frames, gains, first, last)
+        })
+    }
+}
+
+fn rackReduction(rack EffectRack) f64 {
+    var most = 0.0
+    rack.EffectVec().Each(fn(index i32, effect Effect) void capture(&most) {
+        discard index
+        if effect.IsDynamics() && !effect.Bypass() {
+            most = num.Max(most, effect.Reduction())
+        }
+    })
+    most
+}
+
+fn sendsTo(track Track, bus String) bool {
+    var found = false
+    track.SendVec().Each(fn(index i32, send Send) void capture(&found, bus) {
+        discard index
+        if text.Equal(send.Bus, bus) {
+            found = true
+        }
+    })
+    found
+}
+
+fn hasSoloedSources(plan mixPlan, bus Track) bool {
+    const id = bus.Id()
+    var found = false
+    plan.tracks.Each(fn(index i32, track Track) void capture(&found, id) {
+        discard index
+        if track.Solo() && (text.Equal(track.Output(), id) || sendsTo(track, id)) {
+            found = true
+        }
+    })
+    found
+}
+
+/// Moves the controls of the effects that automation drives.
+fn applyEffectLanes(track Track, frame i64) void {
+    track.LaneVec().Each(fn(index i32, lane AutomationLane) void capture(track, frame) {
+        discard index
+        if !lane.Active() || !starts(lane.Target, "fx:") return
+        const parts = texts.Split(lane.Target, 58)
+        if parts.Len() < 3 return
+        const effect = track.Rack.EffectAt(num.ParseInt(parts.At(1))) else { return }
+        const place = effect.Find(parts.At(2))
+        if place < 0 return
+        const param = effect.Param(place)
+        const value = param.Min + (param.Max - param.Min) * lane.ValueAt(frame)
+        if num.Abs(param.Value - value) > 0.000001 {
+            discard effect.setQuietly(place, value)
+        }
+    })
+}
+
+/// Another clip that crosses the one being mixed.
+struct overlap {
+    start i64
+    end i64
+}
+
+fn mixClips(track Track, plan mixPlan, &buffer Samples) void {
+    const clips = track.ClipVec()
+    const lanes = wide(track.Channels())
+    clips.Each(fn(index i32, clip Clip) void capture(clips, plan, &buffer, lanes) {
+        discard index
+        const start = clip.Position()
+        const end = clip.End()
+        if clip.Muted() || end <= plan.start || start >= plan.start + plan.frames return
+        const first = maxWide(plan.start, start)
+        const last = minWide(plan.start + plan.frames, end)
+        const count = last - first
+        const channels = clipChannels(clip)
+        var work = NewFrames(count, channels)
+        clip.Read(first, count, &work, channels)
+        if clip.Rack.HasRealtime() {
+            clip.Rack.Configure(plan.rate, channels)
+            clip.Rack.Process(&work, count)
+        }
+        var overlaps = col.NewVec<overlap>()
+        clips.Each(fn(place i32, other Clip) void capture(&overlaps, clip, start, end) {
+            discard place
+            if !other.Same(clip) && !other.Muted() && other.Position() < end && other.End() > start {
+                overlaps.Push(overlap { start = other.Position() end = other.End() })
+            }
+        })
+        const level = num.Pow(10.0, clip.GainDb() / 20.0)
+        const offset = first - plan.start
+        const inputs = wide(channels)
+        clip.State.Edit(fn(&s ClipData) void capture(&buffer, work, overlaps, level, offset, inputs, lanes, first, count, start, end) {
+            var at i64 = 0
+            while at < count {
+                const gain = level * s.gainAt(first + at) * crossfade(overlaps, first + at, start, end)
+                var lane i64 = 0
+                while lane < lanes {
+                    const target = (offset + at) * lanes + lane
+                    buffer.Set(target, buffer.At(target) + clipSample(work, at * inputs, inputs, lane, lanes) * gain)
+                    lane += 1
+                }
+                at += 1
+            }
+        })
+    })
+}
+
+fn clipChannels(clip Clip) i32 {
+    match clip.Rendered() {
+        Some(source): source.Channels
+        None: clip.Source().Channels
+    }
+}
+
+fn clipSample(work Samples, row i64, inputs i64, lane i64, lanes i64) f64 {
+    if inputs == lanes return work.At(row + lane)
+    if inputs == 1 return work.At(row)
+    if lanes == 1 return 0.5 * (work.At(row) + work.At(row + 1))
+    if lane < inputs return work.At(row + lane)
+    0.0
+}
+
+fn crossfade(overlaps col.Vec<overlap>, frame i64, start i64, end i64) f64 {
+    var gain = 1.0
+    overlaps.Each(fn(index i32, other overlap) void capture(&gain, frame, start, end) {
+        discard index
+        if other.start < start && other.end > start && frame < other.end {
+            const span = realOf(minWide(other.end, end) - start)
+            gain *= num.Sin(num.Pi() / 2.0 * num.Clamp(realOf(frame - start) / span, 0.0, 1.0))
+            return
+        }
+        if other.start > start && other.start < end && other.end > end && frame >= other.start {
+            const span = realOf(end - other.start)
+            gain *= num.Cos(num.Pi() / 2.0 * num.Clamp(realOf(frame - other.start) / span, 0.0, 1.0))
+        }
+    })
+    gain
+}
+
+/// Buses ordered so that each one comes after everything that feeds it.
+fn busOrder(tracks col.Vec<Track>) col.Vec<Track> {
+    var order = col.NewVec<Track>()
+    var pending = col.NewVec<Track>()
+    tracks.Each(fn(index i32, track Track) void capture(&pending) {
+        discard index
+        if track.Kind() == .Bus {
+            pending.Push(track.Clone())
+        }
+    })
+    var guard = 0
+    while pending.Len() > 0 && guard < 64 {
+        guard += 1
+        const ready = readyBus(pending)
+        if ready >= 0 {
+            order.Push(pending.RemoveAt(ready))
+        }
+    }
+    pending.Each(fn(index i32, track Track) void capture(&order) {
+        discard index
+        order.Push(track.Clone())
+    })
+    order
+}
+
+fn readyBus(pending col.Vec<Track>) i32 {
+    var found = -1
+    pending.Each(fn(index i32, bus Track) void capture(&found, pending) {
+        if found >= 0 return
+        const id = bus.Id()
+        var ready = true
+        pending.Each(fn(place i32, other Track) void capture(&ready, bus, id) {
+            discard place
+            if !other.Same(bus) && (text.Equal(other.Output(), id) || sendsTo(other, id)) {
+                ready = false
+            }
+        })
+        if ready {
+            found = index
+        }
+    })
+    found
+}
+
+fn addClick(start i64, frames i64, &dest Samples, channels i32, rate i32, tempo f64, beatsPerBar i32) void {
+    const beat = num.Int64(num.Real(rate) * 60.0 / tempo)
+    if beat <= 0 return
+    const length = wide(rate / 30)
+    const lanes = wide(channels)
+    var at = (start / beat) * beat
+    while at < start + frames {
+        const accent = (at / beat) % wide(beatsPerBar) == 0
+        const frequency = 1760.0 if accent else 1320.0
+        const strength = 0.5 if accent else 0.35
+        var index i64 = 0
+        while index < length {
+            const frame = at + index - start
+            if frame >= 0 && frame < frames {
+                const wave = num.Sin(2.0 * num.Pi() * frequency * realOf(index) / num.Real(rate))
+                const value = wave * num.Exp(-realOf(index) * 8.0 / realOf(length)) * strength
+                var channel i64 = 0
+                while channel < minWide(lanes, 2) {
+                    dest.Set(frame * lanes + channel, dest.At(frame * lanes + channel) + value)
+                    channel += 1
+                }
+            }
+            index += 1
+        }
+        at += beat
+    }
+}
+
+struct automationState {
+    touched col.Map<f64>
+    volume col.Map<f64>
+    pan col.Map<f64>
+}
+
+/// Writes the moves of faders and pans while the session plays.
+struct AutomationRecorder implements col.Cloner<AutomationRecorder> {
+    state Held<automationState>
+
+    fn Clone(self) AutomationRecorder { AutomationRecorder { state = self.state.Clone() } }
+
+    fn Touch(self, track Track, target String, value f64) void {
+        const id = track.Id()
+        const key = track.Id() + ":" + target
+        self.state.Edit(fn(&s automationState) void capture(id, key, target, value) {
+            if text.Equal(target, "volume") {
+                s.volume.Set(id, $value)
+            } else {
+                s.pan.Set(id, $value)
+            }
+            s.touched.Set(key, $value)
+        })
+    }
+
+    fn Release(self, track Track, target String) void {
+        const key = track.Id() + ":" + target
+        self.state.Edit(fn(&s automationState) void capture(key) { discard s.touched.Remove(key) })
+    }
+
+    /// Writes one block of the strip that is playing.
+    fn Capture(self, track Track, frame i64, volume f64, pan f64) void {
+        discard volume
+        discard pan
+        const mode = track.Automation()
+        if mode == .Off || mode == .Read return
+        self.write(track, frame, mode, "volume", track.VolumeDb())
+        self.write(track, frame, mode, "pan", track.Pan())
+    }
+
+    fn write(self, track Track, frame i64, mode AutomationMode, target String, resting f64) void {
+        const id = track.Id()
+        const key = track.Id() + ":" + target
+        var active = false
+        var live Option<f64> = .None
+        self.state.Edit(fn(&s automationState) void capture(id, key, target, &active, &live) {
+            active = s.touched.Has(key)
+            if text.Equal(target, "volume") {
+                discard s.volume.Visit(id, fn(value f64) void capture(&live) { live = .Some(value) })
+            } else {
+                discard s.pan.Visit(id, fn(value f64) void capture(&live) { live = .Some(value) })
+            }
+        })
+        if mode == .Touch && !active return
+        if mode == .Latch && live.IsNone() return
+        var value = resting
+        match live {
+            Some(moved): { value = moved }
+            None: {}
+        }
+        track.EditLane(target, fn(&lane AutomationLane) void capture(frame, value) {
+            lane.RemoveRange(frame, frame + 1023)
+            lane.Add(frame, value, 0)
+        })
+    }
+}
+
+fn NewAutomationRecorder() AutomationRecorder {
+    AutomationRecorder {
+        state = Hold<automationState>(automationState { touched = col.NewMap<f64>() volume = col.NewMap<f64>() pan = col.NewMap<f64>() })
+    }
+}
+
+fn cloneRecorder(recorder Option<AutomationRecorder>) Option<AutomationRecorder> {
+    match recorder {
+        Some(held): .Some(held.Clone())
+        None: .None
+    }
+}

@@ -1,0 +1,189 @@
+package wave
+
+import sinty.cells
+import sinty.collections as col
+import std.text as text
+
+/// Copies the values of a run into a list that several owners share.
+fn listOf<T col.Cloner<T>>(values col.Vec<T>, $same fn(T, T) bool) cells.List<T> {
+    const list = cells.NewList<T>(fn(value T) T { value.Clone() }, $same)
+    values.Each(fn(index i32, value T) void capture(list) {
+        discard index
+        list.Add(value.Clone())
+    })
+    list
+}
+
+fn textList(values col.Vec<String>) cells.List<String> {
+    const list = cells.Texts()
+    values.Each(fn(index i32, value String) void capture(list) {
+        discard index
+        list.Add(text.Copy(value))
+    })
+    list
+}
+
+/// Copies the values of a list into a run.
+fn vecOf<T>(values cells.List<T>) col.Vec<T> {
+    var result = col.NewVec<T>()
+    for value in values.Items() { result.Push($value) }
+    result
+}
+
+fn sameMarker(left Marker, right Marker) bool {
+    left.Start == right.Start && left.Length == right.Length && left.Name == right.Name && left.Kind == right.Kind
+}
+
+methods Session {
+    fn IsNull(self) bool { self.State.IsNull() }
+
+    fn Tracks(self) cells.List<Track> { listOf<Track>(self.TrackVec(), fn(left Track, right Track) bool { left.Same(right) }) }
+
+    fn Buses(self) cells.List<Track> { listOf<Track>(self.BusVec(), fn(left Track, right Track) bool { left.Same(right) }) }
+
+    fn Markers(self) cells.List<Marker> { listOf<Marker>(self.MarkerVec(), sameMarker) }
+
+    fn HistoryLabels(self) cells.List<String> { textList(self.LabelVec()) }
+
+    fn History(self) cells.List<String> { textList(self.StateVec()) }
+
+    /// Puts tracks in this order; tracks left out are gone.
+    fn UseTracks(self, tracks cells.List<Track>) void { self.SetTracks(vecOf<Track>(tracks)) }
+
+    fn UseMarkers(self, markers cells.List<Marker>) void { self.SetMarkers(vecOf<Marker>(markers)) }
+}
+
+methods Track {
+    fn IsNull(self) bool { self.State.IsNull() }
+
+    fn Clips(self) cells.List<Clip> { listOf<Clip>(self.ClipVec(), fn(left Clip, right Clip) bool { left.Same(right) }) }
+
+    fn Sends(self) cells.List<Send> { listOf<Send>(self.SendVec(), fn(left Send, right Send) bool { left.Bus == right.Bus }) }
+
+    fn UseSends(self, sends cells.List<Send>) void { self.SetSends(vecOf<Send>(sends)) }
+
+    fn Lanes(self) cells.List<AutomationLane> {
+        listOf<AutomationLane>(self.LaneVec(), fn(left AutomationLane, right AutomationLane) bool { left.Target == right.Target })
+    }
+
+    fn VideoSegments(self) cells.List<VideoSegment> {
+        listOf<VideoSegment>(self.VideoVec(), fn(left VideoSegment, right VideoSegment) bool {
+            left.Uri == right.Uri && left.Position == right.Position && left.StartMs == right.StartMs
+        })
+    }
+}
+
+methods Clip {
+    fn IsNull(self) bool { self.State.IsNull() }
+
+    fn Takes(self) cells.List<Take> {
+        listOf<Take>(self.TakeVec(), fn(left Take, right Take) bool {
+            left.Source.Same(right.Source) && left.Offset == right.Offset && left.Name == right.Name
+        })
+    }
+}
+
+fn sameSegment(left Segment, right Segment) bool {
+    left.Offset == right.Offset && left.Length == right.Length && SegmentSource(left).Same(SegmentSource(right))
+}
+
+/// The sound a segment plays; the null source stands for silence.
+fn SegmentSource(segment Segment) PcmSource {
+    Ask<PcmSource, PcmSource>(segment.Source, $NoPcmSource(), fn(source PcmSource) PcmSource { source.Clone() })
+}
+
+methods Document {
+    fn IsNull(self) bool { self.state.IsNull() }
+
+    fn Markers(self) cells.List<Marker> { listOf<Marker>(self.MarkerVec(), sameMarker) }
+
+    fn UseMarkers(self, markers cells.List<Marker>) void { self.SetMarkers(vecOf<Marker>(markers)) }
+
+    fn Segments(self) cells.List<Segment> { listOf<Segment>(self.SegmentVec(), sameSegment) }
+
+    fn CopyRange(self, from i64, to i64) cells.List<Segment> { listOf<Segment>(self.RangeVec(from, to), sameSegment) }
+
+    fn HistoryLabels(self) cells.List<String> { textList(self.LabelVec()) }
+
+    fn SplitPoints(self) cells.List<i64> {
+        const list = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        self.SplitVec().Each(fn(index i32, value i64) void capture(list) {
+            discard index
+            list.Add(value)
+        })
+        list
+    }
+
+    /// Puts copied segments in place of a range.
+    fn ReplaceWith(self, from i64, to i64, fresh cells.List<Segment>, label String) void {
+        self.Replace(from, to, vecOf<Segment>(fresh), label)
+    }
+
+    fn InsertAll(self, at i64, fresh cells.List<Segment>, label String) void { self.Insert(at, vecOf<Segment>(fresh), label) }
+}
+
+methods EffectRack {
+    fn IsNull(self) bool { self.state.IsNull() }
+
+    fn Effects(self) cells.List<Effect> { listOf<Effect>(self.EffectVec(), fn(left Effect, right Effect) bool { left.Same(right) }) }
+}
+
+methods Effect {
+    fn IsNull(self) bool { self.state.IsNull() }
+}
+
+methods PcmSource {
+    fn IsNull(self) bool { self.state.IsNull() }
+}
+
+fn NoPcmSource() PcmSource { PcmSource { Rate = 0 Channels = 0 Frames = 0 data = 0 state = Nothing<sourceState>() } }
+
+fn NoEffect() Effect { Effect { state = Nothing<effectState>() Changed = noSignal() Crashed = noSignal() } }
+
+fn NoEffectRack() EffectRack { EffectRack { state = Nothing<rackState>() Changed = noSignal() PluginCrashed = noSignal() } }
+
+fn NoClip() Clip { Clip { State = Nothing<ClipData>() Rack = NoEffectRack() } }
+
+fn NoTrack() Track { Track { State = Nothing<TrackData>() Rack = NoEffectRack() } }
+
+fn NoSession() Session {
+    Session {
+        State = Nothing<SessionData>()
+        Master = NoTrack()
+        Mixer = noMixer()
+        Changed = noSignal()
+        StructureChanged = noSignal()
+    }
+}
+
+fn NoDocument() Document {
+    Document {
+        state = Nothing<documentState>()
+        Rack = NoEffectRack()
+        Noise = NoiseCapture { state = Nothing<noiseState>() }
+        Changed = noSignal()
+        MarkersChanged = noSignal()
+    }
+}
+
+fn noMixer() SessionMixer {
+    SessionMixer {
+        state = Nothing<mixerState>()
+        session = Nothing<SessionData>()
+        master = NoTrack()
+        MasterMeter = LiveMeter { state = Nothing<meterState>() }
+    }
+}
+
+fn noSignal() Signal { Signal { Id = 0 } }
+
+/// The found track, or the null one.
+fn OrNoTrack(found Option<Track>) Track { Ask<Track, Track>(found, $NoTrack(), fn(track Track) Track { track.Clone() }) }
+
+fn OrNoClip(found Option<Clip>) Clip { Ask<Clip, Clip>(found, $NoClip(), fn(clip Clip) Clip { clip.Clone() }) }
+
+fn OrNoSource(found Option<PcmSource>) PcmSource {
+    Ask<PcmSource, PcmSource>(found, $NoPcmSource(), fn(source PcmSource) PcmSource { source.Clone() })
+}
+
+fn OrNoEffect(found Option<Effect>) Effect { Ask<Effect, Effect>(found, $NoEffect(), fn(effect Effect) Effect { effect.Clone() }) }

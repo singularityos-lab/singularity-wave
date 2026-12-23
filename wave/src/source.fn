@@ -1,0 +1,474 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.numeric as num
+import std.fs as fs
+import std.text as text
+import std.time as time
+import texts
+
+extern c fn fileMap(path *const u8, size *i64) *void as wave_file_map
+extern c fn fileUnmap(map *void, size i64) void as wave_file_unmap
+
+fn peakBase() i32 { 256 }
+fn peakFactor() i64 { 4 }
+
+/// Smallest and largest samples of equal blocks.
+struct PeakLevel {
+    Block i32
+    Data Samples
+    Count i64
+}
+
+/// Peaks of a source at growing block sizes, for drawing.
+struct Peaks {
+    Channels i32
+    Levels col.Vec<PeakLevel>
+
+    fn extend(&self) void {
+        const channels = self.Channels
+        while true {
+            var next Option<PeakLevel> = .None
+            self.Levels.Visit(self.Levels.Len() - 1, fn(previous PeakLevel) void capture(&next, channels) {
+                if previous.Count > 64 {
+                    next = .Some(coarser(previous, channels))
+                }
+            })
+            match next {
+                Some(level): self.Levels.Push($level)
+                None: { return }
+            }
+        }
+    }
+
+    /// Position of the coarsest level that still resolves a pixel.
+    fn LevelFor(self, framesPerPixel f64) i32 {
+        var best = 0
+        self.Levels.Each(fn(index i32, level PeakLevel) void capture(&best, framesPerPixel) {
+            if num.Real(level.Block) <= framesPerPixel {
+                best = index
+            }
+        })
+        best
+    }
+
+    fn Save(self, file String) Result<void, Fault> {
+        var head = NewBlob(false)
+        head.U32(0x57504b31)
+        head.U32(num.UnsignedOf(wide(self.Channels)))
+        head.U32(num.UnsignedOf(wide(self.Levels.Len())))
+        self.Levels.Each(fn(index i32, level PeakLevel) void capture(&head) {
+            discard index
+            head.U32(num.UnsignedOf(wide(level.Block)))
+            head.U64(num.WideOf(level.Count))
+            // SAFETY: the level holds that many samples of four bytes.
+            unsafe { head.AppendRaw(level.Data.memory, level.Data.Len() * 4) }
+        })
+        writeAll(file, head)
+    }
+}
+
+fn coarser(previous PeakLevel, channels i32) PeakLevel {
+    const factor = peakFactor()
+    const count = (previous.Count + factor - 1) / factor
+    const wideChannels = wide(channels)
+    var data = NewSamples(count * wideChannels * 2)
+    var block i64 = 0
+    while block < count {
+        var channel i64 = 0
+        while channel < wideChannels {
+            const first = block * factor
+            const last = minWide(first + factor, previous.Count)
+            var low = previous.Data.single((first * wideChannels + channel) * 2)
+            var high = previous.Data.single((first * wideChannels + channel) * 2 + 1)
+            var index = first + 1
+            while index < last {
+                const a = previous.Data.single((index * wideChannels + channel) * 2)
+                const b = previous.Data.single((index * wideChannels + channel) * 2 + 1)
+                if a < low {
+                    low = a
+                }
+                if b > high {
+                    high = b
+                }
+                index += 1
+            }
+            data.put((block * wideChannels + channel) * 2, low)
+            data.put((block * wideChannels + channel) * 2 + 1, high)
+            channel += 1
+        }
+        block += 1
+    }
+    PeakLevel { Block = previous.Block * num.IntOf(factor) Data = data Count = count }
+}
+
+fn buildPeaks(samples *const f32, frames i64, channels i32) Peaks {
+    const base = wide(peakBase())
+    const count = (frames + base - 1) / base
+    const wideChannels = wide(channels)
+    var data = NewSamples(count * wideChannels * 2)
+    var block i64 = 0
+    while block < count {
+        const start = block * base
+        const end = minWide(start + base, frames)
+        var channel i64 = 0
+        while channel < wideChannels {
+            var low f32 = 0.0
+            var high f32 = 0.0
+            var frame = start
+            while frame < end {
+                var value f32 = 0.0
+                // SAFETY: the caller passes frames rows of channels samples and frame stays below frames.
+                unsafe { value = *(samples + asSize(frame * wideChannels + channel)) }
+                if value < low {
+                    low = value
+                }
+                if value > high {
+                    high = value
+                }
+                frame += 1
+            }
+            data.put((block * wideChannels + channel) * 2, low)
+            data.put((block * wideChannels + channel) * 2 + 1, high)
+            channel += 1
+        }
+        block += 1
+    }
+    var levels = col.NewVec<PeakLevel>()
+    levels.Push(PeakLevel { Block = peakBase() Data = data Count = count })
+    var peaks = Peaks { Channels = channels Levels = levels }
+    peaks.extend()
+    peaks
+}
+
+fn wideAt(blob Blob, at i64) i64 {
+    num.LongOf(u64.From(little32(blob, at)) | (u64.From(little32(blob, at + 4)) << 32))
+}
+
+fn loadPeaks(file String) Option<Peaks> {
+    if !FileExists(file) return .None
+    const data = readAll(file) else { return .None }
+    if data.Len() < 12 || little32(data, 0) != 0x57504b31 return .None
+    const channels = num.IntOf(i64.From(little32(data, 4)))
+    const count = i64.From(little32(data, 8))
+    var levels = col.NewVec<PeakLevel>()
+    var at i64 = 12
+    var index i64 = 0
+    while index < count {
+        if at + 12 > data.Len() return .None
+        const block = num.IntOf(i64.From(little32(data, at)))
+        const blocks = wideAt(data, at + 4)
+        const samples = blocks * wide(channels) * 2
+        at += 12
+        if blocks < 0 || at + samples * 4 > data.Len() return .None
+        const values = NewSamples(samples)
+        // SAFETY: the file holds the samples of this level at that position.
+        unsafe { copyMemory(values.memory, pointerCast<*const void>(pointerCast<*u8>(data.memory) + asSize(at)), asSize(samples * 4)) }
+        levels.Push(PeakLevel { Block = block Data = values Count = blocks })
+        at += samples * 4
+        index += 1
+    }
+    if levels.Len() == 0 return .None
+    .Some(Peaks { Channels = channels Levels = levels })
+}
+
+/// What the owners of one source share.
+struct sourceState {
+    map *void
+    size i64
+    path String
+    temporary bool
+    origin String
+    peaks Peaks
+
+    fn drop(&self) void {
+        if !isNull(self.map) {
+            // SAFETY: map and size came from the matching mapping.
+            unsafe { fileUnmap(self.map, self.size) }
+        }
+        if self.temporary {
+            removeFile(self.path)
+            removeFile(self.path + ".peaks")
+        }
+    }
+}
+
+/// Decoded audio kept in a mapped file of interleaved samples.
+struct PcmSource implements col.Cloner<PcmSource> {
+    Rate i32
+    Channels i32
+    Frames i64
+    data usize
+    state Held<sourceState>
+
+    fn Clone(self) PcmSource {
+        PcmSource { Rate = self.Rate Channels = self.Channels Frames = self.Frames data = self.data state = self.state.Clone() }
+    }
+
+    fn Same(self, other PcmSource) bool { self.state.Same(other.state) }
+
+    fn Key(self) u64 { self.state.Id }
+
+    fn Path(self) String {
+        Look<sourceState, String>(self.state, fn(s sourceState) String { text.Copy(s.path) })
+    }
+
+    fn Origin(self) String {
+        Look<sourceState, String>(self.state, fn(s sourceState) String { text.Copy(s.origin) })
+    }
+
+    fn SetOrigin(self, origin String) void {
+        self.state.Edit(fn(&s sourceState) void capture(origin) { s.origin = text.Copy(origin) })
+    }
+
+    fn SetTemporary(self, temporary bool) void {
+        self.state.Edit(fn(&s sourceState) void capture(temporary) { s.temporary = temporary })
+    }
+
+    /// Lends the peaks to a visitor.
+    fn WithPeaks(self, visit fn(Peaks) void) void {
+        self.state.Edit(fn(&s sourceState) void capture(visit) { visit(s.peaks) })
+    }
+
+    /// Address of a frame, valid while any owner of the source lives.
+    fn row(self, frame i64) *const f32 {
+        // SAFETY: the mapping holds Frames rows; callers pass a frame inside it.
+        unsafe { return pointerCast<*const f32>(pointerFromAddress<*const void>(self.data)) + asSize(frame * wide(self.Channels)) }
+    }
+
+    fn Sample(self, frame i64, channel i32) f64 {
+        if frame < 0 || frame >= self.Frames || channel < 0 || channel >= self.Channels return 0.0
+        // SAFETY: the frame and the channel lie inside the mapping.
+        unsafe { return f64.From(*(self.row(frame) + asSize(wide(channel)))) }
+    }
+
+    /// Reads frames into a run, converting to another channel count; outside the source is silence.
+    fn Read(self, start i64, count i64, &dest Samples, destFrame i64, destChannels i32) void {
+        const channels = wide(self.Channels)
+        var outer = channels
+        if destChannels > 0 {
+            outer = wide(destChannels)
+        }
+        var index i64 = 0
+        while index < count {
+            const frame = start + index
+            const at = (destFrame + index) * outer
+            index += 1
+            var channel i64 = 0
+            if frame < 0 || frame >= self.Frames {
+                while channel < outer {
+                    dest.put(at + channel, 0.0)
+                    channel += 1
+                }
+                continue
+            }
+            const row = self.row(frame)
+            // SAFETY: row points at channels samples and every read stays below that count.
+            unsafe {
+                if outer == channels {
+                    while channel < outer {
+                        dest.put(at + channel, *(row + asSize(channel)))
+                        channel += 1
+                    }
+                    continue
+                }
+                if channels == 1 {
+                    while channel < outer {
+                        dest.put(at + channel, *row)
+                        channel += 1
+                    }
+                    continue
+                }
+                if outer == 1 {
+                    var sum = 0.0
+                    while channel < channels {
+                        sum += f64.From(*(row + asSize(channel)))
+                        channel += 1
+                    }
+                    dest.Set(at, sum / realOf(channels))
+                    continue
+                }
+                while channel < outer {
+                    if channel < channels {
+                        dest.put(at + channel, *(row + asSize(channel)))
+                    } else {
+                        dest.put(at + channel, 0.0)
+                    }
+                    channel += 1
+                }
+            }
+        }
+    }
+
+    /// Reads whole frames of the source layout to the start of a run.
+    fn ReadAll(self, start i64, count i64) Samples {
+        var result = NewFrames(count, self.Channels)
+        self.Read(start, count, &result, 0, 0)
+        result
+    }
+
+    /// Reads one mixed channel.
+    fn ReadMono(self, start i64, count i64) Samples {
+        var result = NewSamples(count)
+        self.Read(start, count, &result, 0, 1)
+        result
+    }
+}
+
+fn CacheDir() String {
+    const directory = joined(joined(userCacheDir(), "singularity-wave"), "sources")
+    makeDirectories(directory, 0x1C0)
+    directory
+}
+
+/// Lists the names inside a directory.
+fn listDirectory(directory String) col.Vec<String> {
+    var names = col.NewVec<String>()
+    match fs.OpenDir(directory) {
+        Err(failure): { discard failure }
+        Ok(opened): {
+            var reader = opened
+            var running = true
+            while running {
+                match reader.Next() {
+                    Ok(entry): {
+                        match entry {
+                            Some(name): names.Push($name)
+                            None: { running = false }
+                        }
+                    }
+                    Err(failure): {
+                        discard failure
+                        running = false
+                    }
+                }
+            }
+            discard reader.Close()
+        }
+    }
+    names
+}
+
+/// Removes decoded sources nobody used for some days.
+fn PruneCache(days i32) void {
+    const directory = CacheDir()
+    const limit = num.LongOf(time.Now().Unix()) - wide(days) * 86400
+    listDirectory(directory).Each(fn(index i32, name String) void capture(directory, limit) {
+        discard index
+        const file = joined(directory, name)
+        const state = statFile(file) else { return }
+        if state.modified < limit {
+            removeFile(file)
+        }
+    })
+}
+
+fn mappedFile(name texts.CText, &size i64) *void {
+    // SAFETY: the name and the size stay alive during the call.
+    unsafe { return fileMap(name.Pointer(), addressOf(size)) }
+}
+
+/// Opens a file of raw samples.
+fn OpenRaw(file String, rate i32, channels i32, temporary bool) Result<PcmSource, Fault> {
+    const name = texts.NewCText(file)
+    var size i64 = 0
+    const map = mappedFile(name, &size)
+    if size == -1 return .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot open %s"), file)))
+    if size == -2 return .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot map %s"), file)))
+    const frames = size / (4 * wide(channels))
+    const stored = file + ".peaks"
+    var kept Option<Peaks> = .None
+    if !temporary {
+        kept = loadPeaks(stored)
+    }
+    const peaks = match kept {
+        Some(found): {
+            if found.Channels == channels {
+                found
+            } else {
+                freshPeaks(map, frames, channels, stored, temporary)
+            }
+        }
+        None: freshPeaks(map, frames, channels, stored, temporary)
+    }
+    const address = pointerAddress(map)
+    const state = Hold<sourceState>(sourceState {
+        map = map
+        size = size
+        path = text.Copy(file)
+        temporary = temporary
+        origin = ""
+        peaks = peaks
+    })
+    .Ok(PcmSource { Rate = rate Channels = channels Frames = frames data = address state = state })
+}
+
+fn freshPeaks(map *void, frames i64, channels i32, stored String, temporary bool) Peaks {
+    // SAFETY: the mapping holds frames rows of channels samples.
+    unsafe {
+        const peaks = buildPeaks(pointerCast<*const f32>(map), frames, channels)
+        if !temporary {
+            discard peaks.Save(stored)
+        }
+        return peaks
+    }
+}
+
+/// Keeps a run of interleaved samples as a source.
+fn SourceFromSamples(samples Samples, rate i32, channels i32) Result<PcmSource, Fault> {
+    match NewSourceWriter(rate, channels, "") {
+        Err(fault): .Err(fault)
+        Ok(opened): {
+            var writer = opened
+            writer.Write(samples, samples.Len() / wide(channels))
+            writer.Finish()
+        }
+    }
+}
+
+/// Writes a source block by block.
+struct SourceWriter {
+    Rate i32
+    Channels i32
+    Path String
+    Frames i64
+    Keep bool
+    stream Stream
+
+    fn Write(&self, interleaved Samples, count i64) void {
+        self.writeRaw(interleaved.at(0), count)
+    }
+
+    fn writeRaw(&self, interleaved *const f32, count i64) void {
+        if count <= 0 return
+        // SAFETY: the caller passes count rows of samples.
+        unsafe { discard self.stream.WriteRaw(pointerCast<*const void>(interleaved), count * wide(self.Channels) * 4) }
+        self.Frames += count
+    }
+
+    fn Finish(&self) Result<PcmSource, Fault> {
+        self.stream.Close()
+        OpenRaw(self.Path, self.Rate, self.Channels, !self.Keep)
+    }
+
+    fn Abort(&self) void {
+        self.stream.Close()
+        removeFile(self.Path)
+    }
+}
+
+/// Starts a source, in the cache when no target is named.
+fn NewSourceWriter(rate i32, channels i32, target String) Result<SourceWriter, Fault> {
+    var file = text.Copy(target)
+    if text.IsEmpty(file) {
+        file = joined(CacheDir(), randomId() + ".f32")
+    }
+    match createStream(file) {
+        Err(fault): {
+            discard fault
+            .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot write %s"), file)))
+        }
+        Ok(stream): .Ok(SourceWriter { Rate = rate Channels = channels Path = file Frames = 0 Keep = false stream = stream })
+    }
+}

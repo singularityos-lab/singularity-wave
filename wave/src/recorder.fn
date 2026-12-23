@@ -1,0 +1,490 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.media as media
+import sinty.numeric as num
+import sit.gio as gio
+import std.text as text
+import texts
+
+/// A microphone or another input sounds can come from.
+struct InputDevice implements col.Cloner<InputDevice> {
+    Id String
+    Label String
+    Channels i32
+    device Option<media.MediaDevice>
+
+    fn Clone(self) InputDevice {
+        InputDevice {
+            Id = text.Copy(self.Id)
+            Label = text.Copy(self.Label)
+            Channels = self.Channels
+            device = Ask<media.MediaDevice, Option<media.MediaDevice>>(self.device, .None, fn(known media.MediaDevice) Option<media.MediaDevice> { .Some(known.Clone()) })
+        }
+    }
+
+    fn createElement(self) Option<media.Element> {
+        Ask<media.MediaDevice, Option<media.Element>>(self.device, .None, fn(known media.MediaDevice) Option<media.Element> { known.CreateElement("") })
+    }
+}
+
+/// What replaces the sound input in tests, or an empty text.
+fn TestInput() String { gio.Getenv("SINGULARITY_WAVE_TEST_INPUT") }
+
+/// The inputs of the system, kept current while it lives.
+struct InputDevices {
+    Changed Signal
+    monitor Option<media.DeviceMonitor>
+    watch Option<media.BusWatch>
+    list Held<col.Vec<InputDevice>>
+
+    fn Stop(&self) void {
+        self.watch = .None
+        self.monitor = Changed(replace self.monitor with .None, fn(&monitor media.DeviceMonitor) void { monitor.Stop() })
+    }
+
+    fn All(self) col.Vec<InputDevice> { Look<col.Vec<InputDevice>, col.Vec<InputDevice>>(self.list, fn(known col.Vec<InputDevice>) col.Vec<InputDevice> { col.CloneVec(known) }) }
+
+    /// The input called id, or the first one.
+    fn Find(self, id String) InputDevice {
+        const known = self.All()
+        var found = 0
+        var index = known.Len() - 1
+        while index >= 0 {
+            if text.Equal(col.At(known, index).Id, id) {
+                found = index
+            }
+            index -= 1
+        }
+        col.At(known, found)
+    }
+
+    /// Lists the inputs again; the interface calls it when Changed is emitted.
+    fn Refresh(self) void {
+        const fresh = listInputs(self.monitor)
+        self.list.Edit(fn(&known col.Vec<InputDevice>) void capture(fresh) { known = col.CloneVec(fresh) })
+    }
+}
+
+fn plainInput(id String, $label String, channels i32) InputDevice {
+    InputDevice { Id = text.Copy(id) Label = label Channels = channels device = .None }
+}
+
+fn listInputs(monitor Option<media.DeviceMonitor>) col.Vec<InputDevice> {
+    var list = col.NewVec<InputDevice>()
+    if !text.IsEmpty(TestInput()) {
+        list.Push(plainInput("test", i18n.Tr("Test Input"), 2))
+        list.Push(plainInput("test-mono", i18n.Tr("Test Input (Mono)"), 1))
+    }
+    list.Push(plainInput("", i18n.Tr("System Default"), 2))
+    const devices = Ask<media.DeviceMonitor, col.Vec<media.MediaDevice>>(monitor, col.NewVec<media.MediaDevice>(), fn(known media.DeviceMonitor) col.Vec<media.MediaDevice> { known.Devices() })
+    var seen = col.NewMap<bool>()
+    devices.Each(fn(index i32, device media.MediaDevice) void capture(&list, &seen) {
+        discard index
+        if text.Equal(hasText(device.Property("device.class"), ""), "monitor") return
+        const name = device.Name()
+        const id = hasText(device.Property("node.name"), hasText(device.Property("device.name"), name))
+        if seen.Has(id) return
+        seen.Set(id, true)
+        list.Push(InputDevice { Id = id Label = name Channels = capsChannels(device.Caps()) device = .Some(device.Clone()) })
+    })
+    list
+}
+
+/// Channels the first format of a caps text fixes, two when it leaves them open.
+fn capsChannels(caps String) i32 {
+    const formats = texts.Cut(caps, ";")
+    const mark = "channels=(int)"
+    const halves = texts.Cut(formats.Before, mark)
+    if text.IsEmpty(halves.After) return 2
+    const code = texts.ByteAt(halves.After, 0)
+    if code < 48 || code > 57 return 2
+    num.ClampInt(num.ParseInt(texts.Trim(texts.Cut(halves.After, ",").Before)), 1, 8)
+}
+
+fn NewInputDevices() InputDevices {
+    const changed = NewSignal()
+    var monitor Option<media.DeviceMonitor> = .None
+    var watch Option<media.BusWatch> = .None
+    if text.IsEmpty(TestInput()) || text.Equal(gio.Getenv("SINGULARITY_WAVE_DEVICE_MONITOR"), "1") {
+        var made = media.NewDeviceMonitor()
+        made.AddFilter("Audio/Source", "")
+        match made.Bus() {
+            None: {}
+            Some(bus): {
+                watch = .Some(media.WatchBus($bus, fn(message media.Message) void capture(changed) {
+                    const name = message.Name()
+                    if text.Equal(name, "device-added") || text.Equal(name, "device-removed") {
+                        changed.Emit()
+                    }
+                }))
+            }
+        }
+        discard made.Start()
+        monitor = .Some(made)
+    }
+    const list = Hold<col.Vec<InputDevice>>(col.NewVec<InputDevice>())
+    const devices = InputDevices { Changed = changed monitor = monitor watch = watch list = list }
+    devices.Refresh()
+    devices
+}
+
+struct recorderState {
+    run i64
+    recording bool
+    monitoring bool
+    captured i64
+    level f64
+    rate i32
+    channels i32
+    punchIn i64
+    punchOut i64
+    startFrame i64
+    graph Option<media.Element>
+    monitor Option<media.Element>
+    writer Option<SourceWriter>
+    peaks col.Vec<f64>
+}
+
+/// Records an input to a sound. Copies of the handle drive the same recorder.
+struct Recorder {
+    state Held<recorderState>
+    result Held<placed<PcmSource>>
+    Finished Signal
+    Failed Signal
+    Peak Signal
+
+    fn Clone(self) Recorder {
+        Recorder {
+            state = self.state.Clone()
+            result = self.result.Clone()
+            Finished = self.Finished
+            Failed = self.Failed
+            Peak = self.Peak
+        }
+    }
+
+    fn Recording(self) bool { Look<recorderState, bool>(self.state, fn(s recorderState) bool { s.recording }) }
+    fn Monitoring(self) bool { Look<recorderState, bool>(self.state, fn(s recorderState) bool { s.monitoring }) }
+    fn Captured(self) i64 { Look<recorderState, i64>(self.state, fn(s recorderState) i64 { s.captured }) }
+    fn Level(self) f64 { Look<recorderState, f64>(self.state, fn(s recorderState) f64 { s.level }) }
+    fn Rate(self) i32 { Look<recorderState, i32>(self.state, fn(s recorderState) i32 { s.rate }) }
+    fn Channels(self) i32 { Look<recorderState, i32>(self.state, fn(s recorderState) i32 { s.channels }) }
+    fn PunchIn(self) i64 { Look<recorderState, i64>(self.state, fn(s recorderState) i64 { s.punchIn }) }
+    fn PunchOut(self) i64 { Look<recorderState, i64>(self.state, fn(s recorderState) i64 { s.punchOut }) }
+    fn StartFrame(self) i64 { Look<recorderState, i64>(self.state, fn(s recorderState) i64 { s.startFrame }) }
+
+    /// Sets where on the timeline recording starts and the range that is kept; -1 leaves an end open.
+    fn SetRange(self, start i64, punchIn i64, punchOut i64) void {
+        self.state.Edit(fn(&s recorderState) void capture(start, punchIn, punchOut) {
+            s.startFrame = start
+            s.punchIn = punchIn
+            s.punchOut = punchOut
+        })
+    }
+
+    fn Peaks(self) col.Vec<f64> {
+        var list = col.NewVec<f64>()
+        self.state.Edit(fn(&s recorderState) void capture(&list) {
+            s.peaks.Each(fn(index i32, value f64) void capture(&list) {
+                discard index
+                list.Push(value)
+            })
+        })
+        list
+    }
+
+    /// The sound of the recording that just finished; the first call takes it.
+    fn TakeResult(self) Option<PcmSource> {
+        var taken Option<PcmSource> = .None
+        self.result.Edit(fn(&place placed<PcmSource>) void capture(&taken) { taken = replace place.value with .None })
+        taken
+    }
+
+    fn Start(self, input InputDevice, rate i32, channels i32, target String) Result<void, Fault> {
+        if self.Recording() return .Ok
+        const source = match MakeSource(input) {
+            Ok(made): made
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const description = "audioconvert ! audioresample ! " + rawCaps(rate, channels, false) + " ! appsink name=sink sync=false"
+        const tail = match media.ParseBin(description) {
+            Ok(made): made
+            Err(problem): {
+                return .Err(FaultOf($problem))
+            }
+        }
+        const graph = media.NewPipeline("wave-recorder") else {
+            return .Err(FaultOf(i18n.Tr("No audio input is available on this system")))
+        }
+        discard graph.Add(source)
+        discard graph.Add(tail)
+        if !source.Link(tail) return .Err(FaultOf(i18n.Tr("Can't use the audio input")))
+        const sink = tail.Find("sink") else { return .Err(FaultOf(i18n.Tr("Can't use the audio input"))) }
+        const bus = graph.Bus() else { return .Err(FaultOf(i18n.Tr("Can't use the audio input"))) }
+        var made = match NewSourceWriter(rate, channels, target) {
+            Ok(writer): writer
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        made.Keep = !text.IsEmpty(target)
+        var pending Option<SourceWriter> = .Some(made)
+        var run i64 = 0
+        const kept = graph.Share()
+        self.state.Edit(fn(&s recorderState) void capture(&pending, &run, kept, rate, channels) {
+            s.run += 1
+            run = s.run
+            s.rate = rate
+            s.channels = channels
+            s.captured = 0
+            s.level = 0.0
+            s.peaks.Clear()
+            s.writer = replace pending with .None
+            s.graph = .Some(kept.Share())
+            s.recording = true
+        })
+        if !graph.SetState(.Playing) {
+            self.Abort()
+            return .Err(FaultOf(i18n.Tr("Can't open the audio input")))
+        }
+        const recorder = self.Clone()
+        RunApart(fn() void capture($recorder, $sink, $bus, run) { recorder.pull(sink, bus, run) }, fn() void {})
+        .Ok
+    }
+
+    fn isRun(self, run i64) bool { Look<recorderState, i64>(self.state, fn(s recorderState) i64 { s.run }) == run }
+
+    fn pull(self, sink media.Element, bus media.Bus, run i64) void {
+        while self.isRun(run) {
+            const pulled = sink.Pull(100000000)
+            match busFault(bus) {
+                None: {}
+                Some(fault): {
+                    if self.isRun(run) {
+                        self.Abort()
+                        self.Failed.EmitText(fault.Message)
+                    }
+                    return
+                }
+            }
+            match pulled {
+                Some(sample): self.take(sample, run)
+                None: {
+                    if sink.Ended() return
+                }
+            }
+        }
+    }
+
+    fn take(self, sample media.Sample, run i64) void {
+        const block = sampleFrames(sample)
+        var peak = 0.0
+        var index i64 = 0
+        while index < block.Len() {
+            peak = num.Max(peak, num.Abs(block.At(index)))
+            index += 1
+        }
+        var kept = false
+        self.state.Edit(fn(&s recorderState) void capture(block, peak, run, &kept) {
+            if s.run != run return
+            kept = true
+            const lanes = wide(s.channels)
+            const frames = block.Len() / lanes
+            const timeline = s.startFrame + s.captured
+            const from = clampWide(s.punchIn - timeline, 0, frames) if s.punchIn >= 0 else 0
+            const to = clampWide(s.punchOut - timeline, 0, frames) if s.punchOut >= 0 else frames
+            if to > from {
+                s.writer = Changed(replace s.writer with .None, fn(&writer SourceWriter) void capture(block, from, to, lanes) {
+                    // SAFETY: the rows from the first to the last kept frame lie inside the block.
+                    unsafe { writer.writeRaw(pointerCast<*const f32>(block.at(from * lanes)), to - from) }
+                })
+            }
+            s.captured += frames
+            s.peaks.Push(peak)
+            s.level = peak
+        })
+        if kept {
+            self.Peak.EmitReal(peak)
+        }
+    }
+
+    /// Frame of the timeline the kept sound starts at.
+    fn TimelineStart(self) i64 {
+        const start = self.StartFrame()
+        const punch = self.PunchIn()
+        maxWide(punch, start) if punch >= 0 else start
+    }
+
+    /// Ends the graph and gives back the sound written so far.
+    fn finishRun(self) Option<SourceWriter> {
+        var writer Option<SourceWriter> = .None
+        var graph Option<media.Element> = .None
+        self.state.Edit(fn(&s recorderState) void capture(&writer, &graph) {
+            s.run += 1
+            s.recording = false
+            writer = replace s.writer with .None
+            graph = replace s.graph with .None
+        })
+        match graph {
+            Some(old): { discard old.SetState(.Null) }
+            None: {}
+        }
+        writer
+    }
+
+    fn Stop(self) void {
+        if !self.Recording() return
+        var fresh Option<PcmSource> = .None
+        match self.finishRun() {
+            None: {}
+            Some(ended): {
+                var writer = ended
+                if writer.Frames > 0 {
+                    match writer.Finish() {
+                        Ok(source): { fresh = .Some(source) }
+                        Err(fault): self.Failed.EmitText(fault.Message)
+                    }
+                } else {
+                    writer.Abort()
+                }
+            }
+        }
+        self.result.Edit(fn(&place placed<PcmSource>) void capture(&fresh) { place.value = replace fresh with .None })
+        self.Finished.EmitWhole(self.TimelineStart())
+    }
+
+    fn Abort(self) void {
+        match self.finishRun() {
+            None: {}
+            Some(ended): {
+                var writer = ended
+                writer.Abort()
+            }
+        }
+    }
+
+    /// Plays an input straight to the output with that many samples of delay.
+    fn StartMonitor(self, input InputDevice, rate i32, channels i32, latency i32) Result<void, Fault> {
+        self.StopMonitor()
+        const source = match MakeSource(input) {
+            Ok(made): made
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const sink = match MakeSink(latency, rate) {
+            Ok(made): made
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        const middle = match media.ParseBin("audioconvert ! audioresample ! " + rawCaps(rate, channels, false)) {
+            Ok(made): made
+            Err(problem): {
+                return .Err(FaultOf($problem))
+            }
+        }
+        discard source.SetState(.Ready)
+        Tune(source, latency, rate)
+        const graph = media.NewPipeline("wave-monitor") else { return .Err(FaultOf(i18n.Tr("Monitoring cannot start"))) }
+        discard graph.Add(source)
+        discard graph.Add(middle)
+        discard graph.Add(sink)
+        discard source.Link(middle)
+        discard middle.Link(sink)
+        if !graph.SetState(.Playing) {
+            discard graph.SetState(.Null)
+            return .Err(FaultOf(i18n.Tr("Monitoring cannot start")))
+        }
+        self.state.Edit(fn(&s recorderState) void capture(graph) {
+            s.monitor = .Some(graph.Share())
+            s.monitoring = true
+        })
+        .Ok
+    }
+
+    /// Delay of the running monitor in nanoseconds, or -1.
+    fn MonitorLatency(self) i64 {
+        Look<recorderState, i64>(self.state, fn(s recorderState) i64 {
+            Ask<media.Element, i64>(s.monitor, -1, fn(graph media.Element) i64 { graph.Latency() })
+        })
+    }
+
+    fn StopMonitor(self) void {
+        var old Option<media.Element> = .None
+        self.state.Edit(fn(&s recorderState) void capture(&old) {
+            s.monitoring = false
+            old = replace s.monitor with .None
+        })
+        match old {
+            Some(graph): { discard graph.SetState(.Null) }
+            None: {}
+        }
+    }
+}
+
+fn parsedBin(description String) Result<media.Element, Fault> {
+    match media.ParseBin(description) {
+        Ok(bin): .Ok(bin)
+        Err(problem): .Err(FaultOf($problem))
+    }
+}
+
+/// The element sounds of an input come from.
+fn MakeSource(input InputDevice) Result<media.Element, Fault> {
+    const test = TestInput()
+    if text.StartsWith(input.Id, "test") && !text.IsEmpty(test) {
+        if text.Equal(test, "tone") return parsedBin("audiotestsrc is-live=true wave=sine freq=440 volume=0.4")
+        if text.Equal(test, "voice") return parsedBin("audiotestsrc is-live=true wave=pink-noise volume=0.3")
+        const bin = match parsedBin("filesrc name=file ! decodebin ! audioconvert ! audioresample ! identity sync=true") {
+            Ok(made): made
+            Err(fault): {
+                return .Err(fault)
+            }
+        }
+        match bin.Find("file") {
+            Some(file): { discard file.SetText("location", test) }
+            None: {}
+        }
+        return .Ok(bin)
+    }
+    match input.createElement() {
+        Some(element): {
+            return .Ok(element)
+        }
+        None: {}
+    }
+    match media.NewElement("autoaudiosrc") {
+        Some(element): .Ok(element)
+        None: .Err(FaultOf(i18n.Tr("No audio input is available on this system")))
+    }
+}
+
+fn NewRecorder() Recorder {
+    Recorder {
+        state = Hold<recorderState>(recorderState {
+            run = 0
+            recording = false
+            monitoring = false
+            captured = 0
+            level = 0.0
+            rate = 48000
+            channels = 2
+            punchIn = -1
+            punchOut = -1
+            startFrame = 0
+            graph = .None
+            monitor = .None
+            writer = .None
+            peaks = col.NewVec<f64>()
+        })
+        result = Hold<placed<PcmSource>>(placed<PcmSource> { value = .None })
+        Finished = NewSignal()
+        Failed = NewSignal()
+        Peak = NewSignal()
+    }
+}
