@@ -8,10 +8,10 @@ Wave for the [Singularity Desktop Environment](https://github.com/singularityos-
 
 ## Requirements
 
-- [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- libgee-0.8, json-glib-1.0, libxml-2.0, zlib, cairo, pangocairo, GTK4, gstreamer-1.0, gstreamer-app-1.0, gstreamer-audio-1.0, gstreamer-pbutils-1.0, gstreamer-video-1.0
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- Foundation SDK
+- Meson and Ninja
+- SIT and libsinty
+- GStreamer 1.0 with its app, audio, video and pbutils libraries
 
 ## Build & Install
 
@@ -21,10 +21,22 @@ meson compile -C build
 meson install -C build
 ```
 
+The Foundation workspace is at the repository root. Meson builds the
+`singularity-wave` member by default. Distributors can pass an existing executable
+with `-Dfoundation_binary=/absolute/path/to/singularity-wave`.
+
+## Tests
+
+Run the tests of the audio engine without a display.
+
+```sh
+foundationc test wave --backend llvm
+```
+
 ## Third-party code
 
-- `src/plugins/abi_clap.h`, `abi_lv2.h` and `abi_ladspa.h`: the plugin interfaces of [CLAP](https://github.com/free-audio/clap) (MIT License), [LV2](https://lv2plug.in/) (ISC License) and [LADSPA](https://www.ladspa.org/) (GNU LGPL 2.1), written out so Wave can host those plugins.
-- `src/dsp/reverb.c`: the comb and allpass delay lengths of Freeverb by Jezar at Dreampoint, public domain.
+- `wave/native/plugins/abi_clap.h`, `abi_lv2.h` and `abi_ladspa.h`: the plugin interfaces of [CLAP](https://github.com/free-audio/clap) (MIT License), [LV2](https://lv2plug.in/) (ISC License) and [LADSPA](https://www.ladspa.org/) (GNU LGPL 2.1), written out so Wave can host those plugins.
+- `wave/native/dsp/reverb.c`: the comb and allpass delay lengths of Freeverb by Jezar at Dreampoint, public domain.
 
 ## License
 
