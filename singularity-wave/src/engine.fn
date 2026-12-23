@@ -89,7 +89,7 @@ fn AutomationPosition(mode wave.AutomationMode) i32 {
 fn DecodeWith(decoder wave.Decoder, path String) Result<wave.DecodedMedia, values.Fault> {
     const outcome = fibers.Await<Result<wave.DecodedMedia, wave.Fault>>(fn(answer fibers.Answer<Result<wave.DecodedMedia, wave.Fault>>) void capture(decoder, path) {
         const kept = answer.Clone()
-        decoder.Decode(path, fn($done Result<wave.DecodedMedia, wave.Fault>) void capture($kept) { kept.Give(done) })
+        decoder.Decode(path, fn($done Result<wave.DecodedMedia, wave.Fault>) void capture($kept) { kept.Give($done) })
     })
     match outcome {
         Ok(media): .Ok(media)
@@ -103,7 +103,7 @@ fn Decoded(path String) Result<wave.DecodedMedia, values.Fault> { DecodeWith(wav
 fn ExportWith(exporter wave.Exporter, source wave.Renderable, path String, options wave.ExportOptions) Result<bool, values.Fault> {
     const outcome = fibers.Await<Result<void, wave.Fault>>(fn(answer fibers.Answer<Result<void, wave.Fault>>) void capture(exporter, source, path, options) {
         const kept = answer.Clone()
-        exporter.Export(source, path, options, fn($done Result<void, wave.Fault>) void capture($kept) { kept.Give(done) })
+        exporter.Export(source, path, options, fn($done Result<void, wave.Fault>) void capture($kept) { kept.Give($done) })
     })
     match outcome {
         Ok: .Ok(true)
@@ -115,7 +115,7 @@ fn ExportWith(exporter wave.Exporter, source wave.Renderable, path String, optio
 fn TranscribeWith(transcriber wave.Transcriber, source wave.Renderable, language String, cancel wave.Cancel) Result<wave.Transcript, values.Fault> {
     const outcome = fibers.Await<Result<wave.Transcript, wave.Fault>>(fn(answer fibers.Answer<Result<wave.Transcript, wave.Fault>>) void capture(transcriber, source, language, cancel) {
         const kept = answer.Clone()
-        transcriber.Transcribe(source, language, cancel, fn($done Result<wave.Transcript, wave.Fault>) void capture($kept) { kept.Give(done) })
+        transcriber.Transcribe(source, language, cancel, fn($done Result<wave.Transcript, wave.Fault>) void capture($kept) { kept.Give($done) })
     })
     match outcome {
         Ok(words): .Ok(words)
@@ -139,6 +139,6 @@ fn Apart<T>($work fn() T) T {
     fibers.Await<T>(fn(answer fibers.Answer<T>) void capture(&pending) {
         const job = replace pending with .None else { return }
         const kept = answer.Clone()
-        wave.RunFor<T>($job, fn($result T) void capture($kept) { kept.Give(result) })
+        wave.RunFor<T>($job, fn($result T) void capture($kept) { kept.Give($result) })
     })
 }

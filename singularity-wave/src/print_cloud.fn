@@ -32,14 +32,16 @@ struct CloudFileFunc implements cells.Handle<CloudFileFunc> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, file platform.File) void { self.cell.With(fn(data cloudFileFuncData) void capture(file) { data.run(file) }) }
+    fn Call(self, file platform.File) void { self.cell.With(fn(data cloudFileFuncData) void capture(file) { runCloudFile(data.run, file) }) }
 }
+
+fn runCloudFile(run fn(platform.File) void, file platform.File) void { run(file) }
 
 fn NewCloudFileFunc($run fn(platform.File) void) CloudFileFunc { CloudFileFunc { cell = cells.NewCell<cloudFileFuncData>(cloudFileFuncData { run = run }) } }
 
 fn cloudMimeTypes() texts.List {
     var kinds = texts.NewList()
-    for kind in ["application/x-wave-session", "application/zip", "audio/x-wav", "audio/flac", "audio/mpeg", "audio/ogg", "audio/mp4", "audio/x-aiff"] { kinds.Append(kind) }
+    for kind in ["application/x-wave-session", "application/zip", "audio/x-wav", "audio/flac", "audio/mpeg", "audio/ogg", "audio/mp4", "audio/x-aiff"] { kinds.Append(strings.Copy(kind)) }
     kinds
 }
 
@@ -94,8 +96,9 @@ fn CloudActionsSave(window WaveWindow) void {
     }
     if source == "" return
     const owner = window.Clone()
-    services.SaveCloudFile(window.base().Window, source, name, fn(kept Option<services.CloudFile>) void capture($owner, $source, $folder) {
-        discard values.RemoveFile(source)
+    const written2 = strings.Copy(source)
+    services.SaveCloudFile(window.base().Window, source, name, fn(kept Option<services.CloudFile>) void capture($owner, $written2, $folder) {
+        discard values.RemoveFile(written2)
         wave.RemoveFolder(folder)
         match kept {
             Some(file): owner.Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Saved to %s"), cloudAccountName(file.Local)))

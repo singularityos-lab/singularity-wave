@@ -88,10 +88,10 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
             var i = 0
             while i < copy2.Rows() {
                 const what = copy2.At(i, 1)
-                const owner = owner.Clone()
+                const ownerKept = owner.Clone()
                 const what2 = strings.Copy(what)
-                menu.AddItem(copy2.At(i, 0), "", fn() void capture($owner, $what2) {
-                    owner.Win().Process(what2)
+                menu.AddItem(copy2.At(i, 0), "", fn() void capture($ownerKept, $what2) {
+                    ownerKept.Win().Process(what2)
                 })
                 i += 1
             }
@@ -132,9 +132,9 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
         const spectral = c.AddMenu("wave-effects-symbolic", i18n.TrIn("singularity-wave", "Spectral Selection"), i18n.TrIn("singularity-wave", "Edit the Spectral Selection"))
         const owner = self.Clone()
         spectral.SetBuilder(fn(m sinty.ContextMenu) void capture($owner) {
-            const owner = owner.Clone()
-            m.AddItem(i18n.TrIn("singularity-wave", "Attenuate Selection"), "", fn() void capture($owner) {
-                owner.Win().SpectralApply(wave.SpectralMode.Attenuate, -24.0)
+            const ownerKept = owner.Clone()
+            m.AddItem(i18n.TrIn("singularity-wave", "Attenuate Selection"), "", fn() void capture($ownerKept) {
+                ownerKept.Win().SpectralApply(wave.SpectralMode.Attenuate, -24.0)
             })
             const owner2 = owner.Clone()
             m.AddItem(i18n.TrIn("singularity-wave", "Remove Selection"), "", fn() void capture($owner2) {

@@ -934,9 +934,9 @@ struct SessionPage implements cells.Handle<SessionPage> {
         add.Item.SetLabelInCompact(true)
         const owner = self.Clone()
         add.SetBuilder(fn(m sinty.ContextMenu) void capture($owner) {
-            const owner = owner.Clone()
-            m.AddItem(i18n.TrIn("singularity-wave", "Mono Track"), "", fn() void capture($owner) {
-                owner.AddTrack(wave.TrackKind.Audio, 1)
+            const ownerKept = owner.Clone()
+            m.AddItem(i18n.TrIn("singularity-wave", "Mono Track"), "", fn() void capture($ownerKept) {
+                ownerKept.AddTrack(wave.TrackKind.Audio, 1)
             })
             const owner2 = owner.Clone()
             m.AddItem(i18n.TrIn("singularity-wave", "Stereo Track"), "", fn() void capture($owner2) {

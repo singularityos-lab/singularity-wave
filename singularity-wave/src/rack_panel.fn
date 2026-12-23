@@ -212,33 +212,33 @@ struct RackPanel implements cells.Handle<RackPanel> {
         discard more.OnClicked(fn() void capture(more, index, $e3, $owner) {
             const m = sinty.NewContextMenu(more)
             if index > 0 {
-                const owner = owner.Clone()
-                const e3 = e3.Clone()
-                m.AddItem(i18n.TrIn("singularity-wave", "Move Up"), "go-up-symbolic", fn() void capture($owner, $e3, index) {
-                    owner.Rack().Move(e3, index - 1)
+                const ownerKept = owner.Clone()
+                const e3Kept = e3.Clone()
+                m.AddItem(i18n.TrIn("singularity-wave", "Move Up"), "go-up-symbolic", fn() void capture($ownerKept, $e3Kept, index) {
+                    ownerKept.Rack().Move(e3Kept, index - 1)
                 })
             }
             if index < owner.Rack().Effects().Size() - 1 {
-                const owner = owner.Clone()
-                const e3 = e3.Clone()
-                m.AddItem(i18n.TrIn("singularity-wave", "Move Down"), "go-down-symbolic", fn() void capture($owner, $e3, index) {
-                    owner.Rack().Move(e3, index + 1)
+                const ownerKept = owner.Clone()
+                const e3Kept = e3.Clone()
+                m.AddItem(i18n.TrIn("singularity-wave", "Move Down"), "go-down-symbolic", fn() void capture($ownerKept, $e3Kept, index) {
+                    ownerKept.Rack().Move(e3Kept, index + 1)
                 })
             }
             m.AddSeparator()
             for name in TextList(wave.ListPresets(e3.Kind())).Items() {
                 const n = strings.Copy(name)
-                const e3 = e3.Clone()
+                const e3Kept = e3.Clone()
                 const n2 = strings.Copy(n)
-                m.AddItem(i18n.Fill1(i18n.TrIn("singularity-wave", "Preset: %s"), n), "", fn() void capture($e3, $n2) {
-                    const saved = wave.LoadPreset(e3.Kind(), n2) else { return }
-                    e3.LoadText(saved)
+                m.AddItem(i18n.Fill1(i18n.TrIn("singularity-wave", "Preset: %s"), n), "", fn() void capture($e3Kept, $n2) {
+                    const saved = wave.LoadPreset(e3Kept.Kind(), n2) else { return }
+                    e3Kept.LoadText(saved)
                 })
             }
-            const owner = owner.Clone()
-            const e3 = e3.Clone()
-            m.AddItem(i18n.TrIn("singularity-wave", "Save Preset…"), "document-save-symbolic", fn() void capture($owner, $e3) {
-                owner.SaveEffectPreset(e3)
+            const ownerKept = owner.Clone()
+            const e3Kept = e3.Clone()
+            m.AddItem(i18n.TrIn("singularity-wave", "Save Preset…"), "document-save-symbolic", fn() void capture($ownerKept, $e3Kept) {
+                ownerKept.SaveEffectPreset(e3Kept)
             })
             const e4 = e3.Clone()
             m.AddItem(i18n.TrIn("singularity-wave", "Reset to Defaults"), "edit-clear-symbolic", fn() void capture($e4) {
@@ -384,11 +384,11 @@ struct RackPanel implements cells.Handle<RackPanel> {
             var body = sit.NewBox(sit.Orientation.Vertical, 0)
             const name = values.NewVar<Option<sinty.EntryRow>>(.None, fn(value Option<sinty.EntryRow>) Option<sinty.EntryRow> { value })
             const name2 = name.Clone()
-            const owner = owner.Clone()
-            const outcome = DialogsForm(values.Must(w), i18n.TrIn("singularity-wave", "Save Rack Preset"), i18n.TrIn("singularity-wave", "Save"), &body, NewConfirmedFunc(fn() void capture($name2, $owner) {
+            const ownerKept = owner.Clone()
+            const outcome = DialogsForm(values.Must(w), i18n.TrIn("singularity-wave", "Save Rack Preset"), i18n.TrIn("singularity-wave", "Save"), &body, NewConfirmedFunc(fn() void capture($name2, $ownerKept) {
                 var failure Option<values.Fault> = .None
                 while true {
-                    const done = wave.SavePreset("rack", cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.TrIn("singularity-wave", "Rack"), owner.Rack().ToJson()) else fault {
+                    const done = wave.SavePreset("rack", cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.TrIn("singularity-wave", "Rack"), ownerKept.Rack().ToJson()) else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }

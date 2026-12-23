@@ -30,7 +30,7 @@ fn WaveIntentsNum(args jsondoc.Object, key String, fallback f64) f64 {
 }
 
 fn WaveIntentsObj(o jsondoc.Object) jsondoc.Node {
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(o)
     return node
 }
@@ -166,7 +166,7 @@ fn WaveIntentsEdit(w WaveWindow, args jsondoc.Object) Result<bool, values.Fault>
         d.DeleteRange(a, b)
     }
     if op == "invert" {
-        const done = wave.Invert(d, a, b) else fault { return .Err(FaultFrom(fault)) }
+        wave.Invert(d, a, b) else fault { return .Err(FaultFrom(fault)) }
         discard done
     }
     if op == "reverse" {
@@ -223,8 +223,7 @@ fn WaveIntentsEdit(w WaveWindow, args jsondoc.Object) Result<bool, values.Fault>
         }
         const at = a if args.HasMember("start") else values.ClampI64(w.Wave().Cursor(), 0, d.Length())
         const done = wave.GenerateTone(d, at, len, numeric.Clamp(WaveIntentsNum(args, "frequency", 440.0), 10.0, f64.From(d.Rate()) / 2.0), numeric.Clamp(WaveIntentsNum(args, "db", -12.0), -60.0, 0.0)) else fault { return .Err(FaultFrom(fault)) }
-        discard done
-    }
+            }
     if op == "crop" || op == "delete" {
         w.Wave().SetSelection(0, 0)
     }
@@ -340,7 +339,7 @@ fn WaveIntentsHandle(app WaveApp, name String, args jsondoc.Object) Result<jsond
             if label == "" {
                 label = i18n.Fill1(i18n.TrIn("singularity-wave", "Marker %d"), format.I32(d.Markers().Size() + 1))
             }
-            d.AddMarker(wave.MarkerOf(label, at, len, "chapter" if len > 0 else "cue"))
+            d.AddMarker(wave.MarkerOf(strings.Copy(label), at, len, "chapter" if len > 0 else "cue"))
         }
         w.AfterEdit()
         return .Ok(WaveIntentsOutline(w, false))
@@ -364,7 +363,7 @@ fn WaveIntentsHandle(app WaveApp, name String, args jsondoc.Object) Result<jsond
         const tmp = path + ".saving"
         var failure Option<values.Fault> = .None
         while true {
-            const done = ExportWith(wave.NewExporter(), .Wave(d), tmp, o) else fault {
+            const done = ExportWith(wave.NewExporter(), .Wave(d.Clone()), tmp, o) else fault {
                 failure = .Some(fault)
                 break
             }

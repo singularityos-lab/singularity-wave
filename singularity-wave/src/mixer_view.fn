@@ -189,7 +189,7 @@ struct ChannelStrip implements cells.Handle<ChannelStrip> {
         if self.Track().Rack.Effects().Size() == 0 return i18n.TrIn("singularity-wave", "No effects")
         var s = ""
         for e in self.Track().Rack.Effects().Items() {
-            s += (", " if s != "" else "") + e.Title()
+            s = s + (", " if s != "" else "") + e.Title()
         }
         return s
     }
@@ -201,9 +201,13 @@ struct ChannelStrip implements cells.Handle<ChannelStrip> {
     }
 
     fn UpdateMeter(self, m Option<wave.TrackMeter>) void {
-        const heard = m else { return }
-        self.Meter().SetLevels(wave.SinglesFrom(heard.Peak), numeric.MinInt(self.Track().Channels(), 8))
-        self.Gr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "GR %.1f dB"), values.Fixed(heard.Reduction, 1)) if heard.Reduction > 0.1 else "")
+        match m {
+            Some(heard): {
+                self.Meter().SetLevels(wave.SinglesFrom(heard.Peak), numeric.MinInt(self.Track().Channels(), 8))
+                self.Gr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "GR %.1f dB"), values.Fixed(heard.Reduction, 1)) if heard.Reduction > 0.1 else "")
+            }
+            None: {}
+        }
     }
 }
 
@@ -551,11 +555,11 @@ fn NewCompactMenu(title String, labels cells.List<String>, active i32) CompactMe
         const m = sinty.NewContextMenu(owner.base())
         for i in range(0, owner.Labels().Size(), 1) {
             const idx = i
-            const owner = owner.Clone()
-            m.AddItem(owner.Labels().At(i), cells.OrEmpty(.Some("object-select-symbolic") if idx == owner.Active() else .None), fn() void capture($owner, idx) {
-                owner.SetActive(idx)
-                owner.Value().SetLabel(owner.Labels().At(idx))
-                owner.EmitChanged(idx)
+            const ownerKept = owner.Clone()
+            m.AddItem(ownerKept.Labels().At(i), cells.OrEmpty(.Some("object-select-symbolic") if idx == ownerKept.Active() else .None), fn() void capture($ownerKept, idx) {
+                ownerKept.SetActive(idx)
+                ownerKept.Value().SetLabel(ownerKept.Labels().At(idx))
+                ownerKept.EmitChanged(idx)
             })
         }
         DialogsPopupAt(m, owner.base().AsWidget(), owner.base().AsWidget())

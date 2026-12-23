@@ -57,7 +57,7 @@ struct WaveApp {
     }
 
     /// Keeps a sound for the windows rebuilt after a move.
-    fn Carry(self, s wave.PcmSource) void { cells.Read(self.cell, fn(data waveAppData) void capture(s) { data.carried.Set(s.Path(), s) }) }
+    fn Carry(self, s wave.PcmSource) void { cells.Read(self.cell, fn(data waveAppData) void capture(s) { data.carried.Set(s.Path(), s.Clone()) }) }
 
     fn ReopenSource(self, path String, rate i32, channels i32, temporary bool) Result<wave.PcmSource, values.Fault> {
         const kept = cells.Read(self.cell, fn(data waveAppData) Option<wave.PcmSource> capture(path) { data.carried.Get(path) })
@@ -184,14 +184,8 @@ struct waveState implements sinty.AppState<waveState> {
         const kind = parsed.Value("new")
         const project = parsed.Value("montage")
         self.app.cell.Edit(fn(&data waveAppData) void capture(kind, project) {
-            match kind {
-                Some(name): { data.newKind = strings.Copy(name) }
-                None: {}
-            }
-            match project {
-                Some(name): { data.montagePath = strings.Copy(name) }
-                None: {}
-            }
+            if kind.IsSome() { data.newKind = cells.OrEmpty(kind) }
+            if project.IsSome() { data.montagePath = cells.OrEmpty(project) }
         })
         var files = texts.NewList()
         files.Append("singularity-wave")
@@ -206,7 +200,7 @@ struct waveState implements sinty.AppState<waveState> {
         const opening = sinty.IsOpenRequest(request)
         sinty.SingleTaskPlan<waveState>("wave-1", "window", .Shell, fn(&state waveState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($files, opening) {
             const shown = if opening { state.app.openFiles(files) } else { state.app.showWindow() }
-            context.SetWindow(.Some(shown.base.Window))
+            context.SetWindow(.Some(shown.base().Window))
             .Ok
         })
     }
@@ -219,7 +213,7 @@ struct waveState implements sinty.AppState<waveState> {
         discard self.app.showWindow()
     }
 
-    fn SaveModel(&self) sinty.Variant { sinty.NewVariantBuilder("a{sv}").End() }
+    fn SaveModel(&self) sinty.Variant { emptyVariant() }
 
     fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
         discard model
@@ -231,12 +225,12 @@ struct waveState implements sinty.AppState<waveState> {
         var problem Option<values.Fault> = .None
         eachWaveWindow(self.app.host, fn(w WaveWindow) void capture(&problem) {
             match w.PrepareMove() {
-                Ok: {}
+                Ok(_): {}
                 Err(fault): { problem = .Some(fault) }
             }
         })
         match problem {
-            Some(fault): .Err(sinty.MigrationError { Failure = .Unsupported Message = fault.Message })
+            Some(fault): .Err(sinty.MigrationError { Failure = .Unsupported Message = strings.Copy(fault.Message) })
             None: .Ok
         }
     }
@@ -247,14 +241,14 @@ struct waveState implements sinty.AppState<waveState> {
     }
 
     fn SaveWindow(&self, window sit.Window) sinty.Variant {
-        const found = FindWaveWindow(window) else { return sinty.NewVariantBuilder("a{sv}").End() }
+        const found = FindWaveWindow(window) else { return emptyVariant() }
         appcore.SintyVariant(found.SaveMigration())
     }
 
     fn MigrationFiles(&self) texts.List {
         var all = texts.NewList()
         eachWaveWindow(self.app.host, fn(w WaveWindow) void capture(&all) {
-            for f in w.MigrationFiles().Items() { all.Append(f) }
+            for f in w.MigrationFiles().Items() { all.Append(strings.Copy(f)) }
         })
         all
     }
@@ -266,7 +260,7 @@ struct waveState implements sinty.AppState<waveState> {
         const saved = appcore.VariantFromSinty(data)
         fibers.Start(fn() void capture($target, $saved) {
             match target.RestoreMigration(saved) {
-                Ok: {}
+                Ok(_): {}
                 Err(fault): { values.PrintError("Wave: " + fault.Message + "\n") }
             }
         })
@@ -274,6 +268,11 @@ struct waveState implements sinty.AppState<waveState> {
     }
 
     fn Shutdown(&self) void { self.app.Devices().Stop() }
+}
+
+fn emptyVariant() sinty.Variant {
+    var builder = sinty.NewVariantBuilder("a{sv}")
+    builder.End()
 }
 
 fn waveOptions() sinty.AppOptions {
@@ -290,7 +289,7 @@ fn batchValues(args [String]) texts.List {
     var at usize = 0
     while at < len(args) {
         if args[at] == "--batch" && at + 1 < len(args) {
-            found.Append(args[at + 1])
+            found.Append(strings.Copy(args[at + 1]))
             at += 1
         }
         if strings.StartsWith(args[at], "--batch=") { found.Append(cells.Substring(args[at], 8, -1)) }
@@ -315,7 +314,8 @@ fn runBatch(asked texts.List) i32 {
     for i in range(1, asked.Len(), 1) {
         const file = asked.At(i)
         if values.IsDirectory(file) {
-            job.Files.Append(wave.CollectMedia(file, true))
+            const inside = wave.CollectMedia(file, true)
+            for at in range(0, inside.Len(), 1) { job.Files.Push(strings.Copy(inside.At(at))) }
         } else {
             job.Files.Push(strings.Copy(file))
         }
@@ -350,7 +350,7 @@ fn main(args [String]) i32 {
                     devices = wave.NoDeviceList()
                     newKind = ""
                     montagePath = ""
-                    carried = cells.TextTable<wave.PcmSource>(fn(s wave.PcmSource) wave.PcmSource { s.Clone() })
+                    carried = cells.TextMap<wave.PcmSource>(fn(s wave.PcmSource) wave.PcmSource { s.Clone() })
                 })
             }
         }

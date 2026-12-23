@@ -1108,10 +1108,10 @@ struct WaveformView implements cells.Handle<WaveformView> {
         const key2 = strings.Copy(key)
         self.SetSpecTimer(sit.AddTimeout(0, 60, fn() bool capture($owner, $key2, w, height) {
             owner.SetSpecTimer(0)
-            const owner = owner.Clone()
+            const ownerKept = owner.Clone()
             const key2 = strings.Copy(key2)
-            fibers.Start(fn() void capture($owner, $key2, w, height) {
-                owner.ComputeSpectral(key2, w, height)
+            fibers.Start(fn() void capture($ownerKept, $key2, w, height) {
+                ownerKept.ComputeSpectral(key2, w, height)
             })
             return false
         }))

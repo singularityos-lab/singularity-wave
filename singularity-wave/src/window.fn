@@ -659,9 +659,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         })
         const owner3 = self.Clone()
         discard self.Wave().OnFadeApplied(fn(fadeIn bool, frames i64, curve i32) void capture($owner3) {
-            const owner3 = owner3.Clone()
-            owner3.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner3, fadeIn, frames, curve) {
-                const done = wave.Fade(owner3.Doc(), 0 if fadeIn else owner3.Doc().Length() - frames, frames if fadeIn else owner3.Doc().Length(), fadeIn, curve) else fault { return .Err(FaultFrom(fault)) }
+            const owner3Kept = owner3.Clone()
+            owner3Kept.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner3Kept, fadeIn, frames, curve) {
+                const done = wave.Fade(owner3Kept.Doc(), 0 if fadeIn else owner3Kept.Doc().Length() - frames, frames if fadeIn else owner3Kept.Doc().Length(), fadeIn, curve) else fault { return .Err(FaultFrom(fault)) }
                 discard done
                 .Ok(true)
             }))
@@ -1411,9 +1411,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                     const path2 = cells.CopyOption(path)
                     fibers.Start(fn() void capture($owner, $path2) {
                         const path2 = cells.CopyOption(path2)
-                        const owner = owner.Clone()
-                        owner.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2, $owner) {
-                            wave.ImportOtio(cells.OrEmpty(path2), owner.App().RateSetting())
+                        const ownerKept = owner.Clone()
+                        ownerKept.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2, $ownerKept) {
+                            wave.ImportOtio(cells.OrEmpty(path2), ownerKept.App().RateSetting())
                         }), .None)
                     })
                 } else {
@@ -1447,9 +1447,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const path2 = strings.Copy(path)
         fibers.Start(fn() void capture($owner, $path2) {
             const path2 = strings.Copy(path2)
-            const owner = owner.Clone()
-            owner.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2, $owner) {
-                wave.ImportMontage(path2, owner.App().RateSetting())
+            const ownerKept = owner.Clone()
+            ownerKept.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2, $ownerKept) {
+                wave.ImportMontage(path2, ownerKept.App().RateSetting())
             }), .None)
         })
     }
@@ -2261,11 +2261,11 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const outcome = DialogsFolder(owner.base().Window, i18n.TrIn("singularity-wave", "Choose a Folder for the Parts"))
             const dir = outcome.Clone()
             if dir.IsNull() return
-            const owner = owner.Clone()
+            const ownerKept = owner.Clone()
             const dir2 = dir.Clone()
-            const points2 = points2.Clone()
-            fibers.Start(fn() void capture($owner, $dir2, $points2) {
-                owner.ExportParts(cells.OrEmpty(dir2.GetPath()), points2)
+            const points2Kept = points2.Clone()
+            fibers.Start(fn() void capture($ownerKept, $dir2, $points2Kept) {
+                ownerKept.ExportParts(cells.OrEmpty(dir2.GetPath()), points2Kept)
             })
         })
     }

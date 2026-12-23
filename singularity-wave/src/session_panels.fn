@@ -498,9 +498,9 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
                 if !c.IsNull() && !owner.Win().Session().IsNull() {
                     wave.MatchClips(owner.Win().Session(), owner.Single(c), -16.0)
                 } else {
-                    const owner = owner.Clone()
-                    fibers.Start(fn() void capture($owner) {
-                        owner.Win().NormalizeLoudness(-16.0, -1.0)
+                    const ownerKept = owner.Clone()
+                    fibers.Start(fn() void capture($ownerKept) {
+                        ownerKept.Win().NormalizeLoudness(-16.0, -1.0)
                     })
                 }
             }), false)
@@ -853,9 +853,9 @@ fn NewTranscriptPanel(win WaveWindow) TranscriptPanel {
     made.Run().AddCssClass("suggested-action")
     const owner = made.Clone()
     discard made.Run().OnClicked(fn() void capture($owner) {
-        const owner = owner.Clone()
-        fibers.Start(fn() void capture($owner) {
-            owner.Transcribe()
+        const ownerKept = owner.Clone()
+        fibers.Start(fn() void capture($ownerKept) {
+            ownerKept.Transcribe()
         })
     })
     g.AddHeaderSuffix(made.Run())

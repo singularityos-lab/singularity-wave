@@ -27,8 +27,10 @@ struct ConfirmedFunc implements cells.Handle<ConfirmedFunc> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data confirmedFuncData) void { data.run() }) }
+    fn Call(self) void { self.cell.With(fn(data confirmedFuncData) void { runConfirmed(data.run) }) }
 }
+
+fn runConfirmed(run fn() void) void { run() }
 
 fn NoConfirmedFunc() ConfirmedFunc { ConfirmedFunc { cell = cells.NullCell<confirmedFuncData>() } }
 
@@ -81,6 +83,10 @@ fn DialogsOpen(parent sit.Window, title String, filterName String, suffixes cell
     })
 }
 
+fn fileList() cells.List<platform.File> {
+    cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.Equal(right) })
+}
+
 /// Asks for several files; an empty list means cancelled.
 fn DialogsOpenMany(parent sit.Window, title String) cells.List<platform.File> {
     const d = sit.NewFileDialog()
@@ -89,14 +95,14 @@ fn DialogsOpenMany(parent sit.Window, title String) cells.List<platform.File> {
     fibers.Await<cells.List<platform.File>>(fn(answer fibers.Answer<cells.List<platform.File>>) void capture(d, parent) {
         const reply = answer.Clone()
         d.OpenMultipleAsync(.Some(parent), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($reply) {
-            const files = cells.Handles<platform.File>()
+            const files = fileList()
             match asked.OpenMultipleFinish($result) {
                 Ok(uris): {
                     for uri in uris { files.Add(platform.FileForUri(uri)) }
                 }
                 Err(problem): { discard problem }
             }
-            reply.Give(files)
+            reply.Give($files)
         })
     })
 }
@@ -117,11 +123,11 @@ fn DialogsEnsureSuffix(path String, suffix String) String {
 }
 
 fn DialogsConfirm(parent sit.Window, title String, body String, actionValue String, done ConfirmedFunc, destructive bool) void {
-    const dlg = sinty.NewConfirmDialog(values.Must(parent.GetApplication()), title, "", body, actionValue, sinty.ConfirmActionStyle.Destructive if destructive else sinty.ConfirmActionStyle.Suggested)
+    const dlg = sinty.NewConfirmDialog(parent, title, "", body, actionValue, sinty.ConfirmActionStyle.Destructive if destructive else sinty.ConfirmActionStyle.Suggested)
     dlg.Dialog.Window.SetTransientFor(parent)
     const done2 = done.Clone()
     discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($done2) {
-        if r.Same(sinty.ConfirmResponse.Primary) {
+        if r == sinty.ConfirmResponse.Primary {
             done2.Call()
         }
     })
@@ -165,11 +171,10 @@ fn DialogsForm(parent sit.Window, title String, actionValue String, &body sit.Bo
 }
 
 fn DialogsMaxBodyHeight(parent sit.Window) i32 {
-    const surface = parent.GetSurface()
-    const display = parent.GetDisplay()
-    const mon = display.GetMonitorAtSurface(values.Must(surface)) if !surface.IsNone() else .None
-    if mon.IsNone() return 560
-    return numeric.MaxInt(240, values.Must(mon).GetGeometry().Height - 260)
+    const native = parent.GetNative() else { return 560 }
+    const surface = native.GetSurface() else { return 560 }
+    const monitor = parent.GetDisplay().GetMonitorAtSurface(surface) else { return 560 }
+    numeric.MaxInt(240, monitor.GetGeometry().Height - 260)
 }
 
 fn DialogsEntryRow(g sinty.PreferencesGroup, title String, valueValue String) sinty.EntryRow {

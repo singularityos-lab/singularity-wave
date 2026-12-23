@@ -106,10 +106,10 @@ struct MarkersPanel implements cells.Handle<MarkersPanel> {
             const owner4 = self.Clone()
             discard menu.OnClicked(fn() void capture(menu, $marker3, $owner4) {
                 const cm = sinty.NewContextMenu(menu)
-                const owner4 = owner4.Clone()
-                const marker3 = marker3.Clone()
-                cm.AddItem(i18n.TrIn("singularity-wave", "Go to Marker"), "find-location-symbolic", fn() void capture($owner4, $marker3) {
-                    owner4.Win().GoToMarker(marker3)
+                const owner4Kept = owner4.Clone()
+                const marker3Kept = marker3.Clone()
+                cm.AddItem(i18n.TrIn("singularity-wave", "Go to Marker"), "find-location-symbolic", fn() void capture($owner4Kept, $marker3Kept) {
+                    owner4Kept.Win().GoToMarker(marker3Kept)
                 })
                 const owner5 = owner4.Clone()
                 const marker4 = marker3.Clone()
@@ -395,9 +395,9 @@ fn NewLoudnessPanel(win WaveWindow) LoudnessPanel {
     made.Analyze().SetValign(sit.Align.Center)
     const win2 = win.Clone()
     discard made.Analyze().OnClicked(fn() void capture($win2) {
-        const win2 = win2.Clone()
-        fibers.Start(fn() void capture($win2) {
-            win2.AnalyzeLoudness()
+        const win2Kept = win2.Clone()
+        fibers.Start(fn() void capture($win2Kept) {
+            win2Kept.AnalyzeLoudness()
         })
     })
     g.AddHeaderSuffix(made.Analyze())
@@ -431,11 +431,11 @@ fn NewLoudnessPanel(win WaveWindow) LoudnessPanel {
     const all3 = all.Clone()
     const owner2 = made.Clone()
     const nrow = DialogsButtonRow(t, i18n.TrIn("singularity-wave", "Match Loudness"), i18n.TrIn("singularity-wave", "Gain to reach the target, limited at the ceiling"), i18n.TrIn("singularity-wave", "Match"), NewConfirmedFunc(fn() void capture($win3, $all3, $owner2) {
-        const win3 = win3.Clone()
-        const all3 = all3.Clone()
-        const owner2 = owner2.Clone()
-        fibers.Start(fn() void capture($win3, $all3, $owner2) {
-            win3.NormalizeLoudness(all3.At(values.IntOfU32(owner2.Target().Index())).Lufs, owner2.Ceiling().GetValue())
+        const win3Kept = win3.Clone()
+        const all3Kept = all3.Clone()
+        const owner2Kept = owner2.Clone()
+        fibers.Start(fn() void capture($win3Kept, $all3Kept, $owner2Kept) {
+            win3Kept.NormalizeLoudness(all3Kept.At(values.IntOfU32(owner2Kept.Target().Index())).Lufs, owner2Kept.Ceiling().GetValue())
         })
     }), true)
     made.SetNormalize(nrow.Button)
