@@ -2,6 +2,7 @@ package wave
 
 import sinty.cells
 import sinty.collections as col
+import sinty.json as js
 import sinty.numeric as num
 import sinty.samples
 import std.text as text
@@ -168,7 +169,7 @@ fn addFiles(segments col.Vec<Segment>, &files col.Vec<String>) void {
             discard place
             if text.Equal(listed, file) { known = true }
         })
-        if !known { files.Push(file) }
+        if !known { files.Push($file) }
     })
 }
 
@@ -441,7 +442,8 @@ fn RenderSpectrum(doc Document, first i64, columnFrames f64, columns i32, rows i
     var pixels = col.NewVec<u32>()
     var row = 0
     while row < rows {
-        const bin = wide(rowBins.At(row))
+        var bin i64 = 0
+        rowBins.Visit(row, fn(value i32) void capture(&bin) { bin = wide(value) })
         row += 1
         var column = 0
         while column < columns {

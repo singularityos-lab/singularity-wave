@@ -158,12 +158,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn Weak(self) weakWaveWindow { weakWaveWindow { native = self.native cell = self.cell.Weak() } }
 
-    fn App(self) WaveApp { cells.Read(self.cell, fn(data waveWindowData) WaveApp {
-        match data.app {
-            Some(app): app.Clone()
-            None: panic("no application")
-        }
-    }) }
+    fn App(self) WaveApp { cells.Read(self.cell, fn(data waveWindowData) WaveApp { ownerOf(data.app) }) }
 
     fn SetApp(self, value WaveApp) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.app = .Some(value.Clone()) }) }
 
@@ -2788,6 +2783,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             }
             None: {}
         }
+    }
+}
+
+fn ownerOf(app Option<WaveApp>) WaveApp {
+    match app {
+        Some(known): known.Clone()
+        None: panic("no application")
     }
 }
 

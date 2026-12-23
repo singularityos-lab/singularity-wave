@@ -663,7 +663,7 @@ fn RunModelCommand(doc Document, command String, title String, start i64, end i6
     options.IsFloat = true
     options.Start = start
     options.End = end
-    match ExportFile(.Wave(doc), input, options, NewCancel(), NoProgress()) {
+    match ExportFile(.Wave(doc.Clone()), input, options, NewCancel(), NoProgress()) {
         Ok: {}
         Err(fault): { return .Err(fault) }
     }
