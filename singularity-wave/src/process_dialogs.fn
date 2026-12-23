@@ -25,8 +25,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
         done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, gain) {
             const doc2Kept = doc2.Clone()
             win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, a, b, gain) {
-                const done2 = wave.Amplify(doc2Kept, a, b, gain.GetValue()) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                wave.Amplify(doc2Kept, a, b, gain.GetValue()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -41,8 +40,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
         done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, target, per) {
             const doc2Kept = doc2.Clone()
             win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, a, b, target, per) {
-                const done2 = wave.NormalizePeakOf(doc2Kept, a, b, target.GetValue(), per.GetActive()) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                wave.NormalizePeakOf(doc2Kept, a, b, target.GetValue(), per.GetActive()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -63,8 +61,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
             const doc2Kept = doc2.Clone()
             const target2Kept = target2.Clone()
             win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, a, b, $target2Kept, ceiling) {
-                const done2 = wave.MatchLoudness(doc2Kept, a, b, Listed<wave.LoudnessTarget>(wave.LoudnessTargets()).At(values.IntOfU32(target2Kept.Index())).Lufs, ceiling.GetValue()) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                wave.MatchLoudness(doc2Kept, a, b, Listed<wave.LoudnessTarget>(wave.LoudnessTargets()).At(values.IntOfU32(target2Kept.Index())).Lufs, ceiling.GetValue()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -84,8 +81,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
         done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, red, sens, smooth) {
             const doc2Kept = doc2.Clone()
             win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, a, b, red, sens, smooth) {
-                const done2 = wave.ReduceNoise(doc2Kept, a, b, red.GetValue(), sens.GetValue(), smooth.GetValue()) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                wave.ReduceNoise(doc2Kept, a, b, red.GetValue(), sens.GetValue(), smooth.GetValue()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -101,8 +97,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
             const doc2Kept = doc2.Clone()
             const fx2Kept = fx2.Clone()
             win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, a, b, $fx2Kept) {
-                const done2 = wave.ApplyEffect(doc2Kept, a, b, fx2Kept) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                wave.ApplyEffect(doc2Kept, a, b, fx2Kept) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -125,8 +120,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
         done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, len, pitch) {
             const doc2Kept = doc2.Clone()
             win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, a, b, len, pitch) {
-                const done2 = wave.TimeStretch(doc2Kept, a, b, len.GetValue() / 100.0, pitch.GetValue()) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                wave.TimeStretch(doc2Kept, a, b, len.GetValue() / 100.0, pitch.GetValue()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -156,8 +150,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
             const counts2 = counts.Clone()
             const ch2Kept = ch2.Clone()
             win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, $rates2Kept, $rate2Kept, $counts2, $ch2Kept) {
-                const done2 = doc2Kept.Convert(rates2Kept.At(values.IntOfU32(rate2Kept.Index())), counts2.At(values.IntOfU32(ch2Kept.Index())), i18n.TrIn("singularity-wave", "Convert")) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                doc2Kept.Convert(rates2Kept.At(values.IntOfU32(rate2Kept.Index())), counts2.At(values.IntOfU32(ch2Kept.Index())), i18n.TrIn("singularity-wave", "Convert")) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
             win2.Wave().ZoomFit()
@@ -175,8 +168,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
             const doc2Kept = doc2.Clone()
             const win2Kept = win2.Clone()
             win2Kept.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, $win2Kept, dur, freq, lvl) {
-                const done2 = wave.GenerateTone(doc2Kept, win2Kept.Wave().Cursor(), dur.GetValue(), freq.GetValue(), lvl.GetValue()) else fault { return .Err(FaultFrom(fault)) }
-                discard done2
+                wave.GenerateTone(doc2Kept, win2Kept.Wave().Cursor(), dur.GetValue(), freq.GetValue(), lvl.GetValue()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -212,8 +204,7 @@ fn RunModel(win WaveWindow, doc wave.Document, a i64, b i64, group String, title
     const label = strings.Copy(title)
     const command = cells.OrEmpty(cmd)
     win.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($model, $label, $command, a, b) {
-        const done = wave.RunModelCommand(model, command, label, a, b) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.RunModelCommand(model, command, label, a, b) else fault { return .Err(FaultFrom(fault)) }
         .Ok(true)
     }))
 }
@@ -340,8 +331,7 @@ fn prepared(source wave.Renderable) Result<bool, values.Fault> {
     match source {
         Wave(doc): { discard doc }
         Mix(session): {
-            const done = session.Mixer.PrepareClips() else fault { return .Err(FaultFrom(fault)) }
-            discard done
+            session.Mixer.PrepareClips() else fault { return .Err(FaultFrom(fault)) }
         }
     }
     .Ok(true)
@@ -382,17 +372,17 @@ fn Stems(win WaveWindow, s wave.Session) void {
 }
 
 fn writeStems(win WaveWindow, s wave.Session, dir String, written values.Var<i32>) Result<bool, values.Fault> {
-    const ready = prepared(.Mix(s)) else fault { return .Err(fault) }
+    const ready = prepared(.Mix(s.Clone())) else fault { return .Err(fault) }
     discard ready
     for t in s.Tracks().Items() {
-        if t.Kind() != wave.TrackKind.Audio || t.Clips().Len() == 0 continue
+        if t.Kind() != wave.TrackKind.Audio || t.Clips().Size() == 0 continue
         s.Mixer.SetOnlyTrack(t.Id())
         s.Mixer.SetSkipMasterRack(true)
         s.Mixer.Reset()
         const o = win.ExportDefaults(wave.ExportFormat.Wav)
         written.Set(written.Get() + 1)
         const name = values.PadZero(format.I32(written.Get()), 2) + " " + values.Replaced(t.Name(), "/", "-") + ".wav"
-        const done = ExportWith(wave.NewExporter(), .Mix(s), values.JoinPath([strings.Copy(dir), name]), o) else fault { return .Err(fault) }
+        const done = ExportWith(wave.NewExporter(), .Mix(s.Clone()), values.JoinPath([strings.Copy(dir), name]), o) else fault { return .Err(fault) }
         discard done
     }
     .Ok(true)
@@ -521,7 +511,10 @@ fn ShowBatch(win WaveWindow) void {
             const d = outcome2.Clone()
             if d.IsNull() return
             const found = wave.CollectMedia(cells.OrEmpty(d.GetPath()), true)
-            job4Kept.Edit(fn(&kept wave.BatchJob) void capture(found) { kept.Files.Append(col.CloneTexts(found)) })
+            job4Kept.Edit(fn(&kept wave.BatchJob) void capture(found) { found.Each(fn(index i32, path String) void capture(&kept) {
+                discard index
+                kept.Files.Push(strings.Copy(path))
+            }) })
             values.Must(filesLabel3Kept.Get()).SetLabel(i18n.Fill1(i18n.TrNIn("singularity-wave", "%d file", "%d files", filesOf(job4Kept)), format.I32(filesOf(job4Kept))))
         })
     })

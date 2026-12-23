@@ -98,7 +98,7 @@ fn DialogsOpenMany(parent sit.Window, title String) cells.List<platform.File> {
             const files = fileList()
             match asked.OpenMultipleFinish($result) {
                 Ok(uris): {
-                    for uri in uris { files.Add(platform.FileForUri(uri)) }
+                    for at in range(0, uris.Len(), 1) { files.Add(platform.FileForUri(uris.At(at))) }
                 }
                 Err(problem): { discard problem }
             }

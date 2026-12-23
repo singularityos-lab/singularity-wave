@@ -22,7 +22,7 @@ package sinty.iride 0.1.0 sha256:7aba9b49f49afe30cc9bd9a90ac1a45025cb9e1d145fc31
 package sinty.iride.native 0.1.0 sha256:0e31e722639b18e6440a7de27a08fb1cd1ec88b3b88a131d65fdf62bf191543c registry foundation
 package sinty.json 0.1.4 sha256:72c84bfb81a2cfba6cd2f069fd92175659d794d2c9907fa65f4947e1781dd249 path ../../libsinty-own/repo/json
 package sinty.jsondoc 0.1.0 sha256:ef1e2a885c26eca42bda2da79ac696dc80c5cbf657a9835965d89ec3be98f404 path ../../libsinty-own/repo/jsondoc
-package sinty.media 0.1.0 sha256:87ccfe6635711020801712698feff95ee0ff5bb9c0d026cbd90ef75d38465b46 path ../../libsinty-own/repo/media
+package sinty.media 0.1.0 sha256:59ea4729b35cbe6231d766ea65c47bd3b101c287bc061990564f85e2f7984257 path ../../libsinty-own/repo/media
 package sinty.numeric 0.1.4 sha256:29bc3c4cadd767dc16cab0439105aaaa8c2e96ea39746a580a245eb59b58730e path ../../libsinty-own/repo/numeric
 package sinty.platform 0.1.0 sha256:aa9ad588eb1ed9669dca688b87b6491d68d8cd7070b9e32c9876dbe75fd551d3 path ../../libsinty-own/repo/platform
 package sinty.print 0.1.3 sha256:64453c839ab1e845e344b423985eb095a9a38d704b98ecf523ddabcc744c343d path ../../libsinty-own/repo/print
@@ -30,7 +30,7 @@ package sinty.printing 0.1.0 sha256:e021551b94f3f7fe6b8390193e80584f0407fbd5ad45
 package sinty.qr 0.1.2 sha256:7ccfeb79f88b4200295817d6cdab83ef7da649728721fde84254cdb20a2028b0 path ../../libsinty-own/repo/qr
 package sinty.samples 0.1.0 sha256:c865eedd768538c678bdfeff5fbb286684c3b0321c78d02a02c595b8242c71e4 path ../../libsinty-own/repo/samples
 package sinty.services 0.1.23 sha256:dd934c9669de05e225a91675b4cdc77395a8ac6aff87338a712f6313f4bd9813 path ../../libsinty-own/repo/services
-package sinty.streams 0.1.0 sha256:4a67715a6618da6d37b1bb83b8ac5144f80e95ab4617d895b40513f7285db2ba path ../../libsinty-own/repo/streams
+package sinty.streams 0.1.0 sha256:062b29a16f5fa3f1aad2d95a36da88f29fa8c0917c6c05a4c035155e5faf5b22 path ../../libsinty-own/repo/streams
 package sinty.style 0.1.2 sha256:077093773d82de489ea2cb465d8277e1937a04993d8b4506bf6fab55713f4a47 registry foundation
 package sinty.system 0.1.15 sha256:6e4e528a196bd8a417a837fd0a235f8861398dd9dde0a2746941a01095b9f2ba path ../../libsinty-own/repo/system
 package sinty.values 0.1.0 sha256:734f28bb83101d232213486a8eb7cc9b0abd41e5e0d7f3cc111503cb5022d184 path ../../libsinty-own/repo/values

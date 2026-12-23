@@ -281,11 +281,10 @@ struct RackPanel implements cells.Handle<RackPanel> {
         const outcome = DialogsForm(values.Must(w), i18n.TrIn("singularity-wave", "Save Preset"), i18n.TrIn("singularity-wave", "Save"), &body, NewConfirmedFunc(fn() void capture($e2, $name2) {
             var failure Option<values.Fault> = .None
             while true {
-                const done = wave.SavePreset(e2.Kind(), cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.TrIn("singularity-wave", "Preset"), e2.ToJson()) else fault {
+                wave.SavePreset(e2.Kind(), cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.TrIn("singularity-wave", "Preset"), e2.ToJson()) else fault {
                     failure = .Some(FaultFrom(fault))
                     break
                 }
-                discard done
                 break
             }
             match failure {
@@ -388,11 +387,10 @@ struct RackPanel implements cells.Handle<RackPanel> {
             const outcome = DialogsForm(values.Must(w), i18n.TrIn("singularity-wave", "Save Rack Preset"), i18n.TrIn("singularity-wave", "Save"), &body, NewConfirmedFunc(fn() void capture($name2, $ownerKept) {
                 var failure Option<values.Fault> = .None
                 while true {
-                    const done = wave.SavePreset("rack", cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.TrIn("singularity-wave", "Rack"), ownerKept.Rack().ToJson()) else fault {
+                    wave.SavePreset("rack", cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.TrIn("singularity-wave", "Rack"), ownerKept.Rack().ToJson()) else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }
-                    discard done
                     break
                 }
                 match failure {

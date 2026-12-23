@@ -167,27 +167,21 @@ fn WaveIntentsEdit(w WaveWindow, args jsondoc.Object) Result<bool, values.Fault>
     }
     if op == "invert" {
         wave.Invert(d, a, b) else fault { return .Err(FaultFrom(fault)) }
-        discard done
     }
     if op == "reverse" {
-        const done = wave.Reverse(d, a, b) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.Reverse(d, a, b) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "dc" {
-        const done = wave.RemoveDc(d, a, b) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.RemoveDc(d, a, b) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "fade-in" {
-        const done = wave.Fade(d, a, b, true, w.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.Fade(d, a, b, true, w.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "fade-out" {
-        const done = wave.Fade(d, a, b, false, w.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.Fade(d, a, b, false, w.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "enhance" {
-        const done = wave.EnhanceSpeech(d, a, b, numeric.Clamp(WaveIntentsNum(args, "amount", 0.6), 0.0, 1.0)) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.EnhanceSpeech(d, a, b, numeric.Clamp(WaveIntentsNum(args, "amount", 0.6), 0.0, 1.0)) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "heal" {
         const healed = wave.SpotHeal(d, a, b, 20.0, f64.From(d.Rate() / 2)) else fault { return .Err(FaultFrom(fault)) }
@@ -197,16 +191,13 @@ fn WaveIntentsEdit(w WaveWindow, args jsondoc.Object) Result<bool, values.Fault>
         if !args.HasMember("db") {
             return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "amplify needs db"))
         }
-        const done = wave.Amplify(d, a, b, numeric.Clamp(WaveIntentsNum(args, "db", 0.0), -60.0, 40.0)) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.Amplify(d, a, b, numeric.Clamp(WaveIntentsNum(args, "db", 0.0), -60.0, 40.0)) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "normalize-peak" {
-        const done = wave.NormalizePeakOf(d, a, b, numeric.Clamp(WaveIntentsNum(args, "db", -1.0), -60.0, 0.0), false) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.NormalizePeakOf(d, a, b, numeric.Clamp(WaveIntentsNum(args, "db", -1.0), -60.0, 0.0), false) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "normalize-loudness" {
-        const done = wave.MatchLoudness(d, a, b, numeric.Clamp(WaveIntentsNum(args, "lufs", -16.0), -70.0, 0.0), numeric.Clamp(WaveIntentsNum(args, "db", -1.0), -20.0, 0.0)) else fault { return .Err(FaultFrom(fault)) }
-        discard done
+        wave.MatchLoudness(d, a, b, numeric.Clamp(WaveIntentsNum(args, "lufs", -16.0), -70.0, 0.0), numeric.Clamp(WaveIntentsNum(args, "db", -1.0), -20.0, 0.0)) else fault { return .Err(FaultFrom(fault)) }
     }
     if op == "insert-silence" {
         const len = WaveIntentsNum(args, "seconds", 0.0)
@@ -222,8 +213,8 @@ fn WaveIntentsEdit(w WaveWindow, args jsondoc.Object) Result<bool, values.Fault>
             return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "tone needs seconds"))
         }
         const at = a if args.HasMember("start") else values.ClampI64(w.Wave().Cursor(), 0, d.Length())
-        const done = wave.GenerateTone(d, at, len, numeric.Clamp(WaveIntentsNum(args, "frequency", 440.0), 10.0, f64.From(d.Rate()) / 2.0), numeric.Clamp(WaveIntentsNum(args, "db", -12.0), -60.0, 0.0)) else fault { return .Err(FaultFrom(fault)) }
-            }
+        wave.GenerateTone(d, at, len, numeric.Clamp(WaveIntentsNum(args, "frequency", 440.0), 10.0, f64.From(d.Rate()) / 2.0), numeric.Clamp(WaveIntentsNum(args, "db", -12.0), -60.0, 0.0)) else fault { return .Err(FaultFrom(fault)) }
+    }
     if op == "crop" || op == "delete" {
         w.Wave().SetSelection(0, 0)
     }

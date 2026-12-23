@@ -274,17 +274,22 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
         const f = self.Page().FrameAt(x)
         if !lane.IsNull() {
             self.SetDragLane(lane.Clone())
+            self.SetDragTrack(t.Clone())
             self.SetDragPoint(wave.NoAutomationPoint())
-            for p in lane.Points.Items() {
+            for at in range(0, lane.Points.Len(), 1) {
+                const p = lane.Point(at)
                 if numeric.Abs(self.Page().XAt(p.Frame) - x) < 6.0 {
                     self.SetDragPoint(p.Clone())
                 }
             }
             if self.DragPoint().IsNull() {
                 const v = lane.Min + (1.0 - (y - rowY) / f64.From(SessionPageLaneH())) * (lane.Max - lane.Min)
-                lane.Add(self.Page().Session().Snap(f), v, 0)
-                for p2 in lane.Points.Items() {
-                    if p2.Frame == self.Page().Session().Snap(f) {
+                const place = self.Page().Session().Snap(f)
+                t.EditLane(lane.Target, fn(&kept wave.AutomationLane) void capture(place, v) { kept.Add(place, v, 0) })
+                lane.Add(place, v, 0)
+                for at in range(0, lane.Points.Len(), 1) {
+                    const p2 = lane.Point(at)
+                    if p2.Frame == place {
                         self.SetDragPoint(p2.Clone())
                     }
                 }
@@ -292,9 +297,8 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
             self.SetDragMode(5)
             return
         }
-        const c = t.ClipAt(f)
         self.SetDragTrack(t.Clone())
-        if c.IsNull() {
+        const c = t.ClipAt(f) else {
             self.SetDragMode(6)
             self.Page().SelectClip(wave.NoClip())
             self.Page().MoveCursor(self.Page().Session().Snap(f))
@@ -351,22 +355,30 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
             self.DragClip().SetLength(self.OrigLen() - delta)
         }
         if subject == 3 {
-            const maxLen = self.DragClip().Rendered().Frames if !self.DragClip().Rendered().IsNull() else self.DragClip().Source().Frames - self.DragClip().SourceOffset()
+            var maxLen = self.DragClip().Source().Frames - self.DragClip().SourceOffset()
+            match self.DragClip().Rendered() {
+                Some(made): { maxLen = made.Frames }
+                None: {}
+            }
             self.DragClip().SetLength(values.ClampI64(self.OrigLen() + df, 64, maxLen))
         }
         if subject == 5 {
             if !self.DragPoint().IsNull() {
-                var changed = self.DragPoint()
-                changed.Frame = values.MaxLong(0, self.Page().FrameAt(self.DragX0() + dx))
-                self.SetDragPoint(changed)
+                const before = self.DragPoint()
+                const place = values.MaxLong(0, self.Page().FrameAt(self.DragX0() + dx))
                 var t2 = wave.NoTrack()
                 var l2 = wave.NoAutomationLane()
                 const ry = self.Page().HitRow(self.DragY0(), &t2, &l2)
-                const v = self.DragLane().Min + (1.0 - (self.DragY0() + dy - ry) / f64.From(SessionPageLaneH())) * (self.DragLane().Max - self.DragLane().Min)
-                var changed2 = self.DragPoint()
-                changed2.Value = numeric.Clamp(v, self.DragLane().Min, self.DragLane().Max)
-                self.SetDragPoint(changed2)
-                self.DragLane().Sort()
+                const lane = self.DragLane()
+                const v = numeric.Clamp(lane.Min + (1.0 - (self.DragY0() + dy - ry) / f64.From(SessionPageLaneH())) * (lane.Max - lane.Min), lane.Min, lane.Max)
+                self.DragTrack().ChangePoint(lane.Target, before, fn(&point wave.AutomationPoint) void capture(place, v) {
+                    point.Frame = place
+                    point.Value = v
+                })
+                var changed = before.Clone()
+                changed.Frame = place
+                changed.Value = v
+                self.SetDragPoint(changed)
             }
         }
         if subject == 6 {
@@ -528,42 +540,43 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
         cr.Save()
         Rounded(cr, x0, top, x1 - x0, ch, 5.0)
         cr.Clip()
-        const found = c.Rendered()
-        const src = found.Clone() if !found.IsNull() else c.Source()
+        const rendered = c.Rendered()
+        const offset i64 = 0 if rendered.IsSome() else c.SourceOffset()
+        const src = values.ValueOr<wave.PcmSource>($rendered, c.Source())
         const px0 = values.IntOfF64(numeric.Max(0.0, x0))
         const px1 = values.IntOfF64(numeric.Min(f64.From(w), x1))
         if px1 > px0 && !src.IsNull() {
-            const level = src.Peaks().LevelFor(self.Page().Fpp())
             const mid = top + ch / 2.0 + 6.0
             const amp = (ch - 16.0) / 2.0
+            const page = self.Page()
+            const perPixel = page.Fpp()
+            const channels = i64.From(src.Channels)
             Hex(cr, t.Color(), 0.9)
-            for px in range(px0, px1, 1) {
-                const la = self.Page().FrameAt(f64.From(px)) - c.Position() + (0 if !c.Rendered().IsNull() else c.SourceOffset())
-                var lb = self.Page().FrameAt(f64.From(px + 1)) - c.Position() + (0 if !c.Rendered().IsNull() else c.SourceOffset())
-                if lb <= la {
-                    lb = la + 1
-                }
-                var lo = 0.0
-                var hi = 0.0
-                const ba = la / i64.From(level.Block)
-                const bb = (lb + i64.From(level.Block) - 1) / i64.From(level.Block)
-                var bi = ba
-                while bi < bb && bi < level.Count {
-                    if bi < 0 {
-                        bi = bi + 1
-                        continue
+            src.WithPeaks(fn(peaks wave.Peaks) void capture(cr, page, c, perPixel, channels, offset, px0, px1, mid, amp) {
+                peaks.Levels.Visit(peaks.LevelFor(perPixel), fn(level wave.PeakLevel) void capture(cr, page, c, channels, offset, px0, px1, mid, amp) {
+                    const block = i64.From(level.Block)
+                    for px in range(px0, px1, 1) {
+                        const la = page.FrameAt(f64.From(px)) - c.Position() + offset
+                        var lb = page.FrameAt(f64.From(px + 1)) - c.Position() + offset
+                        if lb <= la {
+                            lb = la + 1
+                        }
+                        var lo = 0.0
+                        var hi = 0.0
+                        const bb = (lb + block - 1) / block
+                        var bi = values.MaxLong(0, la / block)
+                        while bi < bb && bi < level.Count {
+                            for k in range(0, channels, 1) {
+                                lo = numeric.Min(lo, level.Data.At((bi * channels + k) * 2))
+                                hi = numeric.Max(hi, level.Data.At((bi * channels + k) * 2 + 1))
+                            }
+                            bi = bi + 1
+                        }
+                        const g = numeric.Pow(10.0, c.GainDb() / 20.0) * c.GainAt(page.FrameAt(f64.From(px)))
+                        cr.Rectangle(f64.From(px), mid - hi * amp * g, 1.0, numeric.Max(1.0, (hi - lo) * amp * g))
                     }
-                    var k = 0
-                    while k < src.Channels {
-                        lo = values.Single(numeric.Min(lo, level.Data.At(values.IntOfI64((bi * i64.From(src.Channels) + i64.From(k)) * 2))))
-                        hi = values.Single(numeric.Max(hi, level.Data.At(values.IntOfI64((bi * i64.From(src.Channels) + i64.From(k)) * 2 + 1))))
-                        k += 1
-                    }
-                    bi = bi + 1
-                }
-                const g = numeric.Pow(10.0, c.GainDb() / 20.0) * c.GainAt(self.Page().FrameAt(f64.From(px)))
-                cr.Rectangle(f64.From(px), mid - hi * amp * g, 1.0, numeric.Max(1.0, values.Single(hi - lo) * amp * g))
-            }
+                })
+            })
             cr.Fill()
         }
         Set(cr, Fg(self.base().AsWidget()), 0.9)
@@ -648,12 +661,12 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
         cr.Fill()
         Set(cr, fg, 0.6)
         Text(cr, self.base().AsWidget(), self.Page().LaneLabel(t, l), 6.0, y + 2.0, 8.0, false)
-        const range = l.Max - l.Min
+        const reach = l.Max - l.Min
         Semantic(cr, "warning_color", 0.95)
         cr.SetLineWidth(1.5)
-        if l.Points.Size() == 0 {
+        if l.Points.Len() == 0 {
             const v = t.VolumeDb() if l.Target == "volume" else (t.Pan() if l.Target == "pan" else l.Fallback)
-            const yy = y + (1.0 - (v - l.Min) / range) * f64.From(SessionPageLaneH() - 4) + 2.0
+            const yy = y + (1.0 - (v - l.Min) / reach) * f64.From(SessionPageLaneH() - 4) + 2.0
             cr.MoveTo(0.0, yy)
             cr.LineTo(f64.From(w), yy)
             cr.Stroke()
@@ -661,7 +674,7 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
         }
         for px in range(0, w + 1, 2) {
             const v = l.ValueAt(self.Page().FrameAt(f64.From(px)))
-            const yy = y + (1.0 - (v - l.Min) / range) * f64.From(SessionPageLaneH() - 4) + 2.0
+            const yy = y + (1.0 - (v - l.Min) / reach) * f64.From(SessionPageLaneH() - 4) + 2.0
             if px == 0 {
                 cr.MoveTo(f64.From(px), yy)
             } else {
@@ -669,10 +682,11 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
             }
         }
         cr.Stroke()
-        for p in l.Points.Items() {
+        for at in range(0, l.Points.Len(), 1) {
+            const p = l.Point(at)
             const px = self.Page().XAt(p.Frame)
             if px < -5.0 || px > f64.From(w + 5) continue
-            const yy = y + (1.0 - (p.Value - l.Min) / range) * f64.From(SessionPageLaneH() - 4) + 2.0
+            const yy = y + (1.0 - (p.Value - l.Min) / reach) * f64.From(SessionPageLaneH() - 4) + 2.0
             cr.Arc(px, yy, 4.0, 0.0, 2.0 * numeric.Pi())
             cr.Fill()
         }
@@ -736,10 +750,9 @@ fn NewTimelineCanvas(page SessionPage) TimelineCanvas {
         var t = wave.NoTrack()
         var lane = wave.NoAutomationLane()
         discard page3.HitRow(y, &t, &lane)
-        const c = t.ClipAt(page3.FrameAt(x)) if !t.IsNull() && lane.IsNull() else wave.NoClip()
-        if !c.IsNull() {
-            page3.Win().EditClipInWaveform(c)
-        }
+        if t.IsNull() || !lane.IsNull() return
+        const c = t.ClipAt(page3.FrameAt(x)) else { return }
+        page3.Win().EditClipInWaveform(c)
     })
     made.base().AddController(dbl)
     const scroll = sit.NewEventControllerScroll(sit.EventControllerScrollFlagsHorizontal() | sit.EventControllerScrollFlagsVertical())
@@ -1086,8 +1099,8 @@ struct SessionPage implements cells.Handle<SessionPage> {
     fn ToggleLanes(self, t wave.Track, on bool) void {
         if on {
             discard self.ShownLanes().Add(t.Id())
-            discard t.Lane("volume", true)
-            discard t.Lane("pan", true)
+            t.AddLane("volume")
+            t.AddLane("pan")
         } else {
             discard self.ShownLanes().Remove(t.Id())
         }
@@ -1098,15 +1111,17 @@ struct SessionPage implements cells.Handle<SessionPage> {
         if l.Target == "volume" return i18n.TrIn("singularity-wave", "Volume")
         if l.Target == "pan" return i18n.TrIn("singularity-wave", "Pan")
         if strings.StartsWith(l.Target, "send:") {
-            const b = self.Session().FindTrack(cells.Substring(l.Target, 5, -1))
-            return i18n.Fill1(i18n.TrIn("singularity-wave", "Send to %s"), (b.Name() if !b.IsNull() else "?"))
+            const bus = wave.Ask<wave.Track, String>(self.Session().FindTrack(cells.Substring(l.Target, 5, -1)), "?", fn(known wave.Track) String { known.Name() })
+            return i18n.Fill1(i18n.TrIn("singularity-wave", "Send to %s"), bus)
         }
         if strings.StartsWith(l.Target, "fx:") {
             const p = cells.Split(l.Target, ":", 0)
             const idx = numeric.ParseInt(p.At(1))
             if idx < t.Rack.Effects().Size() {
-                const prm = t.Rack.Effects().At(idx).Find(p.At(2))
-                return t.Rack.Effects().At(idx).Title() + ", " + (strings.Copy(prm.Label) if !prm.IsNull() else p.At(2))
+                const effect = t.Rack.Effects().At(idx)
+                const known = effect.Find(p.At(2))
+                const named = effect.Param(known).Label if known >= 0 else p.At(2)
+                return effect.Title() + ", " + named
             }
         }
         return strings.Copy(l.Target)
@@ -1215,7 +1230,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
     }
 
     fn SelectedClips(self) cells.List<wave.Clip> {
-        const list = cells.Handles<wave.Clip>()
+        const list = clipList()
         if !self.SelectedClip().IsNull() {
             list.Add(self.SelectedClip())
         }
@@ -1270,10 +1285,8 @@ struct SessionPage implements cells.Handle<SessionPage> {
     fn UpdateMeters(self) void {
         if self.Session().IsNull() return
         for h in self.HeaderWidgets().Items() {
-            const m = values.ValueOr<wave.TrackMeter>(self.Session().Mixer.Meters().Get(h.Track().Id()), wave.NoTrackMeter())
-            if !m.IsNull() {
-                h.Meter().SetLevels(m.Peak, numeric.MinInt(h.Track().Channels(), 8))
-            }
+            const m = self.Session().Mixer.Meter(h.Track().Id()) else { continue }
+            h.Meter().SetLevels(wave.SinglesFrom(m.Peak), numeric.MinInt(h.Track().Channels(), 8))
         }
         self.Mixer().UpdateMeters()
     }
@@ -1449,9 +1462,10 @@ struct SessionPage implements cells.Handle<SessionPage> {
         const param2 = param.Clone()
         const owner = self.Clone()
         const outcome = DialogsForm(self.Win().base().Window, i18n.TrIn("singularity-wave", "Automate"), i18n.TrIn("singularity-wave", "Add Lane"), &body, NewConfirmedFunc(fn() void capture($t2, $targets2, $param2, $owner) {
-            const l = t2.Lane(targets2.Get().At(values.IntOfU32(param2.Get().Index())), true)
-            l.Min = 0.0
-            l.Max = 1.0
+            t2.EditLane(targets2.Get().At(values.IntOfU32(param2.Get().Index())), fn(&kept wave.AutomationLane) void {
+                kept.Min = 0.0
+                kept.Max = 1.0
+            })
             discard owner.ShownLanes().Add(t2.Id())
             owner.Edited(i18n.TrIn("singularity-wave", "Add Automation"))
             owner.Rebuild()
@@ -1475,7 +1489,9 @@ struct SessionPage implements cells.Handle<SessionPage> {
         const m = sinty.NewContextMenu(w)
         if !lane.Get().IsNull() {
             var near = wave.NoAutomationPoint()
-            for p in lane.Get().Points.Items() {
+            const held = lane.Get()
+            for at in range(0, held.Points.Len(), 1) {
+                const p = held.Point(at)
                 if numeric.Abs(self.XAt(p.Frame) - x) < 6.0 {
                     near = p.Clone()
                 }
@@ -1485,31 +1501,35 @@ struct SessionPage implements cells.Handle<SessionPage> {
                 const lane2 = lane.Clone()
                 const pt2 = pt.Clone()
                 const owner = self.Clone()
-                m.AddItem(i18n.TrIn("singularity-wave", "Delete Point"), "user-trash-symbolic", fn() void capture($lane2, $pt2, $owner) {
-                    discard lane2.Get().Points.Remove(pt2)
+                const holder = t.Get()
+                m.AddItem(i18n.TrIn("singularity-wave", "Delete Point"), "user-trash-symbolic", fn() void capture($lane2, $pt2, $owner, $holder) {
+                    holder.DropPoint(lane2.Get().Target, pt2)
                     owner.Edited(i18n.TrIn("singularity-wave", "Edit Automation"))
                 })
                 const curves = cells.TextsOf([i18n.TrIn("singularity-wave", "Linear"), i18n.TrIn("singularity-wave", "Hold"), i18n.TrIn("singularity-wave", "Smooth")])
                 for i in range(0, 3, 1) {
                     const ci = i
                     const pt3 = pt.Clone()
+                    const holder3 = t.Get()
+                    const lane3 = lane.Clone()
                     const owner2 = self.Clone()
-                    m.AddItem(i18n.Fill1(i18n.TrIn("singularity-wave", "Curve: %s"), curves.At(i)), "", fn() void capture($pt3, ci, $owner2) {
-                        pt3.Curve = ci
+                    m.AddItem(i18n.Fill1(i18n.TrIn("singularity-wave", "Curve: %s"), curves.At(i)), "", fn() void capture($pt3, ci, $owner2, $holder3, $lane3) {
+                        holder3.ChangePoint(lane3.Get().Target, pt3, fn(&point wave.AutomationPoint) void capture(ci) { point.Curve = ci })
                         owner2.Edited(i18n.TrIn("singularity-wave", "Edit Automation"))
                     })
                 }
             }
             const lane2 = lane.Clone()
             const owner = self.Clone()
-            m.AddItem(i18n.TrIn("singularity-wave", "Clear Lane"), "edit-clear-symbolic", fn() void capture($lane2, $owner) {
-                lane2.Get().Points.Clear()
+            const holder = t.Get()
+            m.AddItem(i18n.TrIn("singularity-wave", "Clear Lane"), "edit-clear-symbolic", fn() void capture($lane2, $owner, $holder) {
+                holder.EditLane(lane2.Get().Target, fn(&kept wave.AutomationLane) void { kept.Points.Clear() })
                 owner.Edited(i18n.TrIn("singularity-wave", "Clear Automation"))
             })
             DialogsPopupPoint(m, x, y)
             return
         }
-        const c = t.Get().ClipAt(self.FrameAt(x))
+        const c = values.ValueOr<wave.Clip>(t.Get().ClipAt(self.FrameAt(x)), wave.NoClip())
         if !c.IsNull() {
             self.SelectClip(c)
             const owner = self.Clone()
@@ -1798,3 +1818,7 @@ fn SessionPageTrackH() i32 { 86 }
 fn SessionPageLaneH() i32 { 54 }
 
 fn SessionPageHeaderW() i32 { 230 }
+
+fn clipList() cells.List<wave.Clip> {
+    cells.NewList<wave.Clip>(fn(value wave.Clip) wave.Clip { value.Clone() }, fn(left wave.Clip, right wave.Clip) bool { left.Same(right) })
+}

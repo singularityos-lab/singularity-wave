@@ -199,9 +199,9 @@ struct TestScript implements cells.Handle<TestScript> {
         if subject == "rack-add" {
             const rack = self.Win().RackPanel().Rack()
             if !rack.IsNull() {
-                const e = wave.CreateEffect(a.At(1), true)
-                if !e.IsNull() {
-                    rack.Add(e, -1)
+                match wave.CreateEffect(a.At(1), true) {
+                    Some(e): rack.Add(e, -1)
+                    None: {}
                 }
                 self.Win().RackPanel().Rebuild()
             }
@@ -273,7 +273,7 @@ struct TestScript implements cells.Handle<TestScript> {
             if !self.Win().Session().IsNull() {
                 const t = self.Win().Session().Tracks().At(numeric.ParseInt(a.At(1)))
                 const bus = self.Win().Session().Tracks().At(numeric.ParseInt(a.At(2)))
-                const s = wave.NewSend(bus.Id())
+                var s = wave.NewSend(bus.Id())
                 s.LevelDb = -8.0
                 t.AddSend(s.Clone())
                 self.Win().Session().Checkpoint(i18n.TrIn("singularity-wave", "Add Send"))
@@ -281,19 +281,16 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(300)
         }
         if subject == "save-session" {
-            const done = wave.SaveSession(self.Win().Session(), rest) else fault { return .Err(FaultFrom(fault)) }
-            discard done
+            wave.SaveSession(self.Win().Session(), rest) else fault { return .Err(FaultFrom(fault)) }
             return .Ok(600)
         }
         if subject == "export" {
             const o = self.Win().ExportDefaults(wave.ExportFormatFrom(a.At(1)))
             const src = self.Win().CurrentSound() else { return .Err(values.NewFault("GLib.IOError.FAILED", "nothing is open")) }
             if !self.Win().Session().IsNull() {
-                const done = self.Win().Session().Mixer.PrepareClips() else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                self.Win().Session().Mixer.PrepareClips() else fault { return .Err(FaultFrom(fault)) }
             }
-            const done = wave.ExportFile(src, a.At(2), o, wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
-            discard done
+            wave.ExportFile(src, a.At(2), o, wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
             return .Ok(600)
         }
         if subject == "record" {
@@ -367,10 +364,11 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(1000)
         }
         if subject == "quit" {
-            const app = values.Must(self.Win().base().Window.GetApplication())
+            const app = self.Win().base().Window.GetApplication()
             self.Win().base().Window.Close()
-            if !app.IsNull() {
-                app.Quit()
+            match app {
+                Some(known): known.Quit()
+                None: {}
             }
             return .Ok(100)
         }

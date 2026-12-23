@@ -3,6 +3,7 @@ package main
 import sinty
 import sinty.appcore
 import sinty.cells
+import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
 import sinty.numeric
@@ -315,7 +316,7 @@ fn runBatch(asked texts.List) i32 {
         const file = asked.At(i)
         if values.IsDirectory(file) {
             const inside = wave.CollectMedia(file, true)
-            for at in range(0, inside.Len(), 1) { job.Files.Push(strings.Copy(inside.At(at))) }
+            for at in range(0, inside.Len(), 1) { job.Files.Push(strings.Copy(col.TextAt(inside, at))) }
         } else {
             job.Files.Push(strings.Copy(file))
         }

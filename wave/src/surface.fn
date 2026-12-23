@@ -463,3 +463,34 @@ fn RenderSpectrum(doc Document, first i64, columnFrames f64, columns i32, rows i
 fn TemporaryFolder() String { makeTemporaryDirectory("singularity-wave") }
 
 fn RemoveFolder(directory String) void { removeDirectory(directory) }
+
+methods Track {
+    /// Changes one point of a lane, known by its place and value, and keeps the lane in order.
+    fn ChangePoint(self, target String, known AutomationPoint, change fn(&AutomationPoint) void) void {
+        self.EditLane(target, fn(&lane AutomationLane) void capture(known, change) {
+            const index = pointIndex(lane, known)
+            if index < 0 return
+            lane.Points.Edit(index, change)
+            lane.Sort()
+        })
+    }
+
+    fn DropPoint(self, target String, known AutomationPoint) void {
+        self.EditLane(target, fn(&lane AutomationLane) void capture(known) {
+            const index = pointIndex(lane, known)
+            if index < 0 return
+            const gone = lane.Points.RemoveAt(index)
+            discard gone
+        })
+    }
+}
+
+fn pointIndex(lane AutomationLane, known AutomationPoint) i32 {
+    var found = -1
+    lane.Points.Each(fn(index i32, point AutomationPoint) void capture(&found, known) {
+        if found < 0 && point.Frame == known.Frame && point.Value == known.Value {
+            found = index
+        }
+    })
+    found
+}

@@ -2,11 +2,11 @@ package main
 
 import sinty
 import sinty.cells
+import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
 import sinty.media
 import sinty.platform
-import sinty.streams
 import sinty.values
 import wave
 import sit
@@ -102,18 +102,17 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
             const pitch = DialogsSpinRow(tg, i18n.TrIn("singularity-wave", "Pitch"), -24.0, 24.0, 0.5, c.Pitch(), 1, .Some(i18n.TrIn("singularity-wave", "st")), .None)
             const c8 = c.Clone()
             const owner6 = self.Clone()
-            discard DialogsButtonRow(tg, i18n.TrIn("singularity-wave", "Apply Time and Pitch"), .None, i18n.TrIn("singularity-wave", "Render"), NewConfirmedFunc(fn() void capture($c8, stretch, pitch, $owner6) {
+            discard DialogsButtonRow(tg, i18n.TrIn("singularity-wave", "Apply Time and Pitch"), "", i18n.TrIn("singularity-wave", "Render"), NewConfirmedFunc(fn() void capture($c8, stretch, pitch, $owner6) {
                 const old = c8.Stretch()
                 c8.SetStretch(stretch.GetValue() / 100.0)
                 c8.SetLength(values.LongOfF64(values.RealOfI64(c8.Length()) / old * c8.Stretch()))
                 c8.SetPitch(pitch.GetValue())
                 var failure Option<values.Fault> = .None
                 while true {
-                    const done = c8.PrepareRender() else fault {
-                        failure = .Some(fault)
+                    c8.PrepareRender() else fault {
+                        failure = .Some(FaultFrom(fault))
                         break
                     }
-                    discard done
                     break
                 }
                 match failure {
@@ -173,7 +172,7 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
                 const devs2 = devs.Clone()
                 const input2 = input.Clone()
                 discard input.OnNotify("index", fn() void capture($t3, $devs2, $input2) {
-                    t3.SetInput(devs2.At(values.IntOfU32(input2.Index())).Id())
+                    t3.SetInput(devs2.At(values.IntOfU32(input2.Index())).Id)
                 })
                 const ch = DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Channels"), cells.TextsOf([i18n.TrIn("singularity-wave", "Mono"), i18n.TrIn("singularity-wave", "Stereo"), "5.1"]), 0 if t.Channels() == 1 else (2 if t.Channels() == 6 else 1), .None)
                 const t4 = t.Clone()
@@ -221,13 +220,15 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
             self.Body().Append(g.AsWidget())
             if t.Sends().Size() > 0 {
                 const sg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Sends"))
-                for send in t.Sends().Items() {
-                    const b = s.FindTrack(send.Bus)
-                    const sn = send.Clone()
-                    const row = sinty.NewSwitchRow(b.Name() if !b.IsNull() else "?", i18n.TrIn("singularity-wave", "Before the fader"), send.PreFader)
-                    const sn2 = sn.Clone()
-                    discard row.Switch.OnNotify("active", fn() void capture($sn2, row) {
-                        sn2.PreFader = row.Switch.GetActive()
+                const sends = t.Sends()
+                for at in range(0, sends.Size(), 1) {
+                    const send = sends.At(at)
+                    const bus = wave.Ask<wave.Track, String>(s.FindTrack(send.Bus), "?", fn(known wave.Track) String { known.Name() })
+                    const owned = t.Clone()
+                    const row = sinty.NewSwitchRow(bus, i18n.TrIn("singularity-wave", "Before the fader"), send.PreFader)
+                    discard row.Switch.OnNotify("active", fn() void capture($owned, row, at) {
+                        const before = row.Switch.GetActive()
+                        owned.EditSend(at, fn(&kept wave.Send) void capture(before) { kept.PreFader = before })
                     })
                     sg.AddRow(row.AsWidget())
                 }
@@ -344,11 +345,17 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
         role = ""
         if self.Win().ViewName() == "waveform" && !self.Win().Doc().IsNull() {
             label = self.Win().Doc().Title()
-            const segs = self.Win().Doc().GetSegments()
-            if segs.Size() > 0 && !segs.At(0).Source.IsNull() {
-                src = segs.At(0).Source.Clone()
-                offset = segs.At(0).Offset
-                length = segs.At(0).Length
+            const segs = self.Win().Doc().Segments()
+            if segs.Size() > 0 {
+                const first = segs.At(0)
+                match first.Source {
+                    Some(known): {
+                        src = known
+                        offset = first.Offset
+                        length = first.Length
+                    }
+                    None: {}
+                }
             }
             role = "dialogue" if self.Win().Doc().Metadata().Genre == "Speech" else ""
             return self.Win().Doc().Rack.Clone()
@@ -432,7 +439,7 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
                     typeValue3.SetIndex(values.UintOfI32(i))
                 }
             }
-            owner2.Win().Toast(i18n.Fill2(i18n.TrIn("singularity-wave", "Looks like %s (%.0f%% sure)"), values.Down(r.Label()), values.Fixed(values.Single(scores.At(r.Value()) * 100.0), 0)))
+            owner2.Win().Toast(i18n.Fill2(i18n.TrIn("singularity-wave", "Looks like %s (%.0f%% sure)"), values.Down(r.Label()), values.Fixed(values.Single(scores.At(i64.From(rolePlace(r))) * 100.0), 0)))
         })
         if !cells.IsText(role, "") {
             self.BuildControls(controls, rack, cells.OrEmpty(role))
@@ -493,7 +500,7 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
                 wave.SetLeveler(rack5, lev.GetActive())
             })
             const owner = self.Clone()
-            discard DialogsButtonRow(g, i18n.TrIn("singularity-wave", "Podcast Loudness"), .Some(i18n.TrIn("singularity-wave", "Matches -16 LUFS")), i18n.TrIn("singularity-wave", "Match"), NewConfirmedFunc(fn() void capture($owner) {
+            discard DialogsButtonRow(g, i18n.TrIn("singularity-wave", "Podcast Loudness"), i18n.TrIn("singularity-wave", "Matches -16 LUFS"), i18n.TrIn("singularity-wave", "Match"), NewConfirmedFunc(fn() void capture($owner) {
                 const c = owner.Win().SessionPage().SelectedClip()
                 if !c.IsNull() && !owner.Win().Session().IsNull() {
                     wave.MatchClips(owner.Win().Session(), owner.Single(c), -16.0)
@@ -522,7 +529,7 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
                 }
             }))
             const owner3 = self.Clone()
-            discard DialogsButtonRow(g, i18n.TrIn("singularity-wave", "Automatic Ducking"), .Some(i18n.TrIn("singularity-wave", "Writes volume automation now")), i18n.TrIn("singularity-wave", "Duck"), NewConfirmedFunc(fn() void capture($owner3) {
+            discard DialogsButtonRow(g, i18n.TrIn("singularity-wave", "Automatic Ducking"), i18n.TrIn("singularity-wave", "Writes volume automation now"), i18n.TrIn("singularity-wave", "Duck"), NewConfirmedFunc(fn() void capture($owner3) {
                 const t = owner3.Win().SessionPage().SelectedTrack()
                 if !t.IsNull() && !owner3.Win().Session().IsNull() {
                     const n = wave.ApplyDucking(owner3.Win().Session(), t, t.DuckDb(), 250.0, 500.0)
@@ -562,10 +569,10 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
         box.Append(g.AsWidget())
     }
 
-    fn Single(self, c wave.Clip) cells.List<wave.Clip> {
-        const l = cells.Handles<wave.Clip>()
-        l.Add(c.Clone())
-        return l
+    fn Single(self, c wave.Clip) col.Vec<wave.Clip> {
+        var l = col.NewVec<wave.Clip>()
+        l.Push(c.Clone())
+        l
     }
 }
 
@@ -604,7 +611,7 @@ struct transcriptPanelData {
     apply Option<sit.Button>
     transcript wave.Transcript
     chips cells.List<sit.ToggleButton>
-    cancel streams.Cancellable
+    cancel wave.Cancel
 }
 
 struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
@@ -653,9 +660,9 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
 
     fn SetChips(self, value cells.List<sit.ToggleButton>) void { self.cell.Edit(fn(&data transcriptPanelData) void capture(value) { data.chips = value.Clone() }) }
 
-    fn Cancel(self) streams.Cancellable { cells.Read(self.cell, fn(data transcriptPanelData) streams.Cancellable { data.cancel.Clone() }) }
+    fn Cancel(self) wave.Cancel { cells.Read(self.cell, fn(data transcriptPanelData) wave.Cancel { data.cancel.Clone() }) }
 
-    fn SetCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data transcriptPanelData) void capture(value) { data.cancel = value.Clone() }) }
+    fn SetCancel(self, value wave.Cancel) void { self.cell.Edit(fn(&data transcriptPanelData) void capture(value) { data.cancel = value.Clone() }) }
 
     fn SetStatus(self, valueValue String) void {
         self.StatusGroup().SetDescription(valueValue)
@@ -674,9 +681,11 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
             self.Words().Remove(values.Must(c))
         }
         self.Chips().Clear()
-        self.WordsGroup().Root.SetVisible(!self.Transcript().IsNull() && self.Transcript().Words.Size() > 0)
+        self.WordsGroup().Root.SetVisible(!self.Transcript().IsNull() && self.Transcript().Words.Len() > 0)
         if self.Transcript().IsNull() return
-        for w in self.Transcript().Words.Items() {
+        const spoken = self.Transcript()
+        for at in range(0, spoken.Words.Len(), 1) {
+            const w = spoken.Word(at)
             const b = sit.NewToggleButtonWithLabel(w.Text)
             b.AddCssClass("flat")
             b.AddCssClass("wave-word")
@@ -685,9 +694,9 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
                 b.AddCssClass("deleted")
             }
             const word = w.Clone()
-            const word2 = word.Clone()
-            discard b.OnToggled(fn() void capture($word2, b) {
-                word2.Deleted = b.GetActive()
+            const holder = self.Clone()
+            discard b.OnToggled(fn() void capture($holder, at, b) {
+                holder.MarkWord(at, b.GetActive())
                 if b.GetActive() {
                     b.AddCssClass("deleted")
                 } else {
@@ -699,7 +708,7 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
             const owner = self.Clone()
             const word3 = word.Clone()
             discard right.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner, $word3) {
-                owner.Win().GoToMarker(wave.MarkerOf(word3.Text, word3.Start, word3.End - word3.Start, "cue"))
+                owner.Win().GoToMarker(wave.MarkerOf(strings.Copy(word3.Text), word3.Start, word3.End - word3.Start, "cue"))
             })
             b.AddController(right)
             b.SetTooltipText(wave.FormatTime(w.Start, self.Transcript().Rate, true))
@@ -708,10 +717,26 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
         }
     }
 
+    fn MarkWord(self, index i32, deleted bool) void {
+        self.cell.Edit(fn(&data transcriptPanelData) void capture(index, deleted) {
+            data.transcript.Words.Edit(index, fn(&word wave.TranscriptWord) void capture(deleted) { word.Deleted = deleted })
+        })
+    }
+
+    /// Cuts the words marked as deleted and keeps the words that are left.
+    fn cutWords(self, onDocument bool) i32 {
+        const doc = self.Win().Doc()
+        const session = self.Win().Session()
+        cells.Change<transcriptPanelData, i32>(self.cell, fn(&data transcriptPanelData) i32 capture(onDocument, doc, session) {
+            if onDocument return wave.CutWordsFromDocument(doc, &data.transcript)
+            wave.CutWordsFromSession(session, &data.transcript)
+        })
+    }
+
     fn Highlight(self, frame i64) void {
-        if self.Transcript().IsNull() || self.Chips().Size() != self.Transcript().Words.Size() || self.Win().CurrentPanel() != "transcript" return
+        if self.Transcript().IsNull() || self.Chips().Size() != self.Transcript().Words.Len() || self.Win().CurrentPanel() != "transcript" return
         for i in range(0, self.Chips().Size(), 1) {
-            const w = self.Transcript().Words.At(i)
+            const w = self.Transcript().Word(i)
             if frame >= w.Start && frame < w.End {
                 self.Chips().At(i).AddCssClass("current")
             } else {
@@ -721,30 +746,31 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
     }
 
     fn Transcribe(self) void {
-        const src = self.Win().Doc().base.Clone() if self.Win().ViewName() == "waveform" else self.Win().Session().base.Clone()
-        if src.IsNull() return
+        const onDocument = self.Win().ViewName() == "waveform"
+        if self.Win().Doc().IsNull() if onDocument else self.Win().Session().IsNull() return
+        var src wave.Renderable = .Wave(self.Win().Doc())
+        if !onDocument { src = .Mix(self.Win().Session()) }
         const tr = wave.NewTranscriber()
-        if tr.Backend().IsNull() {
+        if tr.Engine.IsNone() {
             self.SetStatus(i18n.TrIn("singularity-wave", "No speech engine is available. Install the dictation models from Settings, or set a command in the [Transcription] section of singularity/wave.conf."))
             return
         }
         self.Run().SetSensitive(false)
         self.SetStatus(i18n.TrIn("singularity-wave", "Listening…"))
         const owner = self.Clone()
-        discard tr.OnProgress(fn(f f64) void capture($owner) {
-            owner.SetStatus(i18n.Fill1(i18n.TrIn("singularity-wave", "Transcribing, %.0f%%"), values.Fixed(f * 100.0, 0)))
+        discard tr.Progress.Connect(fn(event wave.Event) void capture($owner) {
+            owner.SetStatus(i18n.Fill1(i18n.TrIn("singularity-wave", "Transcribing, %.0f%%"), values.Fixed(event.Real * 100.0, 0)))
         })
-        self.SetCancel(streams.NewCancellable())
+        self.SetCancel(wave.NewCancel())
         var failure Option<values.Fault> = .None
         while true {
-            if !self.Win().Session().IsNull() && src.Same(self.Win().Session().base) {
-                const done = self.Win().Session().Mixer.PrepareClips() else fault {
+            if !onDocument {
+                self.Win().Session().Mixer.PrepareClips() else fault {
                     failure = .Some(FaultFrom(fault))
                     break
                 }
-                discard done
             }
-            const got = tr.Transcribe(src, self.Win().App().Str("transcription-language", ""), self.Cancel()) else fault {
+            const got = TranscribeWith(tr, src, self.Win().App().Str("transcription-language", ""), self.Cancel()) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -756,7 +782,7 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
                     self.Win().Session().SetTranscript(self.Transcript().ToJson())
                 }
             }
-            self.SetStatus(i18n.Fill1(i18n.TrNIn("singularity-wave", "%d word", "%d words", self.Transcript().Words.Size()), format.I32(self.Transcript().Words.Size())))
+            self.SetStatus(i18n.Fill1(i18n.TrNIn("singularity-wave", "%d word", "%d words", self.Transcript().Words.Len()), format.I32(self.Transcript().Words.Len())))
             self.Fill()
             break
         }
@@ -774,10 +800,10 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
         self.Win().StopAll()
         var n = 0
         if self.Win().ViewName() == "waveform" && !self.Win().Doc().IsNull() {
-            n = wave.CutWordsFromDocument(self.Win().Doc(), self.Transcript())
+            n = self.cutWords(true)
         } else {
             if !self.Win().Session().IsNull() {
-                n = wave.CutWordsFromSession(self.Win().Session(), self.Transcript())
+                n = self.cutWords(false)
             } else {
                 return
             }
@@ -833,7 +859,7 @@ fn transcriptPanelFields() transcriptPanelData {
         apply = .None
         transcript = wave.NoTranscript()
         chips = cells.NewList<sit.ToggleButton>(fn(value sit.ToggleButton) sit.ToggleButton { value }, fn(left sit.ToggleButton, right sit.ToggleButton) bool { false })
-        cancel = streams.NoCancellable()
+        cancel = wave.NewCancel()
     }
 }
 
@@ -951,8 +977,8 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
     fn seek(self, milliseconds i64) void {
         const flags = media.SeekFlush() | (media.SeekKeyUnit() | media.SeekSnapNearest() if self.Win().Player().Playing() else media.SeekAccurate())
         self.cell.With(fn(data videoPanelData) void capture(milliseconds, flags) {
-            Ask<videoPlayer, bool>(data.player, false, fn(known videoPlayer) bool capture(milliseconds, flags) {
-                known.playbin.Seek(1.0, flags, milliseconds * 1000000, -1)
+            wave.Peek<videoPlayer>(data.player, fn(known videoPlayer) void capture(milliseconds, flags) {
+                discard known.playbin.Seek(1.0, flags, milliseconds * 1000000, -1)
             })
         })
     }
@@ -971,7 +997,7 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
 
     fn Refresh(self) void {
         const s = self.Win().Session()
-        const has = !s.IsNull() && self.Win().ViewName() != "waveform" && !s.VideoTrack().IsNull()
+        const has = !s.IsNull() && self.Win().ViewName() != "waveform" && s.VideoTrack().IsSome()
         self.Group().Root.SetVisible(has)
         self.Empty().SetVisible(!has)
         if has {
@@ -982,8 +1008,7 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
     fn Sync(self, frame i64) void {
         const s = self.Win().Session()
         if s.IsNull() || self.Win().CurrentPanel() != "video" return
-        const vt = s.VideoTrack()
-        if vt.IsNull() return
+        const vt = s.VideoTrack() else { return }
         var seg = wave.NoVideoSegment()
         for v in vt.VideoSegments().Items() {
             const len = (v.EndMs - v.StartMs) * i64.From(s.Rate()) / 1000
@@ -1058,4 +1083,14 @@ fn NewVideoPanel(win WaveWindow) VideoPanel {
     made.base().Append(made.Group().AsWidget())
     made.Group().Root.SetVisible(false)
     made
+}
+
+/// The place of a role in the scores.
+fn rolePlace(role wave.SoundRole) i32 {
+    match role {
+        Dialogue: 0
+        Music: 1
+        Effects: 2
+        Ambience: 3
+    }
 }

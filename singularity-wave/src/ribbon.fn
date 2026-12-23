@@ -73,7 +73,7 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
     }
 
     fn Process(self, c sinty.RibbonContext, icon Option<String>, label String, what String, tip Option<String>) sinty.RibbonButton {
-        const b = c.AddButton(cells.OrEmpty(icon), label, cells.OrEmpty(tip), "win.process", .Some(appcore.VariantString(what)))
+        const b = c.AddButton(cells.OrEmpty(icon), label, cells.OrEmpty(tip), "win.process", .Some(appcore.SintyVariant(appcore.VariantString(what))))
         b.Item.SetLabelInCompact(true)
         return b
     }

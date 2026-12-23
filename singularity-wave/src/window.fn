@@ -43,6 +43,10 @@ fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<
 
 fn runSourceFunc(call fn() bool) bool { call() }
 
+fn runLoader(run fn() Result<wave.Session, wave.Fault>) Result<wave.Session, wave.Fault> { run() }
+
+fn runDocOp(run fn() Result<bool, values.Fault>) Result<bool, values.Fault> { run() }
+
 struct sessionLoaderData {
     run fn() Result<wave.Session, wave.Fault>
 }
@@ -58,7 +62,7 @@ struct SessionLoader implements cells.Handle<SessionLoader> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) Result<wave.Session, wave.Fault> { cells.Read(self.cell, fn(data sessionLoaderData) Result<wave.Session, wave.Fault> { data.run() }) }
+    fn Call(self) Result<wave.Session, wave.Fault> { cells.Read(self.cell, fn(data sessionLoaderData) Result<wave.Session, wave.Fault> { runLoader(data.run) }) }
 }
 
 fn NoSessionLoader() SessionLoader { SessionLoader { cell = cells.NullCell<sessionLoaderData>() } }
@@ -80,7 +84,7 @@ struct DocOp implements cells.Handle<DocOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data docOpData) Result<bool, values.Fault> { data.run() }) }
+    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data docOpData) Result<bool, values.Fault> { runDocOp(data.run) }) }
 }
 
 fn NoDocOp() DocOp { DocOp { cell = cells.NullCell<docOpData>() } }
@@ -661,8 +665,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         discard self.Wave().OnFadeApplied(fn(fadeIn bool, frames i64, curve i32) void capture($owner3) {
             const owner3Kept = owner3.Clone()
             owner3Kept.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner3Kept, fadeIn, frames, curve) {
-                const done = wave.Fade(owner3Kept.Doc(), 0 if fadeIn else owner3Kept.Doc().Length() - frames, frames if fadeIn else owner3Kept.Doc().Length(), fadeIn, curve) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.Fade(owner3Kept.Doc(), 0 if fadeIn else owner3Kept.Doc().Length() - frames, frames if fadeIn else owner3Kept.Doc().Length(), fadeIn, curve) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         })
@@ -1799,11 +1802,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             if !self.Session().IsNull() {
                 var failure Option<values.Fault> = .None
                 while true {
-                    const done = self.Session().Mixer.PrepareClips() else fault {
+                    self.Session().Mixer.PrepareClips() else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }
-                    discard done
                     break
                 }
                 match failure {
@@ -2022,8 +2024,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const a2 = a.Clone()
             const b2 = b.Clone()
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
-                const done = wave.Invert(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.Invert(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         }
@@ -2032,8 +2033,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const a2 = a.Clone()
             const b2 = b.Clone()
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
-                const done = wave.Reverse(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.Reverse(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         }
@@ -2042,8 +2042,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const a2 = a.Clone()
             const b2 = b.Clone()
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
-                const done = wave.RemoveDc(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.RemoveDc(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         }
@@ -2052,8 +2051,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const a2 = a.Clone()
             const b2 = b.Clone()
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
-                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), true, owner.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.Fade(owner.Doc(), a2.Get(), b2.Get(), true, owner.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         }
@@ -2062,8 +2060,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const a2 = a.Clone()
             const b2 = b.Clone()
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
-                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), false, owner.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.Fade(owner.Doc(), a2.Get(), b2.Get(), false, owner.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         }
@@ -2080,8 +2077,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const a2 = a.Clone()
             const b2 = b.Clone()
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
-                const done = wave.ApplyRack(owner.Doc(), a2.Get(), b2.Get(), owner.Doc().Rack) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.ApplyRack(owner.Doc(), a2.Get(), b2.Get(), owner.Doc().Rack) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         }
@@ -2090,8 +2086,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const a2 = a.Clone()
             const b2 = b.Clone()
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
-                const done = wave.EnhanceSpeech(owner.Doc(), a2.Get(), b2.Get(), 0.6) else fault { return .Err(FaultFrom(fault)) }
-                discard done
+                wave.EnhanceSpeech(owner.Doc(), a2.Get(), b2.Get(), 0.6) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
         }
@@ -2142,8 +2137,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const cols2 = cols.Clone()
         const bins2 = bins.Clone()
         self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $start2, $mask2, $cols2, $bins2, fft, hop, mode, gain) {
-            const done = wave.EditSpectrum(owner.Doc(), start2.Get(), wave.SamplesFrom(mask2), cols2.Get(), bins2.Get(), fft, hop, mode, gain) else fault { return .Err(FaultFrom(fault)) }
-            discard done
+            wave.EditSpectrum(owner.Doc(), start2.Get(), wave.SamplesFrom(mask2), cols2.Get(), bins2.Get(), fft, hop, mode, gain) else fault { return .Err(FaultFrom(fault)) }
             .Ok(true)
         }))
         self.Wave().SetSpectralSel(NoSpectralSelection())
@@ -2356,11 +2350,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 if kind2 == "cue" {
                     const tags = owner.CurrentMetadata() else { return }
                     const audio = cells.Substring(cells.OrEmpty(f.GetPath()), 0, cells.Length(cells.OrEmpty(f.GetPath())) - 4) + ".wav"
-                    const done = wave.WriteCue(audio, values.BaseName(audio), wave.ExportFormat.Wav, tags, MarkersIn(list2), owner.CurrentRate()) else fault {
+                    wave.WriteCue(audio, values.BaseName(audio), wave.ExportFormat.Wav, tags, MarkersIn(list2), owner.CurrentRate()) else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }
-                    discard done
                 } else {
                     const done = wave.WriteChaptersJson(cells.OrEmpty(f.GetPath()), MarkersIn(list2), owner.CurrentRate()) else fault {
                         failure = .Some(FaultFrom(fault))
@@ -2440,11 +2433,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 break
             }
             discard done
-            const done2 = wave.ReturnToMontage(montage, mix, self.Session().Length() * gst.MediaSecond() / i64.From(self.Session().Rate())) else fault {
+            wave.ReturnToMontage(montage, mix, self.Session().Length() * gst.MediaSecond() / i64.From(self.Session().Rate())) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
-            discard done2
             self.Toast(i18n.TrIn("singularity-wave", "The mix is back in Montage"))
             break
         }
@@ -2662,11 +2654,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 self.SetRecordingSession(false)
                 self.SetRecordStart(self.Doc().Length())
                 self.Recorder().SetRange(self.Doc().Length(), -1, -1)
-                const done = self.Recorder().Start(dev, self.Doc().Rate(), self.Doc().Channels(), "") else fault {
+                self.Recorder().Start(dev, self.Doc().Rate(), self.Doc().Channels(), "") else fault {
                     failure = .Some(FaultFrom(fault))
                     break
                 }
-                discard done
             } else {
                 if !self.Session().IsNull() {
                     if self.SessionPage().ArmedTracks().Size() == 0 {
@@ -2686,18 +2677,16 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                     discard values.MakeDirectories(media)
                     const armed = self.SessionPage().ArmedTracks()
                     const ch = armed.At(0).Channels()
-                    const done = self.Recorder().Start(dev, self.Session().Rate(), ch, "") else fault {
+                    self.Recorder().Start(dev, self.Session().Rate(), ch, "") else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }
-                    discard done
                     var failure2 Option<values.Fault> = .None
                     while true {
-                        const done2 = self.Session().Mixer.PrepareClips() else fault {
+                        self.Session().Mixer.PrepareClips() else fault {
                             failure2 = .Some(FaultFrom(fault))
                             break
                         }
-                        discard done2
                         break
                     }
                     self.Session().Mixer.SetIncludeMetronome(true)
@@ -2774,11 +2763,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const lat = numeric.ParseInt(self.App().Str("monitor-latency", "128"))
         var failure Option<values.Fault> = .None
         while true {
-            const done = self.Recorder().StartMonitor(dev, self.CurrentRate(), 2, lat) else fault {
+            self.Recorder().StartMonitor(dev, self.CurrentRate(), 2, lat) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
-            discard done
             const owner = self.Clone()
             discard sit.AddTimeout(0, 500, fn() bool capture($owner) {
                 const ns = owner.Recorder().MonitorLatency()
