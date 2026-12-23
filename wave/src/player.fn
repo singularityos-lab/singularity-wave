@@ -25,7 +25,7 @@ fn MakeSink(latency i32, rate i32) Result<media.Element, Fault> {
         }
     }
     const sink = media.NewElement("autoaudiosink") else {
-        return .Err(FaultOf(i18n.Tr("No audio output is available on this system")))
+        return .Err(FaultOf(i18n.TrIn("singularity-wave", "No audio output is available on this system")))
     }
     if latency > 0 {
         discard sink.SetState(.Ready)
@@ -210,7 +210,7 @@ struct Player {
         discard input.SetWhole("max-bytes", wide(rate) * wide(channels) * 4 / 5)
         discard graph.Add(front)
         discard graph.Add(sink)
-        if !front.Link(sink) return .Err(FaultOf(i18n.Tr("No audio output is available on this system")))
+        if !front.Link(sink) return .Err(FaultOf(i18n.TrIn("singularity-wave", "No audio output is available on this system")))
         const bus = graph.Bus() else { return .Err(FaultOf("no player bus")) }
         discard graph.SetState(.Playing)
         const player = self.Clone()

@@ -6,7 +6,7 @@ import sinty.i18n
 import sinty.numeric
 import sinty.samples
 import sinty.values
-import sinty.wave
+import wave
 import sit
 import std.format
 import std.text as strings
@@ -99,7 +99,7 @@ fn NewSurroundPad(t wave.Track) SurroundPad {
     made.base().SetSizeRequest(96, 96)
     const owner = made.Clone()
     made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
-    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Surround panner")))
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Surround panner")))
     const g = sit.NewGestureDrag()
     const owner2 = made.Clone()
     discard g.OnDragBegin(fn(x f64, y f64) void capture($owner2) {
@@ -186,7 +186,7 @@ struct ChannelStrip implements cells.Handle<ChannelStrip> {
     fn SetBottom(self, value sit.Box) void { self.cell.Edit(fn(&data channelStripData) void capture(value) { data.bottom = .Some(value) }) }
 
     fn FxSummary(self) String {
-        if self.Track().Rack.Effects().Size() == 0 return i18n.Tr("No effects")
+        if self.Track().Rack.Effects().Size() == 0 return i18n.TrIn("singularity-wave", "No effects")
         var s = ""
         for e in self.Track().Rack.Effects().Items() {
             s += (", " if s != "" else "") + e.Title()
@@ -203,7 +203,7 @@ struct ChannelStrip implements cells.Handle<ChannelStrip> {
     fn UpdateMeter(self, m Option<wave.TrackMeter>) void {
         const heard = m else { return }
         self.Meter().SetLevels(wave.SinglesFrom(heard.Peak), numeric.MinInt(self.Track().Channels(), 8))
-        self.Gr().SetLabel(i18n.Fill1(i18n.Tr("GR %.1f dB"), values.Fixed(heard.Reduction, 1)) if heard.Reduction > 0.1 else "")
+        self.Gr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "GR %.1f dB"), values.Fixed(heard.Reduction, 1)) if heard.Reduction > 0.1 else "")
     }
 }
 
@@ -244,7 +244,7 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
     name.SetTooltipText(t.Name())
     made.Top().Append(name)
     const n = t.Rack.Effects().Size()
-    const fx = sit.NewLabel(i18n.Tr("No effects") if n == 0 else i18n.Fill1(i18n.TrN("%d effect", "%d effects", n), format.I32(n)))
+    const fx = sit.NewLabel(i18n.TrIn("singularity-wave", "No effects") if n == 0 else i18n.Fill1(i18n.TrNIn("singularity-wave", "%d effect", "%d effects", n), format.I32(n)))
     fx.AddCssClass("caption")
     fx.AddCssClass("dim-label")
     fx.SetEllipsize(sit.EllipsizeMode.End)
@@ -257,15 +257,15 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
             const bus = wave.OrNoTrack(page.Session().FindTrack(s.Bus))
             if bus.IsNull() continue
             const sb = sit.NewBox(sit.Orientation.Vertical, 0)
-            const sl = sit.NewLabel(i18n.Fill2(i18n.Tr("%s %s"), bus.Name(), (i18n.Tr("pre") if s.PreFader else i18n.Tr("post"))))
+            const sl = sit.NewLabel(i18n.Fill2(i18n.TrIn("singularity-wave", "%s %s"), bus.Name(), (i18n.TrIn("singularity-wave", "pre") if s.PreFader else i18n.TrIn("singularity-wave", "post"))))
             sl.AddCssClass("caption")
             sl.SetEllipsize(sit.EllipsizeMode.End)
             sb.Append(sl)
             const ss = sit.NewScaleWithRange(sit.Orientation.Horizontal, -60.0, 12.0, 0.5)
             ss.SetDrawValue(false)
             ss.SetValue(s.LevelDb)
-            ss.SetTooltipText(i18n.Tr("Send level"))
-            ss.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Send level")))
+            ss.SetTooltipText(i18n.TrIn("singularity-wave", "Send level"))
+            ss.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Send level")))
             const track = t.Clone()
             discard ss.OnValueChanged(fn() void capture($track, index, ss) {
                 track.EditSend(index, fn(&send wave.Send) void capture(ss) { send.LevelDb = ss.GetValue() })
@@ -274,7 +274,7 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
             made.Top().Append(sb)
         }
         if t.Kind() == wave.TrackKind.Audio || t.Kind() == wave.TrackKind.Bus {
-            const addSend = sit.NewButtonWithLabel(i18n.Tr("Add Send"))
+            const addSend = sit.NewButtonWithLabel(i18n.TrIn("singularity-wave", "Add Send"))
             addSend.AddCssClass("flat")
             addSend.AddCssClass("caption")
             addSend.SetHalign(sit.Align.Center)
@@ -290,13 +290,13 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
             pad.base().SetHalign(sit.Align.Center)
             const page2 = page.Clone()
             discard pad.OnMoved(fn() void capture($page2) {
-                page2.Edited(i18n.Tr("Surround Pan"))
+                page2.Edited(i18n.TrIn("singularity-wave", "Surround Pan"))
             })
             made.Top().Append(pad.base())
             const lfe = sit.NewScaleWithRange(sit.Orientation.Horizontal, 0.0, 1.0, 0.01)
             lfe.SetDrawValue(false)
             lfe.SetValue(t.Lfe())
-            lfe.SetTooltipText(i18n.Tr("LFE send"))
+            lfe.SetTooltipText(i18n.TrIn("singularity-wave", "LFE send"))
             const t2 = t.Clone()
             discard lfe.OnValueChanged(fn() void capture($t2, lfe) {
                 t2.SetLfe(lfe.GetValue())
@@ -307,8 +307,8 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
             pan.SetDrawValue(false)
             pan.SetValue(t.Pan())
             pan.AddMark(0.0, sit.PositionType.Bottom, .None)
-            pan.SetTooltipText(i18n.Tr("Pan"))
-            pan.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Pan")))
+            pan.SetTooltipText(i18n.TrIn("singularity-wave", "Pan"))
+            pan.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Pan")))
             const t2 = t.Clone()
             const page2 = page.Clone()
             discard pan.OnValueChanged(fn() void capture($t2, pan, $page2) {
@@ -330,7 +330,7 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
     made.Fader().AddMark(-36.0, sit.PositionType.Left, .Some("-36"))
     made.Fader().SetVexpand(true)
     made.Fader().SetSizeRequest(-1, 160)
-    made.Fader().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Volume")))
+    made.Fader().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Volume")))
     const t2 = t.Clone()
     const owner = made.Clone()
     const page2 = page.Clone()
@@ -373,28 +373,28 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
     made.Bottom().Append(made.Gr())
     const buttons = sit.NewBox(sit.Orientation.Horizontal, 4)
     buttons.SetHalign(sit.Align.Center)
-    const mute = DialogsToggleText("M", i18n.Tr("Mute"), "mute")
+    const mute = DialogsToggleText("M", i18n.TrIn("singularity-wave", "Mute"), "mute")
     mute.SetActive(t.Mute())
     const t5 = t.Clone()
     const page5 = page.Clone()
     discard mute.OnToggled(fn() void capture($t5, mute, $page5) {
         t5.SetMute(mute.GetActive())
-        page5.Edited(i18n.Tr("Mute"))
+        page5.Edited(i18n.TrIn("singularity-wave", "Mute"))
     })
     buttons.Append(mute)
     if !isMaster {
-        const solo = DialogsToggleText("S", i18n.Tr("Solo"), "solo")
+        const solo = DialogsToggleText("S", i18n.TrIn("singularity-wave", "Solo"), "solo")
         solo.SetActive(t.Solo())
         const t6 = t.Clone()
         const page6 = page.Clone()
         discard solo.OnToggled(fn() void capture($t6, solo, $page6) {
             t6.SetSolo(solo.GetActive())
-            page6.Edited(i18n.Tr("Solo"))
+            page6.Edited(i18n.TrIn("singularity-wave", "Solo"))
         })
         buttons.Append(solo)
     }
     if !isMaster && t.Kind() == wave.TrackKind.Audio {
-        const arm = DialogsToggleText("R", i18n.Tr("Arm for Recording"), "arm")
+        const arm = DialogsToggleText("R", i18n.TrIn("singularity-wave", "Arm for Recording"), "arm")
         arm.SetActive(t.Armed())
         const t6 = t.Clone()
         const page6 = page.Clone()
@@ -406,7 +406,7 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
     }
     made.Bottom().Append(buttons)
     if !isMaster {
-        var outs = cells.TextsOf([i18n.Tr("Master")])
+        var outs = cells.TextsOf([i18n.TrIn("singularity-wave", "Master")])
         const ids = values.NewVar<cells.List<String>>(cells.TextsOf(["master"]), fn(value cells.List<String>) cells.List<String> { value.Clone() })
         var active = 0
         for b in page.Session().Buses().Items() {
@@ -417,16 +417,16 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
             outs.Add(b.Name())
             ids.Get().Add(b.Id())
         }
-        const route = NewCompactMenu(i18n.Tr("Output"), outs, active)
+        const route = NewCompactMenu(i18n.TrIn("singularity-wave", "Output"), outs, active)
         const t6 = t.Clone()
         const ids2 = ids.Clone()
         const page6 = page.Clone()
         discard route.OnChanged(fn(i i32) void capture($t6, $ids2, $page6) {
             t6.SetOutput(ids2.Get().At(i))
-            page6.Edited(i18n.Tr("Route Output"))
+            page6.Edited(i18n.TrIn("singularity-wave", "Route Output"))
         })
         made.Bottom().Append(route.base())
-        const modes = NewCompactMenu(i18n.Tr("Automation"), cells.TextsOf([i18n.Tr("Off"), i18n.Tr("Read"), i18n.Tr("Write"), i18n.Tr("Touch"), i18n.Tr("Latch")]), AutomationPosition(t.Automation()))
+        const modes = NewCompactMenu(i18n.TrIn("singularity-wave", "Automation"), cells.TextsOf([i18n.TrIn("singularity-wave", "Off"), i18n.TrIn("singularity-wave", "Read"), i18n.TrIn("singularity-wave", "Write"), i18n.TrIn("singularity-wave", "Touch"), i18n.TrIn("singularity-wave", "Latch")]), AutomationPosition(t.Automation()))
         const t7 = t.Clone()
         discard modes.OnChanged(fn(i i32) void capture($t7) {
             t7.SetAutomation(AutomationAt(i))

@@ -6,7 +6,7 @@ import sinty.fibers
 import sinty.i18n
 import sinty.samples
 import sinty.values
-import sinty.wave
+import wave
 import sit
 import std.text as strings
 
@@ -40,19 +40,19 @@ struct MarkersPanel implements cells.Handle<MarkersPanel> {
     fn ShowOptions(self, anchor sit.WidgetRef) void {
         const m = sinty.NewContextMenu(anchor)
         const owner = self.Clone()
-        m.AddItem(i18n.Tr("Split File at Markers"), "edit-cut-symbolic", fn() void capture($owner) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Split File at Markers"), "edit-cut-symbolic", fn() void capture($owner) {
             owner.Win().SplitAtMarkers()
         })
         const owner2 = self.Clone()
-        m.AddItem(i18n.Tr("Import CUE Sheet or Chapters…"), "document-open-symbolic", fn() void capture($owner2) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Import CUE Sheet or Chapters…"), "document-open-symbolic", fn() void capture($owner2) {
             owner2.Win().ImportMarkers()
         })
         const owner3 = self.Clone()
-        m.AddItem(i18n.Tr("Export CUE Sheet…"), "document-save-symbolic", fn() void capture($owner3) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Export CUE Sheet…"), "document-save-symbolic", fn() void capture($owner3) {
             owner3.Win().ExportMarkers("cue")
         })
         const owner4 = self.Clone()
-        m.AddItem(i18n.Tr("Export Podcast Chapters…"), "document-save-symbolic", fn() void capture($owner4) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Export Podcast Chapters…"), "document-save-symbolic", fn() void capture($owner4) {
             owner4.Win().ExportMarkers("json")
         })
         DialogsPopupAt(m, anchor, self.base().AsWidget())
@@ -69,57 +69,57 @@ struct MarkersPanel implements cells.Handle<MarkersPanel> {
             wp.SetEmbedded(true)
             wp.Root.SetVexpand(true)
             wp.Root.SetValign(sit.Align.Center)
-            wp.SetTitle(i18n.Tr("No Markers"))
-            wp.SetSubtitle(i18n.Tr("Press M while playing to drop a marker. Markers become chapters when you export."))
+            wp.SetTitle(i18n.TrIn("singularity-wave", "No Markers"))
+            wp.SetSubtitle(i18n.TrIn("singularity-wave", "Press M while playing to drop a marker. Markers become chapters when you export."))
             const owner = self.Clone()
-            wp.AddAction("mark-location", i18n.Tr("Add Marker"), i18n.Tr("At the cursor or around the selection"), fn() void capture($owner) {
+            wp.AddAction("mark-location", i18n.TrIn("singularity-wave", "Add Marker"), i18n.TrIn("singularity-wave", "At the cursor or around the selection"), fn() void capture($owner) {
                 owner.Win().AddMarker()
             })
             const owner2 = self.Clone()
-            wp.AddAction("text-x-generic", i18n.Tr("Import Chapters"), i18n.Tr("CUE sheets and podcast chapter files"), fn() void capture($owner2) {
+            wp.AddAction("text-x-generic", i18n.TrIn("singularity-wave", "Import Chapters"), i18n.TrIn("singularity-wave", "CUE sheets and podcast chapter files"), fn() void capture($owner2) {
                 owner2.Win().ImportMarkers()
             })
             self.List().Append(wp.Root)
             return
         }
-        const g = sinty.NewPreferencesGroup(i18n.Tr("Chapters and Cues"))
-        const add = DialogsHeaderButton(g, "list-add-symbolic", i18n.Tr("Add Marker (M)"))
+        const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Chapters and Cues"))
+        const add = DialogsHeaderButton(g, "list-add-symbolic", i18n.TrIn("singularity-wave", "Add Marker (M)"))
         const owner = self.Clone()
         discard add.OnClicked(fn() void capture($owner) {
             owner.Win().AddMarker()
         })
-        const more = DialogsHeaderButton(g, "view-more-symbolic", i18n.Tr("Marker Options"))
+        const more = DialogsHeaderButton(g, "view-more-symbolic", i18n.TrIn("singularity-wave", "Marker Options"))
         const owner2 = self.Clone()
         discard more.OnClicked(fn() void capture($owner2, more) {
             owner2.ShowOptions(more.AsWidget())
         })
         for m in markers.Items() {
-            const row = sinty.NewActionRow(strings.Copy(m.Name) if m.Name != "" else i18n.Tr("Untitled"), wave.FormatTime(m.Start, rate, true) + ", " + wave.FormatTime(m.Length, rate, true) if m.IsRange() else wave.FormatTime(m.Start, rate, true))
+            const row = sinty.NewActionRow(strings.Copy(m.Name) if m.Name != "" else i18n.TrIn("singularity-wave", "Untitled"), wave.FormatTime(m.Start, rate, true) + ", " + wave.FormatTime(m.Length, rate, true) if m.IsRange() else wave.FormatTime(m.Start, rate, true))
             const marker = m.Clone()
             const owner3 = self.Clone()
             const marker2 = marker.Clone()
             discard row.OnActivated(fn() void capture($owner3, $marker2) {
                 owner3.Win().GoToMarker(marker2)
             })
-            const menu = DialogsFlatIcon("view-more-symbolic", i18n.Tr("Marker Actions"))
+            const menu = DialogsFlatIcon("view-more-symbolic", i18n.TrIn("singularity-wave", "Marker Actions"))
             const marker3 = marker.Clone()
             const owner4 = self.Clone()
             discard menu.OnClicked(fn() void capture(menu, $marker3, $owner4) {
                 const cm = sinty.NewContextMenu(menu)
                 const owner4 = owner4.Clone()
                 const marker3 = marker3.Clone()
-                cm.AddItem(i18n.Tr("Go to Marker"), "find-location-symbolic", fn() void capture($owner4, $marker3) {
+                cm.AddItem(i18n.TrIn("singularity-wave", "Go to Marker"), "find-location-symbolic", fn() void capture($owner4, $marker3) {
                     owner4.Win().GoToMarker(marker3)
                 })
                 const owner5 = owner4.Clone()
                 const marker4 = marker3.Clone()
-                cm.AddItem(i18n.Tr("Edit…"), "document-edit-symbolic", fn() void capture($owner5, $marker4) {
+                cm.AddItem(i18n.TrIn("singularity-wave", "Edit…"), "document-edit-symbolic", fn() void capture($owner5, $marker4) {
                     owner5.Rename(marker4)
                 })
                 cm.AddSeparator()
                 const owner6 = owner4.Clone()
                 const marker5 = marker3.Clone()
-                cm.AddStyledItem(i18n.Tr("Remove"), "user-trash-symbolic", "destructive-action", fn() void capture($owner6, $marker5) {
+                cm.AddStyledItem(i18n.TrIn("singularity-wave", "Remove"), "user-trash-symbolic", "destructive-action", fn() void capture($owner6, $marker5) {
                     owner6.Win().RemoveMarker(marker5)
                 })
                 DialogsPopupAt(cm, menu.AsWidget(), owner4.base().AsWidget())
@@ -141,21 +141,21 @@ struct MarkersPanel implements cells.Handle<MarkersPanel> {
         const kind2 = kind.Clone()
         const length2 = length.Clone()
         const owner = self.Clone()
-        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Marker"), i18n.Tr("Save"), &body, NewConfirmedFunc(fn() void capture($m2, $name2, $kind2, $length2, rate, $owner) {
+        const outcome = DialogsForm(self.Win().base().Window, i18n.TrIn("singularity-wave", "Marker"), i18n.TrIn("singularity-wave", "Save"), &body, NewConfirmedFunc(fn() void capture($m2, $name2, $kind2, $length2, rate, $owner) {
             const chosen = values.IntOfU32(kind2.Get().Index())
             const words = cells.Strip(values.Must(name2.Get()).Text())
             const span = values.LongOfF64(values.Must(length2.Get()).GetValue() * f64.From(rate))
-            owner.Win().EditMarker(m2, i18n.Tr("Edit Marker"), fn(&marker wave.Marker) void capture(chosen, words, span) {
+            owner.Win().EditMarker(m2, i18n.TrIn("singularity-wave", "Edit Marker"), fn(&marker wave.Marker) void capture(chosen, words, span) {
                 marker.Name = strings.Copy(words)
                 marker.Kind = "track" if chosen == 2 else ("chapter" if chosen == 1 else "cue")
                 marker.Length = span
             })
         }), 460)
         const dlg = outcome
-        const g = sinty.NewPreferencesGroup(i18n.Tr("Marker"))
-        name.Set(.Some(DialogsEntryRow(g, i18n.Tr("Name"), m.Name)))
-        kind.Set(DialogsChoiceRow(g, i18n.Tr("Kind"), cells.TextsOf([i18n.Tr("Cue"), i18n.Tr("Chapter"), i18n.Tr("Track")]), 1 if m.Kind == "chapter" else (2 if m.Kind == "track" else 0), .None))
-        length.Set(.Some(DialogsSpinRow(g, i18n.Tr("Range Length"), 0.0, 36000.0, 0.1, values.RealOfI64(m.Length) / f64.From(rate), 3, .Some("s"), .Some(i18n.Tr("0 for a point marker")))))
+        const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Marker"))
+        name.Set(.Some(DialogsEntryRow(g, i18n.TrIn("singularity-wave", "Name"), m.Name)))
+        kind.Set(DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Kind"), cells.TextsOf([i18n.TrIn("singularity-wave", "Cue"), i18n.TrIn("singularity-wave", "Chapter"), i18n.TrIn("singularity-wave", "Track")]), 1 if m.Kind == "chapter" else (2 if m.Kind == "track" else 0), .None))
+        length.Set(.Some(DialogsSpinRow(g, i18n.TrIn("singularity-wave", "Range Length"), 0.0, 36000.0, 0.1, values.RealOfI64(m.Length) / f64.From(rate), 3, .Some("s"), .Some(i18n.TrIn("singularity-wave", "0 for a point marker")))))
         body.Append(g.AsWidget())
         dlg.OpenDialog()
     }
@@ -257,7 +257,7 @@ fn NewHistoryPanel(win WaveWindow) HistoryPanel {
     made.base().SetOrientation(sit.Orientation.Vertical)
     made.base().SetSpacing(12)
     made.SetWin(win.Clone())
-    made.SetGroup(sinty.NewDescribedPreferencesGroup(i18n.Tr("Steps"), i18n.Tr("Choose a step to go back to it")))
+    made.SetGroup(sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-wave", "Steps"), i18n.TrIn("singularity-wave", "Choose a step to go back to it")))
     made.base().Append(made.Group().AsWidget())
     made
 }
@@ -390,8 +390,8 @@ fn NewLoudnessPanel(win WaveWindow) LoudnessPanel {
     made.SetGauge(NewLoudnessGauge())
     made.Gauge().base().SetHalign(sit.Align.Center)
     made.base().Append(made.Gauge().base())
-    const g = sinty.NewDescribedPreferencesGroup(i18n.Tr("Measurement"), i18n.Tr("EBU R128 and ITU-R BS.1770"))
-    made.SetAnalyze(sit.NewButtonWithLabel(i18n.Tr("Analyze")))
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-wave", "Measurement"), i18n.TrIn("singularity-wave", "EBU R128 and ITU-R BS.1770"))
+    made.SetAnalyze(sit.NewButtonWithLabel(i18n.TrIn("singularity-wave", "Analyze")))
     made.Analyze().SetValign(sit.Align.Center)
     const win2 = win.Clone()
     discard made.Analyze().OnClicked(fn() void capture($win2) {
@@ -401,13 +401,13 @@ fn NewLoudnessPanel(win WaveWindow) LoudnessPanel {
         })
     })
     g.AddHeaderSuffix(made.Analyze())
-    made.SetIntegrated(made.ValueRow(g, i18n.Tr("Integrated")))
-    made.SetShortTerm(made.ValueRow(g, i18n.Tr("Short Term Maximum")))
-    made.SetMomentary(made.ValueRow(g, i18n.Tr("Momentary Maximum")))
-    made.SetRange(made.ValueRow(g, i18n.Tr("Loudness Range")))
-    made.SetTruePeak(made.ValueRow(g, i18n.Tr("True Peak")))
+    made.SetIntegrated(made.ValueRow(g, i18n.TrIn("singularity-wave", "Integrated")))
+    made.SetShortTerm(made.ValueRow(g, i18n.TrIn("singularity-wave", "Short Term Maximum")))
+    made.SetMomentary(made.ValueRow(g, i18n.TrIn("singularity-wave", "Momentary Maximum")))
+    made.SetRange(made.ValueRow(g, i18n.TrIn("singularity-wave", "Loudness Range")))
+    made.SetTruePeak(made.ValueRow(g, i18n.TrIn("singularity-wave", "True Peak")))
     made.base().Append(g.AsWidget())
-    const t = sinty.NewPreferencesGroup(i18n.Tr("Normalize"))
+    const t = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Normalize"))
     var labels = cells.Texts()
     for lt in Listed<wave.LoudnessTarget>(wave.LoudnessTargets()).Items() {
         labels.Add(strings.Copy(lt.Label))
@@ -419,8 +419,8 @@ fn NewLoudnessPanel(win WaveWindow) LoudnessPanel {
             active = i
         }
     }
-    made.SetTarget(DialogsChoiceRow(t, i18n.Tr("Target"), labels, active, .None))
-    made.SetCeiling(DialogsSpinRow(t, i18n.Tr("True Peak Ceiling"), -6.0, 0.0, 0.5, f64.From(win.App().Num("true-peak-ceiling", -1)), 1, .Some("dBTP"), .None))
+    made.SetTarget(DialogsChoiceRow(t, i18n.TrIn("singularity-wave", "Target"), labels, active, .None))
+    made.SetCeiling(DialogsSpinRow(t, i18n.TrIn("singularity-wave", "True Peak Ceiling"), -6.0, 0.0, 0.5, f64.From(win.App().Num("true-peak-ceiling", -1)), 1, .Some("dBTP"), .None))
     const owner = made.Clone()
     const all2 = all.Clone()
     discard made.Target().OnNotify("index", fn() void capture($owner, $all2) {
@@ -430,7 +430,7 @@ fn NewLoudnessPanel(win WaveWindow) LoudnessPanel {
     const win3 = win.Clone()
     const all3 = all.Clone()
     const owner2 = made.Clone()
-    const nrow = DialogsButtonRow(t, i18n.Tr("Match Loudness"), i18n.Tr("Gain to reach the target, limited at the ceiling"), i18n.Tr("Match"), NewConfirmedFunc(fn() void capture($win3, $all3, $owner2) {
+    const nrow = DialogsButtonRow(t, i18n.TrIn("singularity-wave", "Match Loudness"), i18n.TrIn("singularity-wave", "Gain to reach the target, limited at the ceiling"), i18n.TrIn("singularity-wave", "Match"), NewConfirmedFunc(fn() void capture($win3, $all3, $owner2) {
         const win3 = win3.Clone()
         const all3 = all3.Clone()
         const owner2 = owner2.Clone()
@@ -492,7 +492,7 @@ struct AnalysisPanel implements cells.Handle<AnalysisPanel> {
         const sizes = cells.IntsOf([1024, 4096, 16384])
         const fft = sizes.At(values.IntOfU32(self.Size().Index()))
         if mono.Size() < fft {
-            self.Win().Toast(i18n.Tr("Select a longer part to analyze"))
+            self.Win().Toast(i18n.TrIn("singularity-wave", "Select a longer part to analyze"))
             return
         }
         const db = wave.SpectrumAverage(wave.SamplesFrom(mono), i64.From(mono.Size()), fft, wave.WindowBlackmanHarris())
@@ -504,7 +504,7 @@ struct AnalysisPanel implements cells.Handle<AnalysisPanel> {
     fn Live(self, m wave.LiveMeter) void {
         const heard = m.Read()
         self.Scope().Update(wave.SinglesFrom(heard.Scope), heard.ScopeFrames, heard.Correlation)
-        self.Corr().SetLabel(i18n.Fill1(i18n.Tr("Correlation %.2f"), values.Fixed(heard.Correlation, 2)))
+        self.Corr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "Correlation %.2f"), values.Fixed(heard.Correlation, 2)))
     }
 }
 
@@ -531,10 +531,10 @@ fn NewAnalysisPanel(win WaveWindow) AnalysisPanel {
     made.base().SetOrientation(sit.Orientation.Vertical)
     made.base().SetSpacing(12)
     made.SetWin(win.Clone())
-    const fg = sinty.NewDescribedPreferencesGroup(i18n.Tr("Frequency Analysis"), i18n.Tr("Average spectrum of the selection"))
-    const scan = sit.NewButtonWithLabel(i18n.Tr("Analyze"))
+    const fg = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-wave", "Frequency Analysis"), i18n.TrIn("singularity-wave", "Average spectrum of the selection"))
+    const scan = sit.NewButtonWithLabel(i18n.TrIn("singularity-wave", "Analyze"))
     scan.SetValign(sit.Align.Center)
-    scan.SetTooltipText(i18n.Tr("Analyze Selection"))
+    scan.SetTooltipText(i18n.TrIn("singularity-wave", "Analyze Selection"))
     const owner = made.Clone()
     discard scan.OnClicked(fn() void capture($owner) {
         owner.AnalyzeSelection()
@@ -546,15 +546,15 @@ fn NewAnalysisPanel(win WaveWindow) AnalysisPanel {
     made.Spectrum().base().SetMarginTop(12)
     made.Spectrum().base().SetMarginBottom(12)
     fg.AddRow(made.Spectrum().base())
-    made.SetSize(DialogsChoiceRow(fg, i18n.Tr("Resolution"), cells.TextsOf([i18n.Tr("1024 points"), i18n.Tr("4096 points"), i18n.Tr("16384 points")]), 1, .None))
+    made.SetSize(DialogsChoiceRow(fg, i18n.TrIn("singularity-wave", "Resolution"), cells.TextsOf([i18n.TrIn("singularity-wave", "1024 points"), i18n.TrIn("singularity-wave", "4096 points"), i18n.TrIn("singularity-wave", "16384 points")]), 1, .None))
     made.base().Append(fg.AsWidget())
-    const pg = sinty.NewPreferencesGroup(i18n.Tr("Phase and Stereo Image"))
+    const pg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Phase and Stereo Image"))
     made.SetScope(NewVectorscope())
     made.Scope().base().SetHalign(sit.Align.Center)
     made.Scope().base().SetMarginTop(12)
     made.Scope().base().SetMarginBottom(6)
     pg.AddRow(made.Scope().base())
-    made.SetCorr(sit.NewLabel(i18n.Tr("Play to see the live phase correlation")))
+    made.SetCorr(sit.NewLabel(i18n.TrIn("singularity-wave", "Play to see the live phase correlation")))
     made.Corr().AddCssClass("caption")
     made.Corr().AddCssClass("dim-label")
     made.Corr().SetWrap(true)
@@ -596,20 +596,20 @@ struct InfoPanel implements cells.Handle<InfoPanel> {
     fn Refresh(self) void {
         DialogsClear(self.Body())
         const meta = self.Win().CurrentMetadata() else {
-            self.Body().Append(sinty.InspectorEmptyState("dialog-information", i18n.Tr("No Metadata"), i18n.Tr("Open a file or a session to edit its tags.")))
+            self.Body().Append(sinty.InspectorEmptyState("dialog-information", i18n.TrIn("singularity-wave", "No Metadata"), i18n.TrIn("singularity-wave", "Open a file or a session to edit its tags.")))
             return
         }
-        const g = sinty.NewDescribedPreferencesGroup(i18n.Tr("Tags"), i18n.Tr("Written as ID3, Vorbis comments, RIFF INFO and MP4 tags"))
-        const fields = values.GridOf<String>(cells.TextsOf(["title", i18n.Tr("Title"), "artist", i18n.Tr("Artist"), "album", i18n.Tr("Album or Show"), "genre", i18n.Tr("Genre"), "year", i18n.Tr("Year"), "track", i18n.Tr("Track or Episode"), "comment", i18n.Tr("Comment"), "copyright", i18n.Tr("Copyright"), "isrc", "ISRC"]), 2)
+        const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-wave", "Tags"), i18n.TrIn("singularity-wave", "Written as ID3, Vorbis comments, RIFF INFO and MP4 tags"))
+        const fields = values.GridOf<String>(cells.TextsOf(["title", i18n.TrIn("singularity-wave", "Title"), "artist", i18n.TrIn("singularity-wave", "Artist"), "album", i18n.TrIn("singularity-wave", "Album or Show"), "genre", i18n.TrIn("singularity-wave", "Genre"), "year", i18n.TrIn("singularity-wave", "Year"), "track", i18n.TrIn("singularity-wave", "Track or Episode"), "comment", i18n.TrIn("singularity-wave", "Comment"), "copyright", i18n.TrIn("singularity-wave", "Copyright"), "isrc", "ISRC"]), 2)
         self.AddFields(g, meta, fields)
         self.Body().Append(g.AsWidget())
-        const b = sinty.NewDescribedPreferencesGroup(i18n.Tr("Broadcast Wave"), i18n.Tr("Stored in the bext chunk of BWF files"))
-        const bwf = values.GridOf<String>(cells.TextsOf(["description", i18n.Tr("Description"), "originator", i18n.Tr("Originator"), "originator-reference", i18n.Tr("Reference"), "origination-date", i18n.Tr("Date"), "origination-time", i18n.Tr("Time"), "coding-history", i18n.Tr("Coding History")]), 2)
+        const b = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-wave", "Broadcast Wave"), i18n.TrIn("singularity-wave", "Stored in the bext chunk of BWF files"))
+        const bwf = values.GridOf<String>(cells.TextsOf(["description", i18n.TrIn("singularity-wave", "Description"), "originator", i18n.TrIn("singularity-wave", "Originator"), "originator-reference", i18n.TrIn("singularity-wave", "Reference"), "origination-date", i18n.TrIn("singularity-wave", "Date"), "origination-time", i18n.TrIn("singularity-wave", "Time"), "coding-history", i18n.TrIn("singularity-wave", "Coding History")]), 2)
         self.AddFields(b, meta, bwf)
         self.Body().Append(b.AsWidget())
         const fmt = self.Win().FormatSummary()
         if fmt != "" {
-            const f = sinty.NewPreferencesGroup(i18n.Tr("Format"))
+            const f = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Format"))
             f.AddRow(sinty.NewActionRow(fmt, "").AsWidget())
             self.Body().Prepend(f.AsWidget())
         }

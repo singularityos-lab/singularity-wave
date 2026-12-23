@@ -7,7 +7,7 @@ import sinty.i18n
 import sinty.jsondoc
 import sinty.numeric
 import sinty.values
-import sinty.wave
+import wave
 import std.format
 import std.text as strings
 
@@ -338,7 +338,7 @@ fn WaveIntentsHandle(app WaveApp, name String, args jsondoc.Object) Result<jsond
             const at = values.ClampI64(WaveIntentsFrames(WaveIntentsNum(args, "at", 0.0), d.Rate()), 0, d.Length())
             const len = values.ClampI64(WaveIntentsFrames(WaveIntentsNum(args, "length", 0.0), d.Rate()), 0, d.Length() - at)
             if label == "" {
-                label = i18n.Fill1(i18n.Tr("Marker %d"), format.I32(d.Markers().Size() + 1))
+                label = i18n.Fill1(i18n.TrIn("singularity-wave", "Marker %d"), format.I32(d.Markers().Size() + 1))
             }
             d.AddMarker(wave.MarkerOf(label, at, len, "chapter" if len > 0 else "cue"))
         }

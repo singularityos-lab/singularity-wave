@@ -36,7 +36,7 @@ fn WriteCue(audio String, name String, format ExportFormat, metadata Metadata, m
     out.Text("FILE \"" + cueQuoted(name) + "\" " + kind + "\n")
     var list = col.CloneVec(markers)
     if list.Len() == 0 || col.At(list, 0).Start > 0 {
-        list.Insert(0, CueOf(filled(metadata.Title, i18n.Tr("Track 1")), 0))
+        list.Insert(0, CueOf(filled(metadata.Title, i18n.TrIn("singularity-wave", "Track 1")), 0))
     }
     list.Each(fn(index i32, marker Marker) void capture(&out, metadata, rate) {
         out.Text("  TRACK " + zeroed(wide(index + 1), 2) + " AUDIO\n")
@@ -86,7 +86,7 @@ fn ReadCue(file String, rate i32) CueSheet {
         const fields = texts.Split(texts.Trim(texts.Slice(line, 9, text.ByteLen(line))), 58)
         if fields.Len() != 3 continue
         const ticks = wide(num.ParseInt(fields.At(0))) * 4500 + wide(num.ParseInt(fields.At(1))) * 75 + wide(num.ParseInt(fields.At(2)))
-        const fallback = i18n.Fill1(i18n.Tr("Track %d"), wholeInt(sheet.Markers.Len() + 1))
+        const fallback = i18n.Fill1(i18n.TrIn("singularity-wave", "Track %d"), wholeInt(sheet.Markers.Len() + 1))
         sheet.Markers.Push(MarkerOf(filled(title, fallback), ticks * wide(rate) / 75, 0, "chapter"))
     }
     sheet
@@ -268,10 +268,10 @@ fn ImportSesx(file String) Result<Session, Fault> {
             return .Err(fault)
         }
     }
-    const source = xml.ParseStrict(data.String()) else { return .Err(FaultOf(i18n.Tr("Can't read this Audition session"))) }
+    const source = xml.ParseStrict(data.String()) else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "Can't read this Audition session"))) }
     const root = source.Root
     const body = source.Child(root, "session")
-    if body < 0 return .Err(FaultOf(i18n.Tr("Can't read this Audition session")))
+    if body < 0 return .Err(FaultOf(i18n.TrIn("singularity-wave", "Can't read this Audition session")))
     const session = NewSession(num.IntOf(attrWhole(source, body, "sampleRate", 48000)), 2)
     session.SetTitle(texts.Replace(baseName(file), ".sesx", ""))
     const files = sesxFiles(source, source.Child(root, "files"), dirName(file))
@@ -283,7 +283,7 @@ fn ImportSesx(file String) Result<Session, Fault> {
         at = source.Next(at)
         const bus = text.Equal(source.Name(node), "busTrack")
         if !bus && !text.Equal(source.Name(node), "audioTrack") continue
-        var name = i18n.Fill1(i18n.Tr("Track %d"), wholeInt(session.TrackVec().Len() + 1))
+        var name = i18n.Fill1(i18n.TrIn("singularity-wave", "Track %d"), wholeInt(session.TrackVec().Len() + 1))
         const parameters = source.Child(node, "trackParameters")
         if parameters >= 0 {
             const title = source.Child(parameters, "name")
@@ -305,7 +305,7 @@ fn ImportSesx(file String) Result<Session, Fault> {
         }
     }
     session.SetMarkers(sesxMarkers(source, root, body))
-    session.Checkpoint(i18n.Tr("Import"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Import"))
     .Ok(session)
 }
 
@@ -413,7 +413,7 @@ fn ExportOtio(session Session) String {
     var writer = js.NewWriter(true)
     writer.BeginObject()
     writeText(&writer, "OTIO_SCHEMA", "Timeline.1")
-    writeText(&writer, "name", filled(session.Title(), i18n.Tr("Wave Session")))
+    writeText(&writer, "name", filled(session.Title(), i18n.TrIn("singularity-wave", "Wave Session")))
     writer.SetMemberName("metadata")
     writer.BeginObject()
     writer.EndObject()
@@ -582,7 +582,7 @@ fn readObject(file String) Result<own tree.Object, Fault> {
     }
     match parseObject(data.String()) {
         Some(object): .Ok(object)
-        None: .Err(FaultOf(i18n.Fill1(i18n.Tr("Can't open this file: %s"), baseName(file))))
+        None: .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Can't open this file: %s"), baseName(file))))
     }
 }
 
@@ -631,7 +631,7 @@ fn ImportOtio(file String, rate i32) Result<Session, Fault> {
         }
         index += 1
     }
-    session.Checkpoint(i18n.Tr("Import"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Import"))
     .Ok(session)
 }
 
@@ -709,7 +709,7 @@ fn ImportMontage(file String, rate i32) Result<Session, Fault> {
             muted.Set(id, true)
         }
         if text.Equal(js.TakeText(&node, "kind", "video"), "audio") {
-            tracks.Set(id, session.AddTrack(js.TakeText(&node, "name", i18n.Tr("Audio")), .Audio, 2))
+            tracks.Set(id, session.AddTrack(js.TakeText(&node, "name", i18n.TrIn("singularity-wave", "Audio")), .Audio, 2))
         }
     })
     var clips = col.NewVec<montageClip>()
@@ -733,7 +733,7 @@ fn ImportMontage(file String, rate i32) Result<Session, Fault> {
         var target = trackIn(tracks, clip.track)
         if target.IsNone() {
             if picture.IsNone() {
-                const added = session.AddTrack(i18n.Tr("Video"), .Video, 2)
+                const added = session.AddTrack(i18n.TrIn("singularity-wave", "Video"), .Video, 2)
                 moveFirst(session, added)
                 picture = .Some(added)
             }
@@ -747,7 +747,7 @@ fn ImportMontage(file String, rate i32) Result<Session, Fault> {
             })
             if muted.Has(clip.track) continue
             if spoken.IsNone() {
-                const sound = session.AddTrack(i18n.Tr("Video Sound"), .Audio, 2)
+                const sound = session.AddTrack(i18n.TrIn("singularity-wave", "Video Sound"), .Audio, 2)
                 sound.SetRole("dialogue")
                 spoken = .Some(sound)
             }
@@ -761,7 +761,7 @@ fn ImportMontage(file String, rate i32) Result<Session, Fault> {
         placed.SetSourceOffset(framesOf(clip.start, source.Rate))
         placed.SetLength(maxWide(1, framesOf(clip.end - clip.start, rate)))
     }
-    session.Checkpoint(i18n.Tr("Import"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Import"))
     .Ok(session)
 }
 
@@ -805,7 +805,7 @@ fn ReturnToMontage(project String, mix String, duration i64) Result<void, Fault>
     })
     var added = js.NewMembers()
     added.SetText("id", id)
-    added.SetText("name", i18n.Tr("Wave Mix"))
+    added.SetText("name", i18n.TrIn("singularity-wave", "Wave Mix"))
     added.SetText("kind", "audio")
     added.SetBool("locked", false)
     added.SetBool("muted", false)

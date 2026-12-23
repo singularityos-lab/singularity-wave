@@ -74,10 +74,10 @@ fn plainInput(id String, $label String, channels i32) InputDevice {
 fn listInputs(monitor Option<media.DeviceMonitor>) col.Vec<InputDevice> {
     var list = col.NewVec<InputDevice>()
     if !text.IsEmpty(TestInput()) {
-        list.Push(plainInput("test", i18n.Tr("Test Input"), 2))
-        list.Push(plainInput("test-mono", i18n.Tr("Test Input (Mono)"), 1))
+        list.Push(plainInput("test", i18n.TrIn("singularity-wave", "Test Input"), 2))
+        list.Push(plainInput("test-mono", i18n.TrIn("singularity-wave", "Test Input (Mono)"), 1))
     }
-    list.Push(plainInput("", i18n.Tr("System Default"), 2))
+    list.Push(plainInput("", i18n.TrIn("singularity-wave", "System Default"), 2))
     const devices = Ask<media.DeviceMonitor, col.Vec<media.MediaDevice>>(monitor, col.NewVec<media.MediaDevice>(), fn(known media.DeviceMonitor) col.Vec<media.MediaDevice> { known.Devices() })
     var seen = col.NewMap<bool>()
     devices.Each(fn(index i32, device media.MediaDevice) void capture(&list, &seen) {
@@ -218,13 +218,13 @@ struct Recorder {
             }
         }
         const graph = media.NewPipeline("wave-recorder") else {
-            return .Err(FaultOf(i18n.Tr("No audio input is available on this system")))
+            return .Err(FaultOf(i18n.TrIn("singularity-wave", "No audio input is available on this system")))
         }
         discard graph.Add(source)
         discard graph.Add(tail)
-        if !source.Link(tail) return .Err(FaultOf(i18n.Tr("Can't use the audio input")))
-        const sink = tail.Find("sink") else { return .Err(FaultOf(i18n.Tr("Can't use the audio input"))) }
-        const bus = graph.Bus() else { return .Err(FaultOf(i18n.Tr("Can't use the audio input"))) }
+        if !source.Link(tail) return .Err(FaultOf(i18n.TrIn("singularity-wave", "Can't use the audio input")))
+        const sink = tail.Find("sink") else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "Can't use the audio input"))) }
+        const bus = graph.Bus() else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "Can't use the audio input"))) }
         var made = match NewSourceWriter(rate, channels, target) {
             Ok(writer): writer
             Err(fault): {
@@ -249,7 +249,7 @@ struct Recorder {
         })
         if !graph.SetState(.Playing) {
             self.Abort()
-            return .Err(FaultOf(i18n.Tr("Can't open the audio input")))
+            return .Err(FaultOf(i18n.TrIn("singularity-wave", "Can't open the audio input")))
         }
         const recorder = self.Clone()
         RunApart(fn() void capture($recorder, $sink, $bus, run) { recorder.pull(sink, bus, run) }, fn() void {})
@@ -390,7 +390,7 @@ struct Recorder {
         }
         discard source.SetState(.Ready)
         Tune(source, latency, rate)
-        const graph = media.NewPipeline("wave-monitor") else { return .Err(FaultOf(i18n.Tr("Monitoring cannot start"))) }
+        const graph = media.NewPipeline("wave-monitor") else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "Monitoring cannot start"))) }
         discard graph.Add(source)
         discard graph.Add(middle)
         discard graph.Add(sink)
@@ -398,7 +398,7 @@ struct Recorder {
         discard middle.Link(sink)
         if !graph.SetState(.Playing) {
             discard graph.SetState(.Null)
-            return .Err(FaultOf(i18n.Tr("Monitoring cannot start")))
+            return .Err(FaultOf(i18n.TrIn("singularity-wave", "Monitoring cannot start")))
         }
         self.state.Edit(fn(&s recorderState) void capture(graph) {
             s.monitor = .Some(graph.Share())
@@ -460,7 +460,7 @@ fn MakeSource(input InputDevice) Result<media.Element, Fault> {
     }
     match media.NewElement("autoaudiosrc") {
         Some(element): .Ok(element)
-        None: .Err(FaultOf(i18n.Tr("No audio input is available on this system")))
+        None: .Err(FaultOf(i18n.TrIn("singularity-wave", "No audio input is available on this system")))
     }
 }
 

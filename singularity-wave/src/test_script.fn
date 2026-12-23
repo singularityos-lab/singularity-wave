@@ -9,7 +9,7 @@ import sinty.numeric
 import sinty.platform
 import sinty.streams
 import sinty.values
-import sinty.wave
+import wave
 import sit
 import std.format
 import std.text as strings
@@ -247,7 +247,7 @@ struct TestScript implements cells.Handle<TestScript> {
                 const c = self.Win().Session().AddClip(t, got.Source, a.At(3), values.LongOfF64(self.Sec(a.At(2)) * f64.From(self.Win().Session().Rate())))
                 discard wave.Pool(self.Win().Session()).IdFor(c.Source(), a.At(3))
                 c.SetName(values.BaseName(a.At(3)))
-                self.Win().Session().Checkpoint(i18n.Tr("Import"))
+                self.Win().Session().Checkpoint(i18n.TrIn("singularity-wave", "Import"))
                 self.Win().AfterEdit()
             }
             return .Ok(800)
@@ -276,7 +276,7 @@ struct TestScript implements cells.Handle<TestScript> {
                 const s = wave.NewSend(bus.Id())
                 s.LevelDb = -8.0
                 t.AddSend(s.Clone())
-                self.Win().Session().Checkpoint(i18n.Tr("Add Send"))
+                self.Win().Session().Checkpoint(i18n.TrIn("singularity-wave", "Add Send"))
             }
             return .Ok(300)
         }

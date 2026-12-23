@@ -37,14 +37,14 @@ methods ExportFormat {
     fn Label(self) String {
         match self {
             Wav: "WAV"
-            Bwf: i18n.Tr("Broadcast Wave (BWF)")
+            Bwf: i18n.TrIn("singularity-wave", "Broadcast Wave (BWF)")
             Aiff: "AIFF"
-            Caf: i18n.Tr("Core Audio (CAF)")
+            Caf: i18n.TrIn("singularity-wave", "Core Audio (CAF)")
             Flac: "FLAC"
             Mp3: "MP3"
             Ogg: "Ogg Vorbis"
             Opus: "Opus"
-            M4a: i18n.Tr("AAC (M4A)")
+            M4a: i18n.TrIn("singularity-wave", "AAC (M4A)")
         }
     }
 
@@ -346,7 +346,7 @@ fn encodeStream(&feed blockFeed, file String, options ExportOptions, rate i32, c
     const mp3 = options.Format == .Mp3
     const written = file + ".part" if mp3 else text.Copy(file)
     if !options.Format.Available() {
-        return .Err(FaultOf(i18n.Fill1(i18n.Tr("%s export needs an encoder that is not installed"), options.Format.Label())))
+        return .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "%s export needs an encoder that is not installed"), options.Format.Label())))
     }
     const graph = match media.ParsePipeline("appsrc name=src format=time ! " + encoderChain(options)) {
         Ok(made): made
@@ -444,7 +444,7 @@ fn runEncoder(&feed blockFeed, input media.Element, bus media.Bus, rate i32, cha
             }
         }
     }
-    .Err(FaultOf(i18n.Tr("The encoder did not finish")))
+    .Err(FaultOf(i18n.TrIn("singularity-wave", "The encoder did not finish")))
 }
 
 fn busFault(bus media.Bus) Option<Fault> {

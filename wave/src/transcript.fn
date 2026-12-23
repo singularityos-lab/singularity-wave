@@ -242,7 +242,7 @@ fn transcribeWithCommand(arguments col.Vec<String>, file String, language String
     match sinty.RunCommand(command, 4 | 8 | 32) {
         Err(problem): .Err(FaultOf($problem))
         Ok(result): {
-            if !result.Succeeded return .Err(FaultOf(i18n.Tr("The speech engine stopped unexpectedly")))
+            if !result.Succeeded return .Err(FaultOf(i18n.TrIn("singularity-wave", "The speech engine stopped unexpectedly")))
             .Ok(texts.Trim(result.Output))
         }
     }
@@ -477,7 +477,7 @@ fn TranscribeSource(source Renderable, engine SpeechEngine, language String, can
     var index = 0
     while index + 1 < spans.Len() && problem.IsNone() {
         if cancel.Stopped() {
-            problem = .Some(FaultOf(i18n.Tr("Cancelled")))
+            problem = .Some(FaultOf(i18n.TrIn("singularity-wave", "Cancelled")))
             break
         }
         const start = frameAt(spans, index)
@@ -512,7 +512,7 @@ struct Transcriber {
 
     fn Transcribe(self, source Renderable, language String, cancel Cancel, $done fn($Result<Transcript, Fault>) void) void {
         const engine = Ask<SpeechEngine, Option<SpeechEngine>>(self.Engine, .None, fn(known SpeechEngine) Option<SpeechEngine> { .Some(known.Clone()) }) else {
-            done(.Err(FaultOf(i18n.Tr("No speech engine is available. Install the desktop dictation models or configure a transcription command."))))
+            done(.Err(FaultOf(i18n.TrIn("singularity-wave", "No speech engine is available. Install the desktop dictation models or configure a transcription command."))))
             return
         }
         const work = source.Clone()
@@ -543,7 +543,7 @@ fn CutWordsFromDocument(doc Document, &transcript Transcript) i32 {
         const end = doc.SnapZero(frameAt(ranges, index + 1), -1)
         index -= 2
         if end <= start continue
-        doc.Replace(start, end, col.NewVec<Segment>(), i18n.Tr("Delete Words"))
+        doc.Replace(start, end, col.NewVec<Segment>(), i18n.TrIn("singularity-wave", "Delete Words"))
         transcript.closeGap(start, end, wide(rate))
         cuts += 1
     }
@@ -566,7 +566,7 @@ fn CutWordsFromSession(session Session, &transcript Transcript) i32 {
         cuts += 1
     }
     session.SetTranscript(transcript.ToJson())
-    session.Checkpoint(i18n.Tr("Delete Words"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Delete Words"))
     session.Changed.Emit()
     cuts
 }
@@ -655,7 +655,7 @@ fn closeLane(&lane AutomationLane, start i64, end i64, removed i64) void {
 /// Runs the local model of a section of the configuration on a range and puts its answer in the place of the range.
 fn RunModelCommand(doc Document, command String, title String, start i64, end i64) Result<void, Fault> {
     const directory = makeTemporaryDirectory("wave-separate")
-    if text.IsEmpty(directory) return .Err(FaultOf(i18n.Tr("Can't make a temporary folder")))
+    if text.IsEmpty(directory) return .Err(FaultOf(i18n.TrIn("singularity-wave", "Can't make a temporary folder")))
     const input = joined(directory, "in.wav")
     const output = joined(directory, "voice.wav")
     var options = NewExportOptions()
@@ -683,7 +683,7 @@ fn RunModelCommand(doc Document, command String, title String, start i64, end i6
         }
     }
     if !FileExists(output) {
-        return .Err(FaultOf(i18n.Fill1(i18n.Tr("The voice separation command did not write %s"), output)))
+        return .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "The voice separation command did not write %s"), output)))
     }
     const decoded = match DecodeFile(output, NewCancel(), NoProgress()) {
         Ok(found): found

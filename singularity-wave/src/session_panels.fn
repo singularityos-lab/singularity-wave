@@ -8,7 +8,7 @@ import sinty.media
 import sinty.platform
 import sinty.streams
 import sinty.values
-import sinty.wave
+import wave
 import sit
 import std.format
 import std.text as strings
@@ -44,65 +44,65 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
         DialogsClear(self.Body())
         const s = self.Win().Session()
         if s.IsNull() || self.Win().ViewName() == "waveform" {
-            self.Body().Append(sinty.InspectorEmptyState("audio-x-generic", i18n.Tr("Multitrack Only"), i18n.Tr("Track and clip settings are available in multitrack sessions.")))
+            self.Body().Append(sinty.InspectorEmptyState("audio-x-generic", i18n.TrIn("singularity-wave", "Multitrack Only"), i18n.TrIn("singularity-wave", "Track and clip settings are available in multitrack sessions.")))
             return
         }
         const t = self.Win().SessionPage().SelectedTrack()
         const c = self.Win().SessionPage().SelectedClip()
         if !c.IsNull() {
-            const g = sinty.NewPreferencesGroup(i18n.Tr("Clip"))
-            const name = DialogsEntryRow(g, i18n.Tr("Name"), c.Name())
+            const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Clip"))
+            const name = DialogsEntryRow(g, i18n.TrIn("singularity-wave", "Name"), c.Name())
             const c2 = c.Clone()
             discard name.OnChanged(fn() void capture($c2, name) {
                 c2.SetName(name.Text())
             })
-            const gain = DialogsSpinRow(g, i18n.Tr("Gain"), -48.0, 24.0, 0.5, c.GainDb(), 1, .Some("dB"), .None)
+            const gain = DialogsSpinRow(g, i18n.TrIn("singularity-wave", "Gain"), -48.0, 24.0, 0.5, c.GainDb(), 1, .Some("dB"), .None)
             const c3 = c.Clone()
             const owner = self.Clone()
             discard gain.OnValueChanged(fn() void capture($c3, gain, $owner) {
                 c3.SetGainDb(gain.GetValue())
-                owner.Win().SessionPage().Edited(i18n.Tr("Clip Gain"))
+                owner.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Clip Gain"))
             })
-            const fi = DialogsSpinRow(g, i18n.Tr("Fade In"), 0.0, 600.0, 0.05, values.RealOfI64(c.FadeIn()) / f64.From(s.Rate()), 2, .Some("s"), .None)
+            const fi = DialogsSpinRow(g, i18n.TrIn("singularity-wave", "Fade In"), 0.0, 600.0, 0.05, values.RealOfI64(c.FadeIn()) / f64.From(s.Rate()), 2, .Some("s"), .None)
             const c4 = c.Clone()
             const s2 = s.Clone()
             const owner2 = self.Clone()
             discard fi.OnValueChanged(fn() void capture($c4, fi, $s2, $owner2) {
                 c4.SetFadeIn(values.LongOfF64(fi.GetValue() * f64.From(s2.Rate())))
-                owner2.Win().SessionPage().Edited(i18n.Tr("Clip Fade"))
+                owner2.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Clip Fade"))
             })
-            const curves = cells.TextsOf([i18n.Tr("Linear"), i18n.Tr("Logarithmic"), i18n.Tr("S-Curve"), i18n.Tr("Exponential")])
-            const fic = DialogsChoiceRow(g, i18n.Tr("Fade In Curve"), curves, c.FadeInCurve(), .None)
+            const curves = cells.TextsOf([i18n.TrIn("singularity-wave", "Linear"), i18n.TrIn("singularity-wave", "Logarithmic"), i18n.TrIn("singularity-wave", "S-Curve"), i18n.TrIn("singularity-wave", "Exponential")])
+            const fic = DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Fade In Curve"), curves, c.FadeInCurve(), .None)
             const c5 = c.Clone()
             const fic2 = fic.Clone()
             const owner3 = self.Clone()
             discard fic.OnNotify("index", fn() void capture($c5, $fic2, $owner3) {
                 c5.SetFadeInCurve(values.IntOfU32(fic2.Index()))
-                owner3.Win().SessionPage().Edited(i18n.Tr("Clip Fade"))
+                owner3.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Clip Fade"))
             })
-            const fo = DialogsSpinRow(g, i18n.Tr("Fade Out"), 0.0, 600.0, 0.05, values.RealOfI64(c.FadeOut()) / f64.From(s.Rate()), 2, .Some("s"), .None)
+            const fo = DialogsSpinRow(g, i18n.TrIn("singularity-wave", "Fade Out"), 0.0, 600.0, 0.05, values.RealOfI64(c.FadeOut()) / f64.From(s.Rate()), 2, .Some("s"), .None)
             const c6 = c.Clone()
             const s3 = s.Clone()
             const owner4 = self.Clone()
             discard fo.OnValueChanged(fn() void capture($c6, fo, $s3, $owner4) {
                 c6.SetFadeOut(values.LongOfF64(fo.GetValue() * f64.From(s3.Rate())))
-                owner4.Win().SessionPage().Edited(i18n.Tr("Clip Fade"))
+                owner4.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Clip Fade"))
             })
-            const foc = DialogsChoiceRow(g, i18n.Tr("Fade Out Curve"), curves, c.FadeOutCurve(), .None)
+            const foc = DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Fade Out Curve"), curves, c.FadeOutCurve(), .None)
             const c7 = c.Clone()
             const foc2 = foc.Clone()
             const owner5 = self.Clone()
             discard foc.OnNotify("index", fn() void capture($c7, $foc2, $owner5) {
                 c7.SetFadeOutCurve(values.IntOfU32(foc2.Index()))
-                owner5.Win().SessionPage().Edited(i18n.Tr("Clip Fade"))
+                owner5.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Clip Fade"))
             })
             self.Body().Append(g.AsWidget())
-            const tg = sinty.NewDescribedPreferencesGroup(i18n.Tr("Time and Pitch"), i18n.Tr("Phase vocoder rendering, the source file is not changed"))
-            const stretch = DialogsSpinRow(tg, i18n.Tr("Length"), 25.0, 400.0, 1.0, c.Stretch() * 100.0, 0, .Some("%"), .None)
-            const pitch = DialogsSpinRow(tg, i18n.Tr("Pitch"), -24.0, 24.0, 0.5, c.Pitch(), 1, .Some(i18n.Tr("st")), .None)
+            const tg = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-wave", "Time and Pitch"), i18n.TrIn("singularity-wave", "Phase vocoder rendering, the source file is not changed"))
+            const stretch = DialogsSpinRow(tg, i18n.TrIn("singularity-wave", "Length"), 25.0, 400.0, 1.0, c.Stretch() * 100.0, 0, .Some("%"), .None)
+            const pitch = DialogsSpinRow(tg, i18n.TrIn("singularity-wave", "Pitch"), -24.0, 24.0, 0.5, c.Pitch(), 1, .Some(i18n.TrIn("singularity-wave", "st")), .None)
             const c8 = c.Clone()
             const owner6 = self.Clone()
-            discard DialogsButtonRow(tg, i18n.Tr("Apply Time and Pitch"), .None, i18n.Tr("Render"), NewConfirmedFunc(fn() void capture($c8, stretch, pitch, $owner6) {
+            discard DialogsButtonRow(tg, i18n.TrIn("singularity-wave", "Apply Time and Pitch"), .None, i18n.TrIn("singularity-wave", "Render"), NewConfirmedFunc(fn() void capture($c8, stretch, pitch, $owner6) {
                 const old = c8.Stretch()
                 c8.SetStretch(stretch.GetValue() / 100.0)
                 c8.SetLength(values.LongOfF64(values.RealOfI64(c8.Length()) / old * c8.Stretch()))
@@ -118,27 +118,27 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
                 }
                 match failure {
                     Some(e): {
-                        owner6.Win().ShowError(i18n.Tr("Can't Render"), e.Message)
+                        owner6.Win().ShowError(i18n.TrIn("singularity-wave", "Can't Render"), e.Message)
                     }
                     None: {}
                 }
-                owner6.Win().SessionPage().Edited(i18n.Tr("Stretch Clip"))
+                owner6.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Stretch Clip"))
             }), false)
             self.Body().Append(tg.AsWidget())
             if c.Takes().Size() > 0 {
-                const takes = sinty.NewPreferencesGroup(i18n.Tr("Takes"))
+                const takes = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Takes"))
                 var i = 0
                 while i < c.Takes().Size() {
                     const idx = i
-                    const row = sinty.NewActionRow(c.Takes().At(i).Name, cells.OrEmpty(.Some(i18n.Tr("In use")) if i == c.ActiveTake() else .None))
-                    const useValue = sit.NewButtonWithLabel(i18n.Tr("Use"))
+                    const row = sinty.NewActionRow(c.Takes().At(i).Name, cells.OrEmpty(.Some(i18n.TrIn("singularity-wave", "In use")) if i == c.ActiveTake() else .None))
+                    const useValue = sit.NewButtonWithLabel(i18n.TrIn("singularity-wave", "Use"))
                     useValue.SetValign(sit.Align.Center)
                     useValue.SetSensitive(i != c.ActiveTake())
                     const c9 = c.Clone()
                     const owner7 = self.Clone()
                     discard useValue.OnClicked(fn() void capture($c9, idx, $owner7) {
                         c9.UseTake(idx)
-                        owner7.Win().SessionPage().Edited(i18n.Tr("Choose Take"))
+                        owner7.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Choose Take"))
                         owner7.Refresh()
                     })
                     row.AddSuffix(useValue)
@@ -149,13 +149,13 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
             }
         }
         if !t.IsNull() {
-            const g = sinty.NewPreferencesGroup(i18n.Tr("Track"))
-            const name = DialogsEntryRow(g, i18n.Tr("Name"), t.Name())
+            const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Track"))
+            const name = DialogsEntryRow(g, i18n.TrIn("singularity-wave", "Name"), t.Name())
             const t2 = t.Clone()
             const owner = self.Clone()
             discard name.OnEntryActivated(fn() void capture($t2, name, $owner) {
                 t2.SetName(name.Text())
-                owner.Win().SessionPage().Edited(i18n.Tr("Rename Track"))
+                owner.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Rename Track"))
                 owner.Win().SessionPage().Rebuild()
             })
             if t.Kind() == wave.TrackKind.Audio {
@@ -168,14 +168,14 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
                         active = i
                     }
                 }
-                const input = DialogsChoiceRow(g, i18n.Tr("Input"), labels, active, .None)
+                const input = DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Input"), labels, active, .None)
                 const t3 = t.Clone()
                 const devs2 = devs.Clone()
                 const input2 = input.Clone()
                 discard input.OnNotify("index", fn() void capture($t3, $devs2, $input2) {
                     t3.SetInput(devs2.At(values.IntOfU32(input2.Index())).Id())
                 })
-                const ch = DialogsChoiceRow(g, i18n.Tr("Channels"), cells.TextsOf([i18n.Tr("Mono"), i18n.Tr("Stereo"), "5.1"]), 0 if t.Channels() == 1 else (2 if t.Channels() == 6 else 1), .None)
+                const ch = DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Channels"), cells.TextsOf([i18n.TrIn("singularity-wave", "Mono"), i18n.TrIn("singularity-wave", "Stereo"), "5.1"]), 0 if t.Channels() == 1 else (2 if t.Channels() == 6 else 1), .None)
                 const t4 = t.Clone()
                 const ch2 = ch.Clone()
                 const s2 = s.Clone()
@@ -184,10 +184,10 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
                     const counts = cells.IntsOf([1, 2, 6])
                     t4.SetChannels(counts.At(values.IntOfU32(ch2.Index())))
                     t4.Rack.Configure(s2.Rate(), t4.Channels())
-                    owner2.Win().SessionPage().Edited(i18n.Tr("Track Channels"))
+                    owner2.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Track Channels"))
                     owner2.Win().SessionPage().Rebuild()
                 })
-                const roles = cells.TextsOf([i18n.Tr("None"), i18n.Tr("Dialogue"), i18n.Tr("Music"), i18n.Tr("Sound Effects"), i18n.Tr("Ambience")])
+                const roles = cells.TextsOf([i18n.TrIn("singularity-wave", "None"), i18n.TrIn("singularity-wave", "Dialogue"), i18n.TrIn("singularity-wave", "Music"), i18n.TrIn("singularity-wave", "Sound Effects"), i18n.TrIn("singularity-wave", "Ambience")])
                 const roleIds = cells.TextsOf(["", "dialogue", "music", "sfx", "ambience"])
                 var ri = 0
                 for i in range(0, roleIds.Size(), 1) {
@@ -195,7 +195,7 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
                         ri = i
                     }
                 }
-                const role = DialogsChoiceRow(g, i18n.Tr("Role"), roles, ri, .None)
+                const role = DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Role"), roles, ri, .None)
                 const t5 = t.Clone()
                 const roleIds2 = roleIds.Clone()
                 const role2 = role.Clone()
@@ -205,14 +205,14 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
                     if t5.Role() == "music" {
                         t5.SetDuck(true)
                     }
-                    owner3.Win().SessionPage().Edited(i18n.Tr("Track Role"))
+                    owner3.Win().SessionPage().Edited(i18n.TrIn("singularity-wave", "Track Role"))
                 })
-                const duck = DialogsSwitchRow(g, i18n.Tr("Duck Under Speech"), t.Duck(), .Some(i18n.Tr("Lowered while dialogue tracks are speaking")))
+                const duck = DialogsSwitchRow(g, i18n.TrIn("singularity-wave", "Duck Under Speech"), t.Duck(), .Some(i18n.TrIn("singularity-wave", "Lowered while dialogue tracks are speaking")))
                 const t6 = t.Clone()
                 discard duck.OnNotify("active", fn() void capture($t6, duck) {
                     t6.SetDuck(duck.GetActive())
                 })
-                const depth = DialogsSpinRow(g, i18n.Tr("Ducking Depth"), -40.0, 0.0, 1.0, t.DuckDb(), 0, .Some("dB"), .None)
+                const depth = DialogsSpinRow(g, i18n.TrIn("singularity-wave", "Ducking Depth"), -40.0, 0.0, 1.0, t.DuckDb(), 0, .Some("dB"), .None)
                 const t7 = t.Clone()
                 discard depth.OnValueChanged(fn() void capture($t7, depth) {
                     t7.SetDuckDb(depth.GetValue())
@@ -220,11 +220,11 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
             }
             self.Body().Append(g.AsWidget())
             if t.Sends().Size() > 0 {
-                const sg = sinty.NewPreferencesGroup(i18n.Tr("Sends"))
+                const sg = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Sends"))
                 for send in t.Sends().Items() {
                     const b = s.FindTrack(send.Bus)
                     const sn = send.Clone()
-                    const row = sinty.NewSwitchRow(b.Name() if !b.IsNull() else "?", i18n.Tr("Before the fader"), send.PreFader)
+                    const row = sinty.NewSwitchRow(b.Name() if !b.IsNull() else "?", i18n.TrIn("singularity-wave", "Before the fader"), send.PreFader)
                     const sn2 = sn.Clone()
                     discard row.Switch.OnNotify("active", fn() void capture($sn2, row) {
                         sn2.PreFader = row.Switch.GetActive()
@@ -234,8 +234,8 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
                 self.Body().Append(sg.AsWidget())
             }
         }
-        const sess = sinty.NewPreferencesGroup(i18n.Tr("Session"))
-        const tempo = DialogsSpinRow(sess, i18n.Tr("Tempo"), 30.0, 300.0, 1.0, s.Tempo(), 0, .Some(i18n.Tr("BPM")), .None)
+        const sess = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Session"))
+        const tempo = DialogsSpinRow(sess, i18n.TrIn("singularity-wave", "Tempo"), 30.0, 300.0, 1.0, s.Tempo(), 0, .Some(i18n.TrIn("singularity-wave", "BPM")), .None)
         const s2 = s.Clone()
         const owner = self.Clone()
         discard tempo.OnValueChanged(fn() void capture($s2, tempo, $owner) {
@@ -243,12 +243,12 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
             owner.Win().SessionPage().SyncTempo()
             owner.Win().SessionPage().QueueDrawAll()
         })
-        const beats = DialogsSpinRow(sess, i18n.Tr("Beats per Bar"), 1.0, 12.0, 1.0, f64.From(s.BeatsPerBar()), 0, .None, .None)
+        const beats = DialogsSpinRow(sess, i18n.TrIn("singularity-wave", "Beats per Bar"), 1.0, 12.0, 1.0, f64.From(s.BeatsPerBar()), 0, .None, .None)
         const s3 = s.Clone()
         discard beats.OnValueChanged(fn() void capture($s3, beats) {
             s3.SetBeatsPerBar(values.IntOfF64(beats.GetValue()))
         })
-        const metro = DialogsSwitchRow(sess, i18n.Tr("Metronome"), s.Metronome(), .Some(i18n.Tr("Clicks while playing and recording, never exported")))
+        const metro = DialogsSwitchRow(sess, i18n.TrIn("singularity-wave", "Metronome"), s.Metronome(), .Some(i18n.TrIn("singularity-wave", "Clicks while playing and recording, never exported")))
         const s4 = s.Clone()
         const owner2 = self.Clone()
         discard metro.OnNotify("active", fn() void capture($s4, metro, $owner2) {
@@ -385,25 +385,25 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
         role = .Some(strings.Copy(result5))
         const rack = outcome.Clone()
         if rack.IsNull() {
-            self.Body().Append(sinty.InspectorEmptyState("audio-headphones", i18n.Tr("Select a Clip"), i18n.Tr("Choose a clip to tag it as dialogue, music, effects or ambience and get simple controls.")))
+            self.Body().Append(sinty.InspectorEmptyState("audio-headphones", i18n.TrIn("singularity-wave", "Select a Clip"), i18n.TrIn("singularity-wave", "Choose a clip to tag it as dialogue, music, effects or ambience and get simple controls.")))
             return
         }
         const ids = cells.TextsOf(["dialogue", "music", "sfx", "ambience"])
-        const names = cells.TextsOf([i18n.Tr("Dialogue"), i18n.Tr("Music"), i18n.Tr("Effects"), i18n.Tr("Ambience")])
+        const names = cells.TextsOf([i18n.TrIn("singularity-wave", "Dialogue"), i18n.TrIn("singularity-wave", "Music"), i18n.TrIn("singularity-wave", "Effects"), i18n.TrIn("singularity-wave", "Ambience")])
         var current = -1
         for i in range(0, ids.Size(), 1) {
             if cells.IsText(role, ids.At(i)) {
                 current = i
             }
         }
-        const g = sinty.NewDescribedPreferencesGroup(cells.OrEmpty(label), i18n.Tr("Tag the audio to get simple controls for it"))
-        const detect = sit.NewButtonWithLabel(i18n.Tr("Detect"))
+        const g = sinty.NewDescribedPreferencesGroup(cells.OrEmpty(label), i18n.TrIn("singularity-wave", "Tag the audio to get simple controls for it"))
+        const detect = sit.NewButtonWithLabel(i18n.TrIn("singularity-wave", "Detect"))
         detect.SetValign(sit.Align.Center)
-        detect.SetTooltipText(i18n.Tr("Detect Automatically"))
+        detect.SetTooltipText(i18n.TrIn("singularity-wave", "Detect Automatically"))
         g.AddHeaderSuffix(detect)
-        const typeValue = DialogsChoiceRow(g, i18n.Tr("Audio Type"), names, 0 if current < 0 else current, .None)
+        const typeValue = DialogsChoiceRow(g, i18n.TrIn("singularity-wave", "Audio Type"), names, 0 if current < 0 else current, .None)
         if current < 0 {
-            typeValue.base().SetCurrentValue(i18n.Tr("Not Set"))
+            typeValue.base().SetCurrentValue(i18n.TrIn("singularity-wave", "Not Set"))
         }
         self.Body().Append(g.AsWidget())
         const controls = sit.NewBox(sit.Orientation.Vertical, 12)
@@ -432,7 +432,7 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
                     typeValue3.SetIndex(values.UintOfI32(i))
                 }
             }
-            owner2.Win().Toast(i18n.Fill2(i18n.Tr("Looks like %s (%.0f%% sure)"), values.Down(r.Label()), values.Fixed(values.Single(scores.At(r.Value()) * 100.0), 0)))
+            owner2.Win().Toast(i18n.Fill2(i18n.TrIn("singularity-wave", "Looks like %s (%.0f%% sure)"), values.Down(r.Label()), values.Fixed(values.Single(scores.At(r.Value()) * 100.0), 0)))
         })
         if !cells.IsText(role, "") {
             self.BuildControls(controls, rack, cells.OrEmpty(role))
@@ -476,24 +476,24 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
         const g = sinty.NewPreferencesGroup(wave.SoundRoleFrom(role).Label())
         if role == "dialogue" {
             const rack2 = rack.Clone()
-            discard self.Slider(g, i18n.Tr("Reduce Noise"), 0.0, NewValueFunc(fn(v f64) void capture($rack2) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Reduce Noise"), 0.0, NewValueFunc(fn(v f64) void capture($rack2) {
                 wave.SetNoiseAmount(rack2, v)
             }))
             const rack3 = rack.Clone()
-            discard self.Slider(g, i18n.Tr("Reduce Rumble"), 0.0, NewValueFunc(fn(v f64) void capture($rack3) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Reduce Rumble"), 0.0, NewValueFunc(fn(v f64) void capture($rack3) {
                 wave.SetRumbleAmount(rack3, v)
             }))
             const rack4 = rack.Clone()
-            discard self.Slider(g, i18n.Tr("Clarity"), 0.0, NewValueFunc(fn(v f64) void capture($rack4) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Clarity"), 0.0, NewValueFunc(fn(v f64) void capture($rack4) {
                 wave.SetClarityAmount(rack4, v)
             }))
-            const lev = DialogsSwitchRow(g, i18n.Tr("Even Out the Level"), false, .Some(i18n.Tr("Gentle compression for steady speech")))
+            const lev = DialogsSwitchRow(g, i18n.TrIn("singularity-wave", "Even Out the Level"), false, .Some(i18n.TrIn("singularity-wave", "Gentle compression for steady speech")))
             const rack5 = rack.Clone()
             discard lev.OnNotify("active", fn() void capture($rack5, lev) {
                 wave.SetLeveler(rack5, lev.GetActive())
             })
             const owner = self.Clone()
-            discard DialogsButtonRow(g, i18n.Tr("Podcast Loudness"), .Some(i18n.Tr("Matches -16 LUFS")), i18n.Tr("Match"), NewConfirmedFunc(fn() void capture($owner) {
+            discard DialogsButtonRow(g, i18n.TrIn("singularity-wave", "Podcast Loudness"), .Some(i18n.TrIn("singularity-wave", "Matches -16 LUFS")), i18n.TrIn("singularity-wave", "Match"), NewConfirmedFunc(fn() void capture($owner) {
                 const c = owner.Win().SessionPage().SelectedClip()
                 if !c.IsNull() && !owner.Win().Session().IsNull() {
                     wave.MatchClips(owner.Win().Session(), owner.Single(c), -16.0)
@@ -506,7 +506,7 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
             }), false)
         }
         if role == "music" {
-            const duck = DialogsSwitchRow(g, i18n.Tr("Duck Under Dialogue"), true, .Some(i18n.Tr("Lowers the music while someone speaks")))
+            const duck = DialogsSwitchRow(g, i18n.TrIn("singularity-wave", "Duck Under Dialogue"), true, .Some(i18n.TrIn("singularity-wave", "Lowers the music while someone speaks")))
             const owner = self.Clone()
             discard duck.OnNotify("active", fn() void capture($owner, duck) {
                 const t = owner.Win().SessionPage().SelectedTrack()
@@ -515,42 +515,42 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
                 }
             })
             const owner2 = self.Clone()
-            discard self.Slider(g, i18n.Tr("Ducking Depth"), 0.4, NewValueFunc(fn(v f64) void capture($owner2) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Ducking Depth"), 0.4, NewValueFunc(fn(v f64) void capture($owner2) {
                 const t = owner2.Win().SessionPage().SelectedTrack()
                 if !t.IsNull() {
                     t.SetDuckDb(-6.0 - v * 24.0)
                 }
             }))
             const owner3 = self.Clone()
-            discard DialogsButtonRow(g, i18n.Tr("Automatic Ducking"), .Some(i18n.Tr("Writes volume automation now")), i18n.Tr("Duck"), NewConfirmedFunc(fn() void capture($owner3) {
+            discard DialogsButtonRow(g, i18n.TrIn("singularity-wave", "Automatic Ducking"), .Some(i18n.TrIn("singularity-wave", "Writes volume automation now")), i18n.TrIn("singularity-wave", "Duck"), NewConfirmedFunc(fn() void capture($owner3) {
                 const t = owner3.Win().SessionPage().SelectedTrack()
                 if !t.IsNull() && !owner3.Win().Session().IsNull() {
                     const n = wave.ApplyDucking(owner3.Win().Session(), t, t.DuckDb(), 250.0, 500.0)
-                    owner3.Win().Toast(i18n.Fill1(i18n.Tr("Music ducked under %d speech passages"), format.I32(n)))
+                    owner3.Win().Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Music ducked under %d speech passages"), format.I32(n)))
                     owner3.Win().SessionPage().ToggleLanes(t, true)
                 }
             }), false)
         }
         if role == "sfx" {
             const rack2 = rack.Clone()
-            discard self.Slider(g, i18n.Tr("Reverb"), 0.0, NewValueFunc(fn(v f64) void capture($rack2) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Reverb"), 0.0, NewValueFunc(fn(v f64) void capture($rack2) {
                 wave.SetReverbAmount(rack2, v)
             }))
             const rack3 = rack.Clone()
-            discard self.Slider(g, i18n.Tr("Stereo Width"), 0.5, NewValueFunc(fn(v f64) void capture($rack3) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Stereo Width"), 0.5, NewValueFunc(fn(v f64) void capture($rack3) {
                 wave.SetStereoWidth(rack3, v * 2.0)
             }))
         }
         if role != "dialogue" && role != "music" && role != "sfx" {
             const rack2 = rack.Clone()
-            discard self.Slider(g, i18n.Tr("Reverb"), 0.0, NewValueFunc(fn(v f64) void capture($rack2) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Reverb"), 0.0, NewValueFunc(fn(v f64) void capture($rack2) {
                 wave.SetReverbAmount(rack2, v)
             }))
             const rack3 = rack.Clone()
-            discard self.Slider(g, i18n.Tr("Stereo Width"), 0.5, NewValueFunc(fn(v f64) void capture($rack3) {
+            discard self.Slider(g, i18n.TrIn("singularity-wave", "Stereo Width"), 0.5, NewValueFunc(fn(v f64) void capture($rack3) {
                 wave.SetStereoWidth(rack3, v * 2.0)
             }))
-            const duck2 = DialogsSwitchRow(g, i18n.Tr("Duck Under Dialogue"), false, .None)
+            const duck2 = DialogsSwitchRow(g, i18n.TrIn("singularity-wave", "Duck Under Dialogue"), false, .None)
             const owner = self.Clone()
             discard duck2.OnNotify("active", fn() void capture($owner, duck2) {
                 const t = owner.Win().SessionPage().SelectedTrack()
@@ -725,14 +725,14 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
         if src.IsNull() return
         const tr = wave.NewTranscriber()
         if tr.Backend().IsNull() {
-            self.SetStatus(i18n.Tr("No speech engine is available. Install the dictation models from Settings, or set a command in the [Transcription] section of singularity/wave.conf."))
+            self.SetStatus(i18n.TrIn("singularity-wave", "No speech engine is available. Install the dictation models from Settings, or set a command in the [Transcription] section of singularity/wave.conf."))
             return
         }
         self.Run().SetSensitive(false)
-        self.SetStatus(i18n.Tr("Listening…"))
+        self.SetStatus(i18n.TrIn("singularity-wave", "Listening…"))
         const owner = self.Clone()
         discard tr.OnProgress(fn(f f64) void capture($owner) {
-            owner.SetStatus(i18n.Fill1(i18n.Tr("Transcribing, %.0f%%"), values.Fixed(f * 100.0, 0)))
+            owner.SetStatus(i18n.Fill1(i18n.TrIn("singularity-wave", "Transcribing, %.0f%%"), values.Fixed(f * 100.0, 0)))
         })
         self.SetCancel(streams.NewCancellable())
         var failure Option<values.Fault> = .None
@@ -756,7 +756,7 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
                     self.Win().Session().SetTranscript(self.Transcript().ToJson())
                 }
             }
-            self.SetStatus(i18n.Fill1(i18n.TrN("%d word", "%d words", self.Transcript().Words.Size()), format.I32(self.Transcript().Words.Size())))
+            self.SetStatus(i18n.Fill1(i18n.TrNIn("singularity-wave", "%d word", "%d words", self.Transcript().Words.Size()), format.I32(self.Transcript().Words.Size())))
             self.Fill()
             break
         }
@@ -783,7 +783,7 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
             }
         }
         self.Win().AfterEdit()
-        self.Win().Toast(i18n.Fill1(i18n.TrN("%d cut made", "%d cuts made", n), format.I32(n)))
+        self.Win().Toast(i18n.Fill1(i18n.TrNIn("singularity-wave", "%d cut made", "%d cuts made", n), format.I32(n)))
         self.Fill()
     }
 
@@ -791,13 +791,13 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
         const found = self.Transcript()
         const t = found.Clone() if !found.IsNull() else self.Win().CurrentTranscript()
         if t.IsNull() {
-            self.Win().Toast(i18n.Tr("Transcribe the audio first"))
+            self.Win().Toast(i18n.TrIn("singularity-wave", "Transcribe the audio first"))
             return
         }
         const owner = self.Clone()
         const t2 = t.Clone()
         fibers.Start(fn() void capture($owner, $t2) {
-            const outcome = DialogsSave(owner.Win().base().Window, i18n.Tr("Export Subtitles"), "transcript.srt", i18n.Tr("Subtitles"), cells.TextsOf(["srt"]))
+            const outcome = DialogsSave(owner.Win().base().Window, i18n.TrIn("singularity-wave", "Export Subtitles"), "transcript.srt", i18n.TrIn("singularity-wave", "Subtitles"), cells.TextsOf(["srt"]))
             const f = outcome.Clone()
             if f.IsNull() return
             var failure Option<values.Fault> = .None
@@ -807,12 +807,12 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
                     break
                 }
                 discard done
-                owner.Win().Toast(i18n.Tr("Subtitles exported"))
+                owner.Win().Toast(i18n.TrIn("singularity-wave", "Subtitles exported"))
                 break
             }
             match failure {
                 Some(e): {
-                    owner.Win().ShowError(i18n.Tr("Can't Export"), e.Message)
+                    owner.Win().ShowError(i18n.TrIn("singularity-wave", "Can't Export"), e.Message)
                 }
                 None: {}
             }
@@ -847,8 +847,8 @@ fn NewTranscriptPanel(win WaveWindow) TranscriptPanel {
     made.base().SetOrientation(sit.Orientation.Vertical)
     made.base().SetSpacing(12)
     made.SetWin(win.Clone())
-    const g = sinty.NewPreferencesGroup(i18n.Tr("Speech to Text"))
-    made.SetRun(sit.NewButtonWithLabel(i18n.Tr("Transcribe")))
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Speech to Text"))
+    made.SetRun(sit.NewButtonWithLabel(i18n.TrIn("singularity-wave", "Transcribe")))
     made.Run().SetValign(sit.Align.Center)
     made.Run().AddCssClass("suggested-action")
     const owner = made.Clone()
@@ -859,13 +859,13 @@ fn NewTranscriptPanel(win WaveWindow) TranscriptPanel {
         })
     })
     g.AddHeaderSuffix(made.Run())
-    g.SetDescription(i18n.Tr("Speech is turned into text on this computer with the desktop dictation engine. Click words to strike them out, then cut them from the audio."))
+    g.SetDescription(i18n.TrIn("singularity-wave", "Speech is turned into text on this computer with the desktop dictation engine. Click words to strike them out, then cut them from the audio."))
     made.base().Append(g.AsWidget())
     made.SetStatusGroup(g)
-    made.SetWordsGroup(sinty.NewPreferencesGroup(i18n.Tr("Words")))
-    made.SetApply(sit.NewButtonWithLabel(i18n.Tr("Cut Struck Words")))
+    made.SetWordsGroup(sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Words")))
+    made.SetApply(sit.NewButtonWithLabel(i18n.TrIn("singularity-wave", "Cut Struck Words")))
     made.Apply().SetValign(sit.Align.Center)
-    made.Apply().SetTooltipText(i18n.Tr("Cut Struck Words from the Audio"))
+    made.Apply().SetTooltipText(i18n.TrIn("singularity-wave", "Cut Struck Words from the Audio"))
     const owner2 = made.Clone()
     discard made.Apply().OnClicked(fn() void capture($owner2) {
         owner2.ApplyCuts()
@@ -1005,7 +1005,7 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
     fn Open(self, uri String) void {
         self.cell.Edit(fn(&data videoPanelData) void { data.player = .None })
         const made = newVideoPlayer(uri) else {
-            self.Info().SetSubtitle(i18n.Tr("Video playback is not available on this system"))
+            self.Info().SetSubtitle(i18n.TrIn("singularity-wave", "Video playback is not available on this system"))
             return
         }
         self.Picture().SetPaintable(made.output.Paintable)
@@ -1042,9 +1042,9 @@ fn NewVideoPanel(win WaveWindow) VideoPanel {
     made.base().SetOrientation(sit.Orientation.Vertical)
     made.base().SetSpacing(12)
     made.SetWin(win.Clone())
-    made.SetEmpty(sinty.InspectorEmptyState("video-x-generic", i18n.Tr("No Video Reference"), i18n.Tr("Add a video reference from Add Track in a multitrack session; it follows the playhead.")))
+    made.SetEmpty(sinty.InspectorEmptyState("video-x-generic", i18n.TrIn("singularity-wave", "No Video Reference"), i18n.TrIn("singularity-wave", "Add a video reference from Add Track in a multitrack session; it follows the playhead.")))
     made.base().Append(made.Empty())
-    made.SetGroup(sinty.NewPreferencesGroup(i18n.Tr("Video Reference")))
+    made.SetGroup(sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Video Reference")))
     made.SetPicture(sit.NewPicture())
     made.Picture().SetSizeRequest(200, 160)
     made.Picture().SetContentFit(sit.ContentFit.Contain)
@@ -1053,7 +1053,7 @@ fn NewVideoPanel(win WaveWindow) VideoPanel {
     made.Picture().SetMarginStart(8)
     made.Picture().SetMarginEnd(8)
     made.Group().AddRow(made.Picture())
-    made.SetInfo(sinty.NewActionRow(i18n.Tr("Frame"), ""))
+    made.SetInfo(sinty.NewActionRow(i18n.TrIn("singularity-wave", "Frame"), ""))
     made.Group().AddRow(made.Info().AsWidget())
     made.base().Append(made.Group().AsWidget())
     made.Group().Root.SetVisible(false)

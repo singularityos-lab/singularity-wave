@@ -19,7 +19,7 @@ struct ParamValue {
 }
 
 fn Amplify(doc Document, a i64, b i64, db f64) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Amplify"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(db) {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Amplify"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(db) {
         discard rate
         ApplyGain(&buf, frames * wide(channels), db)
         .Ok
@@ -27,7 +27,7 @@ fn Amplify(doc Document, a i64, b i64, db f64) Result<void, Fault> {
 }
 
 fn NormalizePeakOf(doc Document, a i64, b i64, target f64, perChannel bool) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Normalize"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(target, perChannel) {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Normalize"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(target, perChannel) {
         discard rate
         NormalizePeak(&buf, frames, channels, target, perChannel)
         .Ok
@@ -35,14 +35,14 @@ fn NormalizePeakOf(doc Document, a i64, b i64, target f64, perChannel bool) Resu
 }
 
 fn MatchLoudness(doc Document, a i64, b i64, lufs f64, ceiling f64) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Match Loudness"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(lufs, ceiling) {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Match Loudness"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(lufs, ceiling) {
         NormalizeLoudness(&buf, frames, channels, rate, lufs, ceiling)
         .Ok
     })
 }
 
 fn Invert(doc Document, a i64, b i64) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Invert"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Invert"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
         discard rate
         var index i64 = 0
         while index < frames * wide(channels) {
@@ -54,7 +54,7 @@ fn Invert(doc Document, a i64, b i64) Result<void, Fault> {
 }
 
 fn Reverse(doc Document, a i64, b i64) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Reverse"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Reverse"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
         discard rate
         const lanes = wide(channels)
         var first i64 = 0
@@ -75,7 +75,7 @@ fn Reverse(doc Document, a i64, b i64) Result<void, Fault> {
 }
 
 fn Fade(doc Document, a i64, b i64, fadeIn bool, curve i32) Result<void, Fault> {
-    const label = i18n.Tr("Fade In") if fadeIn else i18n.Tr("Fade Out")
+    const label = i18n.TrIn("singularity-wave", "Fade In") if fadeIn else i18n.TrIn("singularity-wave", "Fade Out")
     doc.Process(a, b, label, fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(fadeIn, curve) {
         discard rate
         ApplyFade(&buf, frames, channels, fadeIn, curve)
@@ -84,7 +84,7 @@ fn Fade(doc Document, a i64, b i64, fadeIn bool, curve i32) Result<void, Fault> 
 }
 
 fn RemoveDc(doc Document, a i64, b i64) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Remove DC Offset"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Remove DC Offset"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> {
         discard rate
         const lanes = wide(channels)
         var channel i64 = 0
@@ -122,7 +122,7 @@ fn ApplyEffect(doc Document, a i64, b i64, effect Effect) Result<void, Fault> {
 }
 
 fn ApplyRack(doc Document, a i64, b i64, rack EffectRack) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Apply Effects"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(rack) {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Apply Effects"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(rack) {
         const copy = rack.Copy()
         copy.Configure(rate, channels)
         copy.ProcessAll(&buf, frames)
@@ -132,8 +132,8 @@ fn ApplyRack(doc Document, a i64, b i64, rack EffectRack) Result<void, Fault> {
 
 fn ReduceNoise(doc Document, a i64, b i64, reduction f64, sensitivity f64, smoothing f64) Result<void, Fault> {
     const noise = doc.Noise.Clone()
-    if !noise.Ready() return .Err(FaultOf(i18n.Tr("Capture a noise print first")))
-    doc.Process(a, b, i18n.Tr("Noise Reduction"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(noise, reduction, sensitivity, smoothing) {
+    if !noise.Ready() return .Err(FaultOf(i18n.TrIn("singularity-wave", "Capture a noise print first")))
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Noise Reduction"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(noise, reduction, sensitivity, smoothing) {
         discard rate
         noise.Reduce(&buf, frames, channels, reduction, sensitivity, smoothing)
         .Ok
@@ -160,7 +160,7 @@ fn Restore(doc Document, a i64, b i64, kind String, values col.Vec<ParamValue>) 
 }
 
 fn EnhanceSpeech(doc Document, a i64, b i64, amount f64) Result<void, Fault> {
-    doc.Process(a, b, i18n.Tr("Enhance Speech"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(amount) {
+    doc.Process(a, b, i18n.TrIn("singularity-wave", "Enhance Speech"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(amount) {
         RunSpeechChain(&buf, frames, channels, rate, amount)
         .Ok
     })
@@ -175,7 +175,7 @@ fn TimeStretch(doc Document, a i64, b i64, ratio f64, semitones f64) Result<void
     }
     const buffer = doc.Read(first, last - first)
     const made = Stretched(buffer, last - first, doc.Channels(), doc.Rate(), ratio, semitones)
-    const label = i18n.Tr("Stretch") if ratio != 1.0 else i18n.Tr("Change Pitch")
+    const label = i18n.TrIn("singularity-wave", "Stretch") if ratio != 1.0 else i18n.TrIn("singularity-wave", "Change Pitch")
     doc.ProcessReplace(first, last, label, made.Data, made.Frames)
 }
 
@@ -187,9 +187,9 @@ fn EditSpectrum(doc Document, start i64, mask Samples, columns i32, bins i32, si
     const a = maxWide(0, start - wide(size))
     const b = minWide(doc.Length(), start + wide(columns) * wide(hop) + wide(size) * 2)
     const label = match mode {
-        Heal: i18n.Tr("Spectral Repair")
-        Amplify: i18n.Tr("Spectral Boost")
-        Attenuate: i18n.Tr("Spectral Attenuate")
+        Heal: i18n.TrIn("singularity-wave", "Spectral Repair")
+        Amplify: i18n.TrIn("singularity-wave", "Spectral Boost")
+        Attenuate: i18n.TrIn("singularity-wave", "Spectral Attenuate")
     }
     const code = match mode {
         Attenuate: 0
@@ -210,7 +210,7 @@ fn SpotHeal(doc Document, a i64, b i64, low f64, high f64) Result<i32, Fault> {
     const pad = wide(doc.Rate() / 2)
     const first = maxWide(0, a - pad)
     const last = minWide(doc.Length(), b + pad)
-    const outcome = doc.Process(first, last, i18n.Tr("Spot Healing"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(&healed, a, b, first, low, high) {
+    const outcome = doc.Process(first, last, i18n.TrIn("singularity-wave", "Spot Healing"), fn(&buf Samples, frames i64, channels i32, rate i32) Result<void, Fault> capture(&healed, a, b, first, low, high) {
         // SAFETY: the buffer holds the frames.
         unsafe { healed = dspSpotHeal(buf.at(0), frames, channels, rate, a - first, b - first, narrow(low), narrow(high)) }
         .Ok
@@ -240,7 +240,7 @@ fn GenerateTone(doc Document, at i64, seconds f64, frequency f64, level f64) Res
     match SourceFromSamples(buffer, doc.Rate(), doc.Channels()) {
         Err(fault): .Err(fault)
         Ok(source): {
-            doc.Insert(at, oneSegment(SegmentOf(source, 0, count)), i18n.Tr("Generate Tone"))
+            doc.Insert(at, oneSegment(SegmentOf(source, 0, count)), i18n.TrIn("singularity-wave", "Generate Tone"))
             .Ok
         }
     }

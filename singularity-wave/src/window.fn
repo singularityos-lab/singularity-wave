@@ -7,15 +7,14 @@ import sinty.cells
 import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
-import sinty.media
+import sinty.media as gst
 import sinty.numeric
 import sinty.platform
 import sinty.samples
 import sinty.streams
 import sinty.values
-import sinty.wave
+import wave
 import sit
-import std.collections as plain
 import std.format
 import std.text as strings
 import texts
@@ -317,7 +316,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn PrepareMove(self) Result<bool, values.Fault> {
         if self.Recorder().Recording() {
-            return .Err(values.NewFault("Singularity.Migration.MigrationError.UNSUPPORTED", i18n.Tr("Stop recording before moving Wave")))
+            return .Err(values.NewFault("Singularity.Migration.MigrationError.UNSUPPORTED", i18n.TrIn("singularity-wave", "Stop recording before moving Wave")))
         }
         .Ok(true)
     }
@@ -562,25 +561,25 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn BuildWelcome(self) sit.WidgetRef {
         const wp = sinty.NewWelcomePage("dev.sinty.wave", "", "")
-        wp.SetTitle(i18n.Tr("Wave"))
-        wp.SetSubtitle(i18n.Tr("Record, edit, restore and mix audio"))
+        wp.SetTitle(i18n.TrIn("singularity-wave", "Wave"))
+        wp.SetSubtitle(i18n.TrIn("singularity-wave", "Record, edit, restore and mix audio"))
         const owner = self.Clone()
-        wp.AddAction("document-new", i18n.Tr("New Multitrack Session"), i18n.Tr("Tracks, clips, crossfades, buses, automation and a mixer"), fn() void capture($owner) {
+        wp.AddAction("document-new", i18n.TrIn("singularity-wave", "New Multitrack Session"), i18n.TrIn("singularity-wave", "Tracks, clips, crossfades, buses, automation and a mixer"), fn() void capture($owner) {
             owner.NewSession("session")
         })
         const owner2 = self.Clone()
-        wp.AddAction("audio-input-microphone", i18n.Tr("New Podcast"), i18n.Tr("Host and guest voices, music with automatic ducking, loudness for podcast apps"), fn() void capture($owner2) {
+        wp.AddAction("audio-input-microphone", i18n.TrIn("singularity-wave", "New Podcast"), i18n.TrIn("singularity-wave", "Host and guest voices, music with automatic ducking, loudness for podcast apps"), fn() void capture($owner2) {
             owner2.NewSession("podcast")
         })
         const owner3 = self.Clone()
-        wp.AddAction("media-record", i18n.Tr("Record Audio"), i18n.Tr("Record a new file from any input and edit it in the waveform editor"), fn() void capture($owner3) {
+        wp.AddAction("media-record", i18n.TrIn("singularity-wave", "Record Audio"), i18n.TrIn("singularity-wave", "Record a new file from any input and edit it in the waveform editor"), fn() void capture($owner3) {
             owner3.RecordNewFile()
         })
         const owner4 = self.Clone()
-        wp.AddAction("folder-open", i18n.Tr("Open"), i18n.Tr("WAV, BWF, FLAC, MP3, Ogg, Opus, AIFF, M4A, video files, Wave and Audition sessions"), fn() void capture($owner4) {
+        wp.AddAction("folder-open", i18n.TrIn("singularity-wave", "Open"), i18n.TrIn("singularity-wave", "WAV, BWF, FLAC, MP3, Ogg, Opus, AIFF, M4A, video files, Wave and Audition sessions"), fn() void capture($owner4) {
             owner4.ChooseOpen()
         })
-        self.SetRecentList(sinty.NewPreferencesGroup(i18n.Tr("Recent")))
+        self.SetRecentList(sinty.NewPreferencesGroup(i18n.TrIn("singularity-wave", "Recent")))
         sinty.ApplyTitlebarInset(self.RecentList().AsWidget())
         wp.SetExtraWidget(self.RecentList().AsWidget())
         return wp.AsWidget()
@@ -735,25 +734,25 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         })
         const owner2 = self.Clone()
         discard self.RackPanel().OnParamTouched(fn(value1 wave.Effect, value2 wave.EffectParam, value3 bool) void capture($owner2) { discard owner2.OnParamTouched(value1, value2, value3) })
-        self.Inspector().AddPage("effects", i18n.Tr("Effects"), "wave-effects-symbolic", self.RackPanel().base(), true)
+        self.Inspector().AddPage("effects", i18n.TrIn("singularity-wave", "Effects"), "wave-effects-symbolic", self.RackPanel().base(), true)
         self.SetPropertiesPanel(NewPropertiesPanel(self))
-        self.Inspector().AddPage("properties", i18n.Tr("Clip"), "document-properties-symbolic", self.PropertiesPanel().base(), true)
+        self.Inspector().AddPage("properties", i18n.TrIn("singularity-wave", "Clip"), "document-properties-symbolic", self.PropertiesPanel().base(), true)
         self.SetLoudnessPanel(NewLoudnessPanel(self))
-        self.Inspector().AddPage("loudness", i18n.Tr("Loudness"), "wave-loudness-symbolic", self.LoudnessPanel().base(), true)
+        self.Inspector().AddPage("loudness", i18n.TrIn("singularity-wave", "Loudness"), "wave-loudness-symbolic", self.LoudnessPanel().base(), true)
         self.SetMarkersPanel(NewMarkersPanel(self))
-        self.Inspector().AddPage("markers", i18n.Tr("Markers"), "bookmark-new-symbolic", self.MarkersPanel().base(), true)
+        self.Inspector().AddPage("markers", i18n.TrIn("singularity-wave", "Markers"), "bookmark-new-symbolic", self.MarkersPanel().base(), true)
         self.SetEssentialPanel(NewEssentialPanel(self))
-        self.Inspector().AddPage("sound", i18n.Tr("Essential Sound"), "audio-speakers-symbolic", self.EssentialPanel().base(), false)
+        self.Inspector().AddPage("sound", i18n.TrIn("singularity-wave", "Essential Sound"), "audio-speakers-symbolic", self.EssentialPanel().base(), false)
         self.SetAnalysisPanel(NewAnalysisPanel(self))
-        self.Inspector().AddPage("analysis", i18n.Tr("Analysis"), "wave-spectrum-symbolic", self.AnalysisPanel().base(), false)
+        self.Inspector().AddPage("analysis", i18n.TrIn("singularity-wave", "Analysis"), "wave-spectrum-symbolic", self.AnalysisPanel().base(), false)
         self.SetTranscriptPanel(NewTranscriptPanel(self))
-        self.Inspector().AddPage("transcript", i18n.Tr("Transcript"), "wave-transcript-symbolic", self.TranscriptPanel().base(), false)
+        self.Inspector().AddPage("transcript", i18n.TrIn("singularity-wave", "Transcript"), "wave-transcript-symbolic", self.TranscriptPanel().base(), false)
         self.SetVideoPanel(NewVideoPanel(self))
-        self.Inspector().AddPage("video", i18n.Tr("Video Reference"), "video-x-generic-symbolic", self.VideoPanel().base(), false)
+        self.Inspector().AddPage("video", i18n.TrIn("singularity-wave", "Video Reference"), "video-x-generic-symbolic", self.VideoPanel().base(), false)
         self.SetInfoPanel(NewInfoPanel(self))
-        self.Inspector().AddPage("info", i18n.Tr("Metadata"), "dialog-information-symbolic", self.InfoPanel().base(), false)
+        self.Inspector().AddPage("info", i18n.TrIn("singularity-wave", "Metadata"), "dialog-information-symbolic", self.InfoPanel().base(), false)
         self.SetHistoryPanel(NewHistoryPanel(self))
-        self.Inspector().AddPage("history", i18n.Tr("History"), "document-open-recent-symbolic", self.HistoryPanel().base(), false)
+        self.Inspector().AddPage("history", i18n.TrIn("singularity-wave", "History"), "document-open-recent-symbolic", self.HistoryPanel().base(), false)
         const owner3 = self.Clone()
         discard self.Inspector().OnPageChosen(fn(name String) void capture($owner3) {
             owner3.ShowPanel(name)
@@ -818,22 +817,22 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn BindRack(self) void {
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            self.RackPanel().Bind(self.Doc().Rack, i18n.Tr("Effects Rack"), true)
+            self.RackPanel().Bind(self.Doc().Rack, i18n.TrIn("singularity-wave", "Effects Rack"), true)
         } else {
             if !self.Session().IsNull() {
                 const clip = self.SessionPage().SelectedClip()
                 const track = self.SessionPage().SelectedTrack()
                 if !clip.IsNull() {
-                    self.RackPanel().Bind(clip.Rack, i18n.Fill1(i18n.Tr("Clip: %s"), clip.Name()), false)
+                    self.RackPanel().Bind(clip.Rack, i18n.Fill1(i18n.TrIn("singularity-wave", "Clip: %s"), clip.Name()), false)
                 } else {
                     if !track.IsNull() {
-                        self.RackPanel().Bind(track.Rack, i18n.Fill1(i18n.Tr("Track: %s"), track.Name()), false)
+                        self.RackPanel().Bind(track.Rack, i18n.Fill1(i18n.TrIn("singularity-wave", "Track: %s"), track.Name()), false)
                     } else {
-                        self.RackPanel().Bind(self.Session().Master.Rack, i18n.Tr("Master"), false)
+                        self.RackPanel().Bind(self.Session().Master.Rack, i18n.TrIn("singularity-wave", "Master"), false)
                     }
                 }
             } else {
-                self.RackPanel().Bind(wave.NoEffectRack(), i18n.Tr("Effects Rack"), false)
+                self.RackPanel().Bind(wave.NoEffectRack(), i18n.TrIn("singularity-wave", "Effects Rack"), false)
             }
         }
     }
@@ -849,13 +848,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn BuildBubbles(self) void {
         const owner = self.Clone()
-        discard self.Track(self.base().AddBubbleIcon("go-previous-symbolic", i18n.Tr("Close (Ctrl+W)"), fn() void capture($owner) {
+        discard self.Track(self.base().AddBubbleIcon("go-previous-symbolic", i18n.TrIn("singularity-wave", "Close (Ctrl+W)"), fn() void capture($owner) {
             owner.Run("close-document", appcore.NoVariant())
         }))
         self.SetViewSwitch(sinty.NewBubbleSwitcher())
-        self.ViewSwitch().AddOption("waveform", i18n.Tr("Waveform"))
-        self.ViewSwitch().AddOption("multitrack", i18n.Tr("Multitrack"))
-        self.ViewSwitch().AddOption("mixer", i18n.Tr("Mixer"))
+        self.ViewSwitch().AddOption("waveform", i18n.TrIn("singularity-wave", "Waveform"))
+        self.ViewSwitch().AddOption("multitrack", i18n.TrIn("singularity-wave", "Multitrack"))
+        self.ViewSwitch().AddOption("mixer", i18n.TrIn("singularity-wave", "Mixer"))
         const owner2 = self.Clone()
         discard self.ViewSwitch().OnSelected(fn(n String) void capture($owner2) {
             owner2.ShowView(n)
@@ -868,45 +867,45 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const m = sinty.NewContextMenu(holder)
         m.Popover.Unparent()
         const owner3 = self.Clone()
-        m.AddItem(i18n.Tr("Save"), "document-save-symbolic", fn() void capture($owner3) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Save"), "document-save-symbolic", fn() void capture($owner3) {
             owner3.Run("save", appcore.NoVariant())
         })
         const owner4 = self.Clone()
-        m.AddItem(i18n.Tr("Save As…"), "document-save-as-symbolic", fn() void capture($owner4) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Save As…"), "document-save-as-symbolic", fn() void capture($owner4) {
             owner4.Run("save-as", appcore.NoVariant())
         })
         const owner5 = self.Clone()
-        m.AddItem(i18n.Tr("Save to Online Account…"), "folder-remote-symbolic", fn() void capture($owner5) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Save to Online Account…"), "folder-remote-symbolic", fn() void capture($owner5) {
             owner5.Run("save-online", appcore.NoVariant())
         })
         m.AddSeparator()
         const owner6 = self.Clone()
-        m.AddItem(i18n.Tr("Export Audio…"), "document-send-symbolic", fn() void capture($owner6) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Export Audio…"), "document-send-symbolic", fn() void capture($owner6) {
             owner6.Run("export", appcore.NoVariant())
         })
         const sessionRows = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
         const owner7 = self.Clone()
-        m.AddItem(i18n.Tr("Export Stems…"), "document-send-symbolic", fn() void capture($owner7) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Export Stems…"), "document-send-symbolic", fn() void capture($owner7) {
             owner7.Run("export-stems", appcore.NoVariant())
         })
         sessionRows.Add(values.Must(values.Must(m.Popover.GetChild()).GetLastChild()))
         const owner8 = self.Clone()
-        m.AddItem(i18n.Tr("Export Timeline (OpenTimelineIO)…"), "document-send-symbolic", fn() void capture($owner8) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Export Timeline (OpenTimelineIO)…"), "document-send-symbolic", fn() void capture($owner8) {
             owner8.Run("export-otio", appcore.NoVariant())
         })
         sessionRows.Add(values.Must(values.Must(m.Popover.GetChild()).GetLastChild()))
         const owner9 = self.Clone()
-        m.AddItem(i18n.Tr("Send Back to Montage"), "mail-send-symbolic", fn() void capture($owner9) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Send Back to Montage"), "mail-send-symbolic", fn() void capture($owner9) {
             owner9.Run("return-montage", appcore.NoVariant())
         })
         const montageRow = values.Must(m.Popover.GetChild()).GetLastChild()
         const owner10 = self.Clone()
-        m.AddItem(i18n.Tr("Export Transcript as Subtitles…"), "text-x-generic-symbolic", fn() void capture($owner10) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Export Transcript as Subtitles…"), "text-x-generic-symbolic", fn() void capture($owner10) {
             owner10.TranscriptPanel().ExportSrt()
         })
         m.AddSeparator()
         const owner11 = self.Clone()
-        m.AddItem(i18n.Tr("Print…"), "document-print-symbolic", fn() void capture($owner11) {
+        m.AddItem(i18n.TrIn("singularity-wave", "Print…"), "document-print-symbolic", fn() void capture($owner11) {
             owner11.Run("print", appcore.NoVariant())
         })
         const owner13 = self.Clone()
@@ -915,10 +914,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             for row in sessionRows.Items() { row.SetVisible(open) }
             values.Must(montageRow).SetVisible(open && strings.StartsWith(owner13.Session().Template(), "montage:"))
         })
-        const save = self.base().AddBubbleMenu("document-save-symbolic", i18n.Tr("Save and Export"), m)
+        const save = self.base().AddBubbleMenu("document-save-symbolic", i18n.TrIn("singularity-wave", "Save and Export"), m)
         discard self.Track(save)
         const owner12 = self.Clone()
-        discard self.Track(self.base().AddBubbleIcon("sidebar-show-right-symbolic", i18n.Tr("Inspector (F9)"), fn() void capture($owner12) {
+        discard self.Track(self.base().AddBubbleIcon("sidebar-show-right-symbolic", i18n.TrIn("singularity-wave", "Inspector (F9)"), fn() void capture($owner12) {
             owner12.SetPanelVisible(!owner12.GetPanelVisible())
         }))
     }
@@ -1151,7 +1150,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             b.SetVisible(false)
         }
         self.SetPanelVisible(false)
-        self.base().SetTitle(i18n.Tr("Wave"))
+        self.base().SetTitle(i18n.TrIn("singularity-wave", "Wave"))
         self.StopMeter()
     }
 
@@ -1211,7 +1210,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 t = .Some(self.Session().Title())
                 modified = self.Session().Modified()
             } else {
-                self.base().SetTitle(i18n.Tr("Wave"))
+                self.base().SetTitle(i18n.TrIn("singularity-wave", "Wave"))
                 return
             }
         }
@@ -1225,7 +1224,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
             self.Transport().TimeLabel().SetLabel(wave.ClockTime(self.Player().Position() if self.Player().Playing() else self.Wave().Cursor(), rate))
             if self.Wave().HasSelection() {
-                self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.Tr("Selection %s to %s, %s"), wave.FormatTime(self.Wave().SelA(), rate, true), wave.FormatTime(self.Wave().SelB(), rate, true), wave.FormatTime(self.Wave().SelB() - self.Wave().SelA(), rate, true)))
+                self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.TrIn("singularity-wave", "Selection %s to %s, %s"), wave.FormatTime(self.Wave().SelA(), rate, true), wave.FormatTime(self.Wave().SelB(), rate, true), wave.FormatTime(self.Wave().SelB() - self.Wave().SelA(), rate, true)))
             } else {
                 const layout = WaveWindowChannelLayout(self.Doc().Channels())
                 self.Transport().SelLabel().SetLabel(wave.FormatTime(self.Doc().Length(), rate, true) + ", " + format.I32(self.Doc().Rate()) + " Hz, " + layout)
@@ -1236,9 +1235,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 var a i64 = 0
                 var b i64 = 0
                 if self.SessionPage().TimeSelection(&a, &b) {
-                    self.Transport().SelLabel().SetLabel(i18n.Fill2(i18n.Tr("Range %s to %s"), wave.FormatTime(a, rate, true), wave.FormatTime(b, rate, true)))
+                    self.Transport().SelLabel().SetLabel(i18n.Fill2(i18n.TrIn("singularity-wave", "Range %s to %s"), wave.FormatTime(a, rate, true), wave.FormatTime(b, rate, true)))
                 } else {
-                    self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.Tr("%d tracks, %s, %.0f BPM"), format.I32(self.Session().Tracks().Size()), wave.FormatTime(self.Session().Length(), rate, true), values.Fixed(self.Session().Tempo(), 0)))
+                    self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.TrIn("singularity-wave", "%d tracks, %s, %.0f BPM"), format.I32(self.Session().Tracks().Size()), wave.FormatTime(self.Session().Length(), rate, true), values.Fixed(self.Session().Tempo(), 0)))
                 }
             }
         }
@@ -1287,7 +1286,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     /// Changes the tags of what is open.
     fn EditMetadata(self, change fn(&wave.Metadata) void) void {
-        var tags = self.CurrentMetadata() else { return }
+        const known = self.CurrentMetadata() else { return }
+        var tags = known
         change(&tags)
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
             self.Doc().SetMetadata(tags)
@@ -1312,7 +1312,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             return format.I32(self.Doc().Rate()) + " Hz, " + layout + ", " + wave.FormatTime(self.Doc().Length(), self.Doc().Rate(), true)
         }
         if !self.Session().IsNull() {
-            return format.I32(self.Session().Rate()) + " Hz, " + (i18n.Tr("5.1 Surround") if self.Session().Channels() == 6 else i18n.Tr("Stereo"))
+            return format.I32(self.Session().Rate()) + " Hz, " + (i18n.TrIn("singularity-wave", "5.1 Surround") if self.Session().Channels() == 6 else i18n.TrIn("singularity-wave", "Stereo"))
         }
         return ""
     }
@@ -1374,7 +1374,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     fn ChooseOpen(self) void {
         const owner = self.Clone()
         fibers.Start(fn() void capture($owner) {
-            const outcome = DialogsOpen(owner.base().Window, i18n.Tr("Open"), i18n.Tr("Audio files and sessions"), DialogsAudioSuffixes())
+            const outcome = DialogsOpen(owner.base().Window, i18n.TrIn("singularity-wave", "Open"), i18n.TrIn("singularity-wave", "Audio files and sessions"), DialogsAudioSuffixes())
             const f = outcome.Clone()
             if !f.IsNull() {
                 owner.OpenFile(f)
@@ -1439,7 +1439,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 }
             }
         }
-        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = .None Description = .None MimeType = "application/x-wave-session" if strings.EndsWith(lower, ".wave") else "audio/x-wav" AppName = "Wave" AppExec = "singularity-wave %u" Groups = plain.NewVec<String>() IsPrivate = false })
+        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = .None Description = .None MimeType = "application/x-wave-session" if strings.EndsWith(lower, ".wave") else "audio/x-wav" AppName = "Wave" AppExec = "singularity-wave %u" Groups = col.NewVec<String>() IsPrivate = false })
     }
 
     fn OpenMontage(self, path String) void {
@@ -1462,7 +1462,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.ApplyBusy(false)
         match outcome {
             Ok(opened): self.BindSession(opened)
-            Err(problem): self.ShowError(i18n.Tr("Can't Open"), problem.Message)
+            Err(problem): self.ShowError(i18n.TrIn("singularity-wave", "Can't Open"), problem.Message)
         }
     }
 
@@ -1486,11 +1486,11 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.ApplyBusy(false)
             if !self.Session().IsNull() && self.ViewName() != "waveform" {
                 const found = self.SessionPage().SelectedTrack()
-                const t = found.Clone() if !found.IsNull() else self.Session().Tracks().At(0) if self.Session().Tracks().Size() > 0 else self.Session().AddTrack(i18n.Tr("Track 1"), wave.TrackKind.Audio, 0)
+                const t = found.Clone() if !found.IsNull() else self.Session().Tracks().At(0) if self.Session().Tracks().Size() > 0 else self.Session().AddTrack(i18n.TrIn("singularity-wave", "Track 1"), wave.TrackKind.Audio, 0)
                 const c = self.Session().AddClip(t, media.Source, path, self.SessionPage().PlayheadFrame())
                 discard wave.Pool(self.Session()).IdFor(media.Source, path)
                 c.SetName(values.BaseName(path))
-                self.Session().Checkpoint(i18n.Tr("Import"))
+                self.Session().Checkpoint(i18n.TrIn("singularity-wave", "Import"))
                 self.AfterEdit()
                 return
             }
@@ -1500,14 +1500,14 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         match failure {
             Some(e): {
                 self.ApplyBusy(false)
-                self.ShowError(i18n.Tr("Can't Open"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Open"), e.Message)
             }
             None: {}
         }
     }
 
     fn ChooseImport(self) void {
-        const files = DialogsOpenMany(self.base().Window, i18n.Tr("Import Audio"))
+        const files = DialogsOpenMany(self.base().Window, i18n.TrIn("singularity-wave", "Import Audio"))
         for f in files.Items() {
             if !self.Session().IsNull() {
                 self.ImportIntoSession(cells.OrEmpty(f.GetPath()), self.SessionPage().PlayheadFrame())
@@ -1539,7 +1539,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 t = self.Session().AddTrack(values.BaseName(path), wave.TrackKind.Audio, 0)
             }
             if media.HasVideo && self.Session().VideoTrack().IsNull() {
-                const vt = self.Session().AddTrack(i18n.Tr("Video"), wave.TrackKind.Video, 0)
+                const vt = self.Session().AddTrack(i18n.TrIn("singularity-wave", "Video"), wave.TrackKind.Video, 0)
                 vt.AddVideo(wave.NewVideoSegment(platform.FileForPath(path).GetUri(), at, 0, media.Source.Frames * 1000 / i64.From(media.Source.Rate)))
                 self.Session().RemoveTrack(vt)
                 self.Session().InsertTrack(0, vt.Clone())
@@ -1547,13 +1547,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const c = self.Session().AddClip(t, media.Source, path, at)
             discard wave.Pool(self.Session()).IdFor(media.Source, path)
             c.SetName(values.BaseName(path))
-            self.Session().Checkpoint(i18n.Tr("Import"))
+            self.Session().Checkpoint(i18n.TrIn("singularity-wave", "Import"))
             self.AfterEdit()
             break
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Can't Import"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Import"), e.Message)
             }
             None: {}
         }
@@ -1581,7 +1581,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         discard self.Doc().Rack.PluginCrashed.Connect(fn(event wave.Event) void capture($owner3) {
             for e in owner3.Doc().Rack.Effects().Items() {
                 if values.LongOfU64(e.Key()) == event.Whole {
-                    owner3.base().AddToast(sinty.NewToast(i18n.Fill2(i18n.Tr("%s: %s"), e.Title(), event.Text)))
+                    owner3.base().AddToast(sinty.NewToast(i18n.Fill2(i18n.TrIn("singularity-wave", "%s: %s"), e.Title(), event.Text)))
                 }
             }
         })
@@ -1642,12 +1642,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 break
             }
             const src = got.Clone()
-            self.SetDocument(wave.DocumentFromSource(src, i18n.Tr("Untitled")))
+            self.SetDocument(wave.DocumentFromSource(src, i18n.TrIn("singularity-wave", "Untitled")))
             break
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Can't Create"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Create"), e.Message)
             }
             None: {}
         }
@@ -1679,7 +1679,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Can't Open the Clip"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Open the Clip"), e.Message)
             }
             None: {}
         }
@@ -1700,12 +1700,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.EditingClip().SetLength(self.Doc().Length())
             self.EditingClip().DropRendered()
             discard wave.Pool(self.Session()).IdFor(src, "")
-            self.Session().Checkpoint(i18n.Tr("Edit Clip"))
+            self.Session().Checkpoint(i18n.TrIn("singularity-wave", "Edit Clip"))
             break
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Can't Update the Clip"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Update the Clip"), e.Message)
             }
             None: {}
         }
@@ -1723,7 +1723,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const dirty = self.ViewName() == "waveform" && !self.Doc().IsNull() && self.Doc().Modified() || self.ViewName() != "waveform" && !self.Session().IsNull() && self.Session().Modified()
         if dirty {
             const owner = self.Clone()
-            DialogsConfirm(self.base().Window, i18n.Tr("Close Without Saving?"), i18n.Tr("Unsaved changes will be lost."), i18n.Tr("Close"), NewConfirmedFunc(fn() void capture($owner) {
+            DialogsConfirm(self.base().Window, i18n.TrIn("singularity-wave", "Close Without Saving?"), i18n.TrIn("singularity-wave", "Unsaved changes will be lost."), i18n.TrIn("singularity-wave", "Close"), NewConfirmedFunc(fn() void capture($owner) {
                 owner.DoCloseDocument()
             }), true)
             return
@@ -1757,7 +1757,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             return false
         }
         const owner = self.Clone()
-        DialogsConfirm(self.base().Window, i18n.Tr("Quit Without Saving?"), i18n.Tr("You have unsaved changes."), i18n.Tr("Quit"), NewConfirmedFunc(fn() void capture($owner) {
+        DialogsConfirm(self.base().Window, i18n.TrIn("singularity-wave", "Quit Without Saving?"), i18n.TrIn("singularity-wave", "You have unsaved changes."), i18n.TrIn("singularity-wave", "Quit"), NewConfirmedFunc(fn() void capture($owner) {
             owner.SetCloseConfirmed(true)
             owner.StopAll()
             owner.base().Window.Close()
@@ -1808,7 +1808,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 }
                 match failure {
                     Some(e): {
-                        self.ShowError(i18n.Tr("Can't Render Clips"), e.Message)
+                        self.ShowError(i18n.TrIn("singularity-wave", "Can't Render Clips"), e.Message)
                     }
                     None: {}
                 }
@@ -1928,14 +1928,14 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.StopAll()
         if self.ViewName() == "waveform" && !self.Doc().IsNull() && self.Clipboard().Size() > 0 {
             if self.ClipboardChannels() != self.Doc().Channels() || self.ClipboardRate() != self.Doc().Rate() {
-                self.Toast(i18n.Tr("The copied audio has a different format"))
+                self.Toast(i18n.TrIn("singularity-wave", "The copied audio has a different format"))
                 return
             }
             const at = self.Wave().SelA() if self.Wave().HasSelection() else self.Wave().Cursor()
             if self.Wave().HasSelection() {
-                self.Doc().ReplaceWith(self.Wave().SelA(), self.Wave().SelB(), self.Clipboard(), i18n.Tr("Paste"))
+                self.Doc().ReplaceWith(self.Wave().SelA(), self.Wave().SelB(), self.Clipboard(), i18n.TrIn("singularity-wave", "Paste"))
             } else {
-                self.Doc().InsertAll(at, self.Clipboard(), i18n.Tr("Paste"))
+                self.Doc().InsertAll(at, self.Clipboard(), i18n.TrIn("singularity-wave", "Paste"))
             }
             var len i64 = 0
             for s in self.Clipboard().Items() {
@@ -1966,7 +1966,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.StopAll()
         match op.Call() {
             Ok(done): { discard done }
-            Err(problem): self.ShowError(i18n.Tr("Can't Process"), problem.Message)
+            Err(problem): self.ShowError(i18n.TrIn("singularity-wave", "Can't Process"), problem.Message)
         }
         self.AfterEdit()
     }
@@ -2069,11 +2069,11 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         }
         if what == "capture-noise" {
             if !self.Wave().HasSelection() {
-                self.Toast(i18n.Tr("Select a part with only noise first"))
+                self.Toast(i18n.TrIn("singularity-wave", "Select a part with only noise first"))
                 return
             }
             wave.CaptureNoise(self.Doc(), a.Get(), b.Get())
-            self.Toast(i18n.Fill1(i18n.Tr("Noise print captured from %s"), wave.FormatTime(b.Get() - a.Get(), self.Doc().Rate(), true)))
+            self.Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Noise print captured from %s"), wave.FormatTime(b.Get() - a.Get(), self.Doc().Rate(), true)))
         }
         if what == "rack" {
             const owner = self.Clone()
@@ -2102,7 +2102,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
                 const got = wave.SpotHeal(owner.Doc(), a2.Get(), b2.Get(), 20.0, f64.From(owner.Doc().Rate() / 2)) else fault { return .Err(FaultFrom(fault)) }
                 const n = got
-                owner.Toast(i18n.Fill1(i18n.TrN("%d spot repaired", "%d spots repaired", n), format.I32(n)))
+                owner.Toast(i18n.Fill1(i18n.TrNIn("singularity-wave", "%d spot repaired", "%d spots repaired", n), format.I32(n)))
                 .Ok(true)
             }))
         }
@@ -2133,7 +2133,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         bins.Set(result3)
         const mask = outcome.Clone()
         if mask.IsNull() {
-            self.Toast(i18n.Tr("Draw a selection in the spectral display first"))
+            self.Toast(i18n.TrIn("singularity-wave", "Draw a selection in the spectral display first"))
             return
         }
         const owner = self.Clone()
@@ -2194,7 +2194,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         var at i64 = 0
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
             at = self.Player().Position() if self.Player().Playing() else self.Wave().Cursor()
-            var m = wave.MarkerOf(i18n.Fill1(i18n.Tr("Marker %d"), format.I32(self.Doc().Markers().Size() + 1)), at, self.Wave().SelB() - self.Wave().SelA() if self.Wave().HasSelection() && !self.Player().Playing() else 0, "chapter")
+            var m = wave.MarkerOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Marker %d"), format.I32(self.Doc().Markers().Size() + 1)), at, self.Wave().SelB() - self.Wave().SelA() if self.Wave().HasSelection() && !self.Player().Playing() else 0, "chapter")
             if self.Wave().HasSelection() && !self.Player().Playing() {
                 m.Start = self.Wave().SelA()
             }
@@ -2202,9 +2202,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         } else {
             if !self.Session().IsNull() {
                 at = self.Player().Position() if self.Player().Playing() else self.SessionPage().PlayheadFrame()
-                self.Session().AddMarker(wave.MarkerOf(i18n.Fill1(i18n.Tr("Marker %d"), format.I32(self.Session().Markers().Size() + 1)), at, 0, "chapter"))
+                self.Session().AddMarker(wave.MarkerOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Marker %d"), format.I32(self.Session().Markers().Size() + 1)), at, 0, "chapter"))
                 self.Session().SortMarkers()
-                self.Session().Checkpoint(i18n.Tr("Add Marker"))
+                self.Session().Checkpoint(i18n.TrIn("singularity-wave", "Add Marker"))
                 self.AfterEdit()
             }
         }
@@ -2219,7 +2219,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         } else {
             if !self.Session().IsNull() {
                 self.Session().DropMarker(m)
-                self.Session().Checkpoint(i18n.Tr("Remove Marker"))
+                self.Session().Checkpoint(i18n.TrIn("singularity-wave", "Remove Marker"))
             }
         }
         self.AfterEdit()
@@ -2252,13 +2252,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         if self.Doc().IsNull() return
         const points = self.Doc().SplitPoints()
         if points.Size() == 0 {
-            self.Toast(i18n.Tr("Add markers where the file should be split"))
+            self.Toast(i18n.TrIn("singularity-wave", "Add markers where the file should be split"))
             return
         }
         const owner = self.Clone()
         const points2 = points.Clone()
         fibers.Start(fn() void capture($owner, $points2) {
-            const outcome = DialogsFolder(owner.base().Window, i18n.Tr("Choose a Folder for the Parts"))
+            const outcome = DialogsFolder(owner.base().Window, i18n.TrIn("singularity-wave", "Choose a Folder for the Parts"))
             const dir = outcome.Clone()
             if dir.IsNull() return
             const owner = owner.Clone()
@@ -2302,7 +2302,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             }
             match failure {
                 Some(e): {
-                    self.ShowError(i18n.Tr("Can't Export"), e.Message)
+                    self.ShowError(i18n.TrIn("singularity-wave", "Can't Export"), e.Message)
                     break
                 }
                 None: {}
@@ -2310,13 +2310,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             i += 1
         }
         self.ApplyBusy(false)
-        self.Toast(i18n.Fill1(i18n.TrN("%d file written", "%d files written", n), format.I32(n)))
+        self.Toast(i18n.Fill1(i18n.TrNIn("singularity-wave", "%d file written", "%d files written", n), format.I32(n)))
     }
 
     fn ImportMarkers(self) void {
         const owner = self.Clone()
         fibers.Start(fn() void capture($owner) {
-            const outcome = DialogsOpen(owner.base().Window, i18n.Tr("Import Markers"), i18n.Tr("CUE sheets and podcast chapters"), cells.TextsOf(["cue", "json"]))
+            const outcome = DialogsOpen(owner.base().Window, i18n.TrIn("singularity-wave", "Import Markers"), i18n.TrIn("singularity-wave", "CUE sheets and podcast chapters"), cells.TextsOf(["cue", "json"]))
             const f = outcome.Clone()
             if f.IsNull() return
             const rate = owner.CurrentRate()
@@ -2336,7 +2336,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         } else {
             self.Session().UseMarkers(target)
         }
-        self.MarkersEdited(i18n.Tr("Import Markers"))
+        self.MarkersEdited(i18n.TrIn("singularity-wave", "Import Markers"))
     }
 
     fn ExportMarkers(self, kind String) void {
@@ -2348,7 +2348,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const kind2 = strings.Copy(kind)
         const list2 = list.Clone()
         fibers.Start(fn() void capture($owner, $baseName2, $kind2, $list2) {
-            const outcome = DialogsSave(owner.base().Window, i18n.Tr("Export Markers"), baseName2 + (".cue" if kind2 == "cue" else ".chapters.json"), i18n.Tr("CUE sheet") if kind2 == "cue" else i18n.Tr("Podcast chapters"), cells.TextsOf(["cue" if kind2 == "cue" else "json"]))
+            const outcome = DialogsSave(owner.base().Window, i18n.TrIn("singularity-wave", "Export Markers"), baseName2 + (".cue" if kind2 == "cue" else ".chapters.json"), i18n.TrIn("singularity-wave", "CUE sheet") if kind2 == "cue" else i18n.TrIn("singularity-wave", "Podcast chapters"), cells.TextsOf(["cue" if kind2 == "cue" else "json"]))
             const f = outcome.Clone()
             if f.IsNull() return
             var failure Option<values.Fault> = .None
@@ -2368,12 +2368,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                     }
                     discard done
                 }
-                owner.Toast(i18n.Tr("Markers exported"))
+                owner.Toast(i18n.TrIn("singularity-wave", "Markers exported"))
                 break
             }
             match failure {
                 Some(e): {
-                    owner.ShowError(i18n.Tr("Can't Export"), e.Message)
+                    owner.ShowError(i18n.TrIn("singularity-wave", "Can't Export"), e.Message)
                 }
                 None: {}
             }
@@ -2407,7 +2407,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn ExportOtio(self) void {
         if self.Session().IsNull() return
-        const f = DialogsSave(self.base().Window, i18n.Tr("Export Timeline"), self.Session().Title() + ".otio", "OpenTimelineIO", cells.TextsOf(["otio"]))
+        const f = DialogsSave(self.base().Window, i18n.TrIn("singularity-wave", "Export Timeline"), self.Session().Title() + ".otio", "OpenTimelineIO", cells.TextsOf(["otio"]))
         if f.IsNull() return
         var failure Option<values.Fault> = .None
         while true {
@@ -2416,12 +2416,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 break
             }
             discard done
-            self.Toast(i18n.Tr("Timeline exported"))
+            self.Toast(i18n.TrIn("singularity-wave", "Timeline exported"))
             break
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Can't Export"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Export"), e.Message)
             }
             None: {}
         }
@@ -2440,17 +2440,17 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 break
             }
             discard done
-            const done2 = wave.ReturnToMontage(montage, mix, self.Session().Length() * media.MediaSecond() / i64.From(self.Session().Rate())) else fault {
+            const done2 = wave.ReturnToMontage(montage, mix, self.Session().Length() * gst.MediaSecond() / i64.From(self.Session().Rate())) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
             discard done2
-            self.Toast(i18n.Tr("The mix is back in Montage"))
+            self.Toast(i18n.TrIn("singularity-wave", "The mix is back in Montage"))
             break
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Can't Send Back"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Send Back"), e.Message)
             }
             None: {}
         }
@@ -2481,7 +2481,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         if self.Session().IsNull() return
         var target = self.Session().Path()
         if asNew || target == "" {
-            const f = DialogsSave(self.base().Window, i18n.Tr("Save Session"), (self.Session().Title() if self.Session().Title() != "" else i18n.Tr("Untitled")) + ".wave", i18n.Tr("Wave session"), cells.TextsOf(["wave"]))
+            const f = DialogsSave(self.base().Window, i18n.TrIn("singularity-wave", "Save Session"), (self.Session().Title() if self.Session().Title() != "" else i18n.TrIn("singularity-wave", "Untitled")) + ".wave", i18n.TrIn("singularity-wave", "Wave session"), cells.TextsOf(["wave"]))
             if f.IsNull() return
             target = DialogsEnsureSuffix(cells.OrEmpty(f.GetPath()), "wave")
         }
@@ -2494,12 +2494,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             discard done
             self.Session().SetTitle(values.Replaced(values.BaseName(target), ".wave", ""))
             CloudActionsSyncBack(self.base().Window, platform.FileForPath(target))
-            self.Toast(i18n.Tr("Saved"))
+            self.Toast(i18n.TrIn("singularity-wave", "Saved"))
             break
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Can't Save"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Save"), e.Message)
             }
             None: {}
         }
@@ -2529,13 +2529,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.Doc().SetPath(strings.Copy(path))
             self.Doc().SetTitle(values.BaseName(path))
             CloudActionsSyncBack(self.base().Window, platform.FileForPath(path))
-            self.Toast(i18n.Tr("Saved"))
+            self.Toast(i18n.TrIn("singularity-wave", "Saved"))
             break
         }
         match failure {
             Some(e): {
                 discard values.RemoveFile(tmp)
-                self.ShowError(i18n.Tr("Can't Save"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Can't Save"), e.Message)
             }
             None: {}
         }
@@ -2631,7 +2631,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 master.Rack.Add(limiter, -1)
             }
             self.Session().SetLoudnessTarget(lufs)
-            self.Session().Checkpoint(i18n.Tr("Match Loudness"))
+            self.Session().Checkpoint(i18n.TrIn("singularity-wave", "Match Loudness"))
             self.AfterEdit()
         }
         self.LoudnessPanel().SetBusy(false)
@@ -2670,7 +2670,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             } else {
                 if !self.Session().IsNull() {
                     if self.SessionPage().ArmedTracks().Size() == 0 {
-                        self.Toast(i18n.Tr("Arm a track for recording first"))
+                        self.Toast(i18n.TrIn("singularity-wave", "Arm a track for recording first"))
                         self.Transport().RecordButton().SetActive(false)
                         return
                     }
@@ -2709,13 +2709,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                     self.Transport().SetPlaying(true)
                 }
             }
-            self.Toast(i18n.Fill1(i18n.Tr("Recording from %s"), dev.Label))
+            self.Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Recording from %s"), dev.Label))
             break
         }
         match failure {
             Some(e): {
                 self.Transport().RecordButton().SetActive(false)
-                self.ShowError(i18n.Tr("Recording Failed"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Recording Failed"), e.Message)
             }
             None: {}
         }
@@ -2736,7 +2736,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         if !self.RecordingSession() && !self.Doc().IsNull() {
             var items = col.NewVec<wave.Segment>()
             items.Push(wave.SegmentOf(src, 0, src.Frames))
-            self.Doc().Insert(self.Doc().Length(), items, i18n.Tr("Record"))
+            self.Doc().Insert(self.Doc().Length(), items, i18n.TrIn("singularity-wave", "Record"))
             self.Wave().ZoomFit()
             self.AfterEdit()
             return
@@ -2746,28 +2746,28 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const existing = wave.OrNoClip(t.ClipAt(at + 1))
             if !existing.IsNull() && self.Recorder().PunchIn() >= 0 && existing.Position() <= at && existing.End() >= at + src.Frames {
                 if existing.Takes().Size() == 0 {
-                    existing.AddTake(wave.NewTake(existing.Source(), existing.Path(), existing.SourceOffset(), i18n.Tr("Take 1")))
+                    existing.AddTake(wave.NewTake(existing.Source(), existing.Path(), existing.SourceOffset(), i18n.TrIn("singularity-wave", "Take 1")))
                 }
                 const punchClip = self.Session().AddClip(t, src, "", at)
-                punchClip.SetName(i18n.Fill1(i18n.Tr("Take %d"), format.I32(existing.Takes().Size() + 1)))
+                punchClip.SetName(i18n.Fill1(i18n.TrIn("singularity-wave", "Take %d"), format.I32(existing.Takes().Size() + 1)))
                 punchClip.SetFadeIn(i64.From(self.Session().Rate() / 200))
                 punchClip.SetFadeOut(i64.From(self.Session().Rate() / 200))
                 punchClip.AddTake(wave.NewTake(src, "", 0, punchClip.Name()))
                 punchClip.SetActiveTake(0)
             } else {
                 const c = self.Session().AddClip(t, src, "", at)
-                c.SetName(i18n.Fill1(i18n.Tr("Recording %s"), platform.DateTimeNowLocal().Format("%H:%M:%S")))
+                c.SetName(i18n.Fill1(i18n.TrIn("singularity-wave", "Recording %s"), platform.DateTimeNowLocal().Format("%H:%M:%S")))
             }
             discard wave.Pool(self.Session()).IdFor(src, "")
         }
-        self.Session().Checkpoint(i18n.Tr("Record"))
+        self.Session().Checkpoint(i18n.TrIn("singularity-wave", "Record"))
         self.AfterEdit()
     }
 
     fn ToggleMonitor(self) void {
         if self.Recorder().Monitoring() {
             self.Recorder().StopMonitor()
-            self.Toast(i18n.Tr("Input monitoring off"))
+            self.Toast(i18n.TrIn("singularity-wave", "Input monitoring off"))
             return
         }
         const dev = self.App().Devices().Find("test" if wave.TestInput() != "" else cells.Or(self.SessionPage().ArmedInput(), ""))
@@ -2782,14 +2782,14 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const owner = self.Clone()
             discard sit.AddTimeout(0, 500, fn() bool capture($owner) {
                 const ns = owner.Recorder().MonitorLatency()
-                owner.Toast(i18n.Fill1(i18n.Tr("Monitoring with %.1f ms of latency"), values.Fixed(values.RealOfI64(ns) / 1e6, 1)) if ns >= 0 else i18n.Tr("Monitoring the input"))
+                owner.Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Monitoring with %.1f ms of latency"), values.Fixed(values.RealOfI64(ns) / 1e6, 1)) if ns >= 0 else i18n.TrIn("singularity-wave", "Monitoring the input"))
                 return false
             })
             break
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Monitoring Failed"), e.Message)
+                self.ShowError(i18n.TrIn("singularity-wave", "Monitoring Failed"), e.Message)
             }
             None: {}
         }
@@ -2844,7 +2844,7 @@ fn waveWindowFields() waveWindowData {
 }
 
 fn freshWaveWindow(app WaveApp) WaveWindow {
-    const base = app.host.NewWindow(i18n.Tr("Wave"), 1360, 840)
+    const base = app.host.NewWindow(i18n.TrIn("singularity-wave", "Wave"), 1360, 840)
     const made = WaveWindow { native = .Some(base) cell = cells.NewCell(waveWindowFields()) }
     const weak = made.Weak()
     const key = windowKey(base.Window)
@@ -2904,7 +2904,7 @@ fn NewWaveWindow(app WaveApp) WaveWindow {
     const owner4 = made.Clone()
     discard made.Recorder().Failed.Connect(fn(event wave.Event) void capture($owner4) {
         owner4.Transport().RecordButton().SetActive(false)
-        owner4.ShowError(i18n.Tr("Recording Failed"), event.Text)
+        owner4.ShowError(i18n.TrIn("singularity-wave", "Recording Failed"), event.Text)
     })
     const owner5 = made.Clone()
     discard made.base().Window.OnCloseRequest(fn() bool capture($owner5) { owner5.OnCloseRequest() })
@@ -2939,9 +2939,9 @@ fn WaveWindowLocal(portable String) String {
 }
 
 fn WaveWindowChannelLayout(channels i32) String {
-    if channels == 1 return i18n.Tr("Mono")
-    if channels == 2 return i18n.Tr("Stereo")
-    return i18n.Fill1(i18n.Tr("%d Channels"), format.I32(channels))
+    if channels == 1 return i18n.TrIn("singularity-wave", "Mono")
+    if channels == 2 return i18n.TrIn("singularity-wave", "Stereo")
+    return i18n.Fill1(i18n.TrIn("singularity-wave", "%d Channels"), format.I32(channels))
 }
 
 fn sameRecent(left sit.RecentInfo, right sit.RecentInfo) bool { left.GetUri() == right.GetUri() }

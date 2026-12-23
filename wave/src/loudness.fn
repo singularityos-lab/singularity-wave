@@ -48,7 +48,7 @@ fn NewLoudnessResult() LoudnessResult {
 
 fn FormatLufs(value f64) String {
     if num.IsFinite(value) return num.Fixed(value, 1) + " LUFS"
-    i18n.Tr("Silent")
+    i18n.TrIn("singularity-wave", "Silent")
 }
 
 fn FormatDb(value f64, unit String) String {
@@ -72,12 +72,12 @@ fn loudnessTarget(id String, $label String, lufs f64, truePeak f64) LoudnessTarg
 
 fn LoudnessTargets() col.Vec<LoudnessTarget> {
     var list = col.NewVec<LoudnessTarget>()
-    list.Push(loudnessTarget("podcast", i18n.Tr("Podcast, -16 LUFS"), -16.0, -1.0))
-    list.Push(loudnessTarget("streaming", i18n.Tr("Music Streaming, -14 LUFS"), -14.0, -1.0))
-    list.Push(loudnessTarget("broadcast", i18n.Tr("Broadcast EBU R128, -23 LUFS"), -23.0, -1.0))
-    list.Push(loudnessTarget("atsc", i18n.Tr("Broadcast ATSC A/85, -24 LKFS"), -24.0, -2.0))
-    list.Push(loudnessTarget("audiobook", i18n.Tr("Audiobook, -20 LUFS"), -20.0, -3.0))
-    list.Push(loudnessTarget("video", i18n.Tr("Online Video, -14 LUFS"), -14.0, -1.0))
+    list.Push(loudnessTarget("podcast", i18n.TrIn("singularity-wave", "Podcast, -16 LUFS"), -16.0, -1.0))
+    list.Push(loudnessTarget("streaming", i18n.TrIn("singularity-wave", "Music Streaming, -14 LUFS"), -14.0, -1.0))
+    list.Push(loudnessTarget("broadcast", i18n.TrIn("singularity-wave", "Broadcast EBU R128, -23 LUFS"), -23.0, -1.0))
+    list.Push(loudnessTarget("atsc", i18n.TrIn("singularity-wave", "Broadcast ATSC A/85, -24 LKFS"), -24.0, -2.0))
+    list.Push(loudnessTarget("audiobook", i18n.TrIn("singularity-wave", "Audiobook, -20 LUFS"), -20.0, -3.0))
+    list.Push(loudnessTarget("video", i18n.TrIn("singularity-wave", "Online Video, -14 LUFS"), -14.0, -1.0))
     list
 }
 

@@ -9,7 +9,7 @@ import sinty.i18n
 import sinty.numeric
 import sinty.samples
 import sinty.values
-import sinty.wave
+import wave
 import sit
 import std.format
 import std.text as strings
@@ -708,7 +708,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
         }
         if self.DragKind() == 4 {
             self.Doc().SortMarkers()
-            self.Doc().MarkerCheckpoint(i18n.Tr("Move Marker"))
+            self.Doc().MarkerCheckpoint(i18n.TrIn("singularity-wave", "Move Marker"))
         }
         if self.DragKind() == 5 {
             self.FinishSpectral()
@@ -1071,7 +1071,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
                 }
             }
             cr.Stroke()
-            const names = cells.TextsOf([i18n.Tr("Linear"), i18n.Tr("Logarithmic"), i18n.Tr("S-Curve"), i18n.Tr("Exponential")])
+            const names = cells.TextsOf([i18n.TrIn("singularity-wave", "Linear"), i18n.TrIn("singularity-wave", "Logarithmic"), i18n.TrIn("singularity-wave", "S-Curve"), i18n.TrIn("singularity-wave", "Exponential")])
             Text(cr, self.base().AsWidget(), names.At(self.FadeCurve()) + " " + wave.FormatTime(self.FadePreview(), self.Doc().Rate(), true), numeric.Min(x0, x1) + 4.0, f64.From(top + 18), 9.0, true)
         }
     }
@@ -1200,7 +1200,7 @@ fn NewWaveformView() WaveformView {
     made.base().SetHexpand(true)
     made.base().SetVexpand(true)
     made.base().SetFocusable(true)
-    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Waveform editor")))
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Waveform editor")))
     const drag = sit.NewGestureDrag()
     made.SetDragGesture(drag)
     const owner2 = made.Clone()
@@ -1367,7 +1367,7 @@ fn NewOverviewBar(viewValue WaveformView) OverviewBar {
     made.base().SetSizeRequest(-1, 36)
     const owner = made.Clone()
     made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
-    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Overview of the whole file")))
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-wave", "Overview of the whole file")))
     const owner2 = made.Clone()
     discard viewValue.OnViewChanged(fn() void capture($owner2) {
         owner2.base().QueueDraw()

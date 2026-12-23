@@ -11,7 +11,7 @@ import sinty.platform
 import sinty.printing
 import sinty.services
 import sinty.values
-import sinty.wave
+import wave
 import sit
 import std.format
 import std.text as strings
@@ -71,7 +71,7 @@ fn cloudSource(window WaveWindow, folder String, &name String) Result<String, va
     }
     if window.Session().IsNull() return .Ok("")
     const title = window.Session().Title()
-    name = (strings.Copy(title) if title != "" else i18n.Tr("Untitled")) + ".wave"
+    name = (strings.Copy(title) if title != "" else i18n.TrIn("singularity-wave", "Untitled")) + ".wave"
     const path = values.JoinPath([strings.Copy(folder), strings.Copy(name)])
     match wave.SaveSession(window.Session(), path) {
         Ok: {}
@@ -83,13 +83,13 @@ fn cloudSource(window WaveWindow, folder String, &name String) Result<String, va
 fn CloudActionsSave(window WaveWindow) void {
     const folder = wave.TemporaryFolder()
     if folder == "" {
-        window.Toast(i18n.Tr("Can't Save"))
+        window.Toast(i18n.TrIn("singularity-wave", "Can't Save"))
         return
     }
     var name = ""
     const written = cloudSource(window, folder, &name)
     const source = written else problem {
-        window.ShowError(i18n.Tr("Can't Save"), problem.Message)
+        window.ShowError(i18n.TrIn("singularity-wave", "Can't Save"), problem.Message)
         return
     }
     if source == "" return
@@ -98,7 +98,7 @@ fn CloudActionsSave(window WaveWindow) void {
         discard values.RemoveFile(source)
         wave.RemoveFolder(folder)
         match kept {
-            Some(file): owner.Toast(i18n.Fill1(i18n.Tr("Saved to %s"), cloudAccountName(file.Local)))
+            Some(file): owner.Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Saved to %s"), cloudAccountName(file.Local)))
             None: {}
         }
     })
@@ -110,17 +110,17 @@ fn CloudActionsSyncBack(window sinty.AppWindow, file platform.File) void {
     const local = strings.Copy(path)
     services.SyncCloudFileBack(path, fn(saved bool, problem Option<services.CloudError>) void capture(window, $local) {
         match problem {
-            Some(fault): window.AddToast(sinty.NewToast(i18n.Fill2(i18n.Tr("Not saved to %s: %s"), cloudAccountName(local), fault.Message)))
+            Some(fault): window.AddToast(sinty.NewToast(i18n.Fill2(i18n.TrIn("singularity-wave", "Not saved to %s: %s"), cloudAccountName(local), fault.Message)))
             None: {
-                if saved { window.AddToast(sinty.NewToast(i18n.Fill1(i18n.Tr("Saved to %s"), cloudAccountName(local)))) }
+                if saved { window.AddToast(sinty.NewToast(i18n.Fill1(i18n.TrIn("singularity-wave", "Saved to %s"), cloudAccountName(local)))) }
             }
         }
     })
 }
 
 fn cloudAccountName(local String) String {
-    const cloud = services.CloudFileFor(local) else { return i18n.Tr("Online Account") }
-    const account = sinty.AccountsManagerDefault().GetAccount(cloud.AccountId) else { return i18n.Tr("Online Account") }
+    const cloud = services.CloudFileFor(local) else { return i18n.TrIn("singularity-wave", "Online Account") }
+    const account = sinty.AccountsManagerDefault().GetAccount(cloud.AccountId) else { return i18n.TrIn("singularity-wave", "Online Account") }
     account.DisplayName()
 }
 
@@ -170,25 +170,25 @@ struct WavePrintSource implements cells.Handle<WavePrintSource> {
         const rate = self.Doc().Rate() if !self.Doc().IsNull() else self.Session().Rate()
         const markers = self.markers()
         if self.Extra().GetBool("tracks") && !self.Session().IsNull() {
-            lines.Add("#" + i18n.Tr("Tracks"))
+            lines.Add("#" + i18n.TrIn("singularity-wave", "Tracks"))
             for t in self.Session().Tracks().Items() {
                 var fx = ""
                 for e in t.Rack.Effects().Items() { fx = fx + (", " if fx != "" else "") + e.Title() }
                 const count = t.Clips().Size()
-                var kind = i18n.Fill1(i18n.TrN("%d clip", "%d clips", count), format.I32(count))
-                if t.Kind() == wave.TrackKind.Bus { kind = i18n.Tr("Bus") }
-                if t.Kind() == wave.TrackKind.Video { kind = i18n.Tr("Video") }
+                var kind = i18n.Fill1(i18n.TrNIn("singularity-wave", "%d clip", "%d clips", count), format.I32(count))
+                if t.Kind() == wave.TrackKind.Bus { kind = i18n.TrIn("singularity-wave", "Bus") }
+                if t.Kind() == wave.TrackKind.Video { kind = i18n.TrIn("singularity-wave", "Video") }
                 lines.Add(t.Name() + "    " + kind + "    " + values.Fixed(t.VolumeDb(), 1) + " dB    " + fx)
             }
             lines.Add("")
         }
         if self.Extra().GetBool("markers") && markers.Size() > 0 {
-            lines.Add("#" + i18n.Tr("Markers"))
+            lines.Add("#" + i18n.TrIn("singularity-wave", "Markers"))
             for m in markers.Items() { lines.Add(wave.FormatTime(m.Start, rate, true) + "    " + m.Name) }
             lines.Add("")
         }
         if self.Extra().GetBool("transcript") && !self.Transcript().IsNull() {
-            lines.Add("#" + i18n.Tr("Transcript"))
+            lines.Add("#" + i18n.TrIn("singularity-wave", "Transcript"))
             var line = ""
             for w in Listed<wave.TranscriptWord>(self.Transcript().Words).Items() {
                 if w.Deleted continue
@@ -217,7 +217,7 @@ struct WavePrintSource implements cells.Handle<WavePrintSource> {
             y = y + 26.0
             const src = self.sound()
             const rate = src.Rate()
-            printText(cr, wave.FormatTime(src.Frames(), rate, true) + ", " + format.I32(rate) + " Hz, " + format.I32(src.Channels()) + " " + i18n.Tr("channels"), x, y, w, 9.0, false)
+            printText(cr, wave.FormatTime(src.Frames(), rate, true) + ", " + format.I32(rate) + " Hz, " + format.I32(src.Channels()) + " " + i18n.TrIn("singularity-wave", "channels"), x, y, w, 9.0, false)
             y = y + 20.0
             const h = 160.0
             cr.SetSourceRgb(0.95, 0.95, 0.95)
@@ -307,10 +307,10 @@ fn printText(cr sit.Canvas, value String, x f64, y f64, width f64, size f64, bol
 }
 
 fn newWavePrintSource(doc wave.Document, session wave.Session, transcript wave.Transcript, title String) WavePrintSource {
-    const extra = printing.NewExtraOptions(i18n.Tr("Audio"), i18n.Tr("What is printed next to the overview"))
-    discard extra.AddSwitch("markers", i18n.Tr("Markers and Chapters"), .None, true)
-    discard extra.AddSwitch("transcript", i18n.Tr("Transcript"), .None, true)
-    discard extra.AddSwitch("tracks", i18n.Tr("Track Sheet"), .None, true)
+    const extra = printing.NewExtraOptions(i18n.TrIn("singularity-wave", "Audio"), i18n.TrIn("singularity-wave", "What is printed next to the overview"))
+    discard extra.AddSwitch("markers", i18n.TrIn("singularity-wave", "Markers and Chapters"), .None, true)
+    discard extra.AddSwitch("transcript", i18n.TrIn("singularity-wave", "Transcript"), .None, true)
+    discard extra.AddSwitch("tracks", i18n.TrIn("singularity-wave", "Track Sheet"), .None, true)
     WavePrintSource { cell = cells.NewCell(wavePrintSourceData {
         doc = doc.Clone()
         session = session.Clone()
@@ -329,6 +329,6 @@ fn PrintWave(window sit.Window, source WavePrintSource) void {
     const counted = source.Clone()
     const drawn = source.Clone()
     const pages = printing.NewCallbackSource(source.Title(), printing.NewPaginateFunc(fn(page printing.PageFormat) i32 capture($counted) { counted.Paginate(page) }), printing.NewRenderPageFunc(fn(cr sit.Canvas, index i32, page printing.PageFormat) void capture($drawn) { drawn.RenderPage(cr, index, page) }))
-    pages.Base.SetExtraOptions(source.Extra())
-    fibers.Start(fn() void capture(window, $pages) { discard printing.RunSource(.Some(window), pages.Base, printing.NoJobOptions()) })
+    pages.Base().SetExtraOptions(source.Extra())
+    fibers.Start(fn() void capture(window, $pages) { discard printing.RunSource(.Some(window), pages.Base(), printing.NoJobOptions()) })
 }

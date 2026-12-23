@@ -374,8 +374,8 @@ fn OpenRaw(file String, rate i32, channels i32, temporary bool) Result<PcmSource
     const name = texts.NewCText(file)
     var size i64 = 0
     const map = mappedFile(name, &size)
-    if size == -1 return .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot open %s"), file)))
-    if size == -2 return .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot map %s"), file)))
+    if size == -1 return .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Cannot open %s"), file)))
+    if size == -2 return .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Cannot map %s"), file)))
     const frames = size / (4 * wide(channels))
     const stored = file + ".peaks"
     var kept Option<Peaks> = .None
@@ -467,7 +467,7 @@ fn NewSourceWriter(rate i32, channels i32, target String) Result<SourceWriter, F
     match createStream(file) {
         Err(fault): {
             discard fault
-            .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot write %s"), file)))
+            .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Cannot write %s"), file)))
         }
         Ok(stream): .Ok(SourceWriter { Rate = rate Channels = channels Path = file Frames = 0 Keep = false stream = stream })
     }

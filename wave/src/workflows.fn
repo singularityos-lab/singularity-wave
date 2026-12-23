@@ -73,7 +73,7 @@ struct BatchJob {
                     succeeded += 1
                     outcome.Output = output
                 }
-                Err(fault): { outcome.Problem = filled(fault.Message, i18n.Tr("Cancelled")) }
+                Err(fault): { outcome.Problem = filled(fault.Message, i18n.TrIn("singularity-wave", "Cancelled")) }
             }
             self.FileDone.EmitAll(wide(flagOf(text.IsEmpty(outcome.Problem))), 0.0, input)
             done(outcome)
@@ -268,7 +268,7 @@ fn MatchClips(session Session, clips col.Vec<Clip>, target f64) void {
             clip.SetGainDb(target - result.Integrated)
         }
     })
-    session.Checkpoint(i18n.Tr("Match Clip Loudness"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Match Clip Loudness"))
     session.Changed.Emit()
 }
 
@@ -291,10 +291,10 @@ methods SoundRole {
 
     fn Label(self) String {
         match self {
-            Dialogue: i18n.Tr("Dialogue")
-            Music: i18n.Tr("Music")
-            Effects: i18n.Tr("Sound Effects")
-            Ambience: i18n.Tr("Ambience")
+            Dialogue: i18n.TrIn("singularity-wave", "Dialogue")
+            Music: i18n.TrIn("singularity-wave", "Music")
+            Effects: i18n.TrIn("singularity-wave", "Sound Effects")
+            Ambience: i18n.TrIn("singularity-wave", "Ambience")
         }
     }
 }
@@ -517,7 +517,7 @@ fn ApplyDucking(session Session, music Track, duckDb f64, fadeMs f64, holdMs f64
     music.SetDuck(true)
     music.SetDuckDb(duckDb)
     music.SetAutomation(.Read)
-    session.Checkpoint(i18n.Tr("Auto Ducking"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Auto Ducking"))
     session.Changed.Emit()
     merged.Len() / 2
 }
@@ -531,10 +531,10 @@ fn addNewEffect(rack EffectRack, kind String, position i32) void {
 
 fn PodcastSession(rate i32, target f64) Session {
     const session = NewSession(rate, 2)
-    session.SetTitle(i18n.Tr("Podcast"))
+    session.SetTitle(i18n.TrIn("singularity-wave", "Podcast"))
     session.SetTemplate("podcast")
     session.SetLoudnessTarget(target)
-    const voices = [i18n.Tr("Host"), i18n.Tr("Guest")]
+    const voices = [i18n.TrIn("singularity-wave", "Host"), i18n.TrIn("singularity-wave", "Guest")]
     var place = 0
     for voice in voices {
         const track = session.AddTrack(voice, .Audio, 1)
@@ -544,43 +544,43 @@ fn PodcastSession(rate i32, target f64) Session {
         addNewEffect(track.Rack, "adaptive_denoise", 0)
         place += 1
     }
-    const music = session.AddTrack(i18n.Tr("Music"), .Audio, 2)
+    const music = session.AddTrack(i18n.TrIn("singularity-wave", "Music"), .Audio, 2)
     music.SetRole("music")
     music.SetDuck(true)
     music.SetVolumeDb(-6.0)
     music.Rack.LoadJson(FactoryRack("music-bed"))
-    const intro = session.AddTrack(i18n.Tr("Intro and Outro"), .Audio, 2)
+    const intro = session.AddTrack(i18n.TrIn("singularity-wave", "Intro and Outro"), .Audio, 2)
     intro.SetRole("music")
-    const reverb = session.AddTrack(i18n.Tr("Reverb Bus"), .Bus, 2)
+    const reverb = session.AddTrack(i18n.TrIn("singularity-wave", "Reverb Bus"), .Bus, 2)
     addNewEffect(reverb.Rack, "reverb", -1)
     reverb.SetVolumeDb(-8.0)
     session.Master.Rack.LoadJson(FactoryRack("podcast-master"))
     var markers = session.MarkerVec()
-    markers.Push(MarkerOf(i18n.Tr("Intro"), 0, 0, "chapter"))
+    markers.Push(MarkerOf(i18n.TrIn("singularity-wave", "Intro"), 0, 0, "chapter"))
     session.SetMarkers(markers)
-    session.Checkpoint(i18n.Tr("New Podcast"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "New Podcast"))
     session.SetModified(false)
     session
 }
 
 fn EmptySession(rate i32, channels i32) Session {
     const session = NewSession(rate, channels)
-    session.SetTitle(i18n.Tr("Untitled Session"))
+    session.SetTitle(i18n.TrIn("singularity-wave", "Untitled Session"))
     var index = 1
     while index <= 4 {
-        discard session.AddTrack(i18n.Fill1(i18n.Tr("Track %d"), wholeInt(index)), .Audio, 1 if channels == 6 else 2)
+        discard session.AddTrack(i18n.Fill1(i18n.TrIn("singularity-wave", "Track %d"), wholeInt(index)), .Audio, 1 if channels == 6 else 2)
         index += 1
     }
-    session.Checkpoint(i18n.Tr("New Session"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "New Session"))
     session.SetModified(false)
     session
 }
 
 fn SurroundSession(rate i32) Session {
     const session = NewSession(rate, 6)
-    session.SetTitle(i18n.Tr("5.1 Session"))
+    session.SetTitle(i18n.TrIn("singularity-wave", "5.1 Session"))
     session.SetTemplate("surround")
-    const names = [i18n.Tr("Dialogue"), i18n.Tr("Music"), i18n.Tr("Effects"), i18n.Tr("Ambience")]
+    const names = [i18n.TrIn("singularity-wave", "Dialogue"), i18n.TrIn("singularity-wave", "Music"), i18n.TrIn("singularity-wave", "Effects"), i18n.TrIn("singularity-wave", "Ambience")]
     var place = 0
     for name in names {
         const track = session.AddTrack(name, .Audio, 1 if place == 0 else 2)
@@ -592,9 +592,9 @@ fn SurroundSession(rate i32) Session {
         }
         place += 1
     }
-    const bus = session.AddTrack(i18n.Tr("5.1 Bus"), .Bus, 6)
-    bus.SetName(i18n.Tr("5.1 Bus"))
-    session.Checkpoint(i18n.Tr("New 5.1 Session"))
+    const bus = session.AddTrack(i18n.TrIn("singularity-wave", "5.1 Bus"), .Bus, 6)
+    bus.SetName(i18n.TrIn("singularity-wave", "5.1 Bus"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "New 5.1 Session"))
     session.SetModified(false)
     session
 }

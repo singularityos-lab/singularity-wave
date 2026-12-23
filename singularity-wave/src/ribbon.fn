@@ -5,7 +5,7 @@ import sinty.appcore
 import sinty.cells
 import sinty.i18n
 import sinty.values
-import sinty.wave
+import wave
 import sit
 import std.text as strings
 
@@ -100,22 +100,22 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
     }
 
     fn BuildEdit(self, c sinty.RibbonContext) void {
-        self.SetUndoItem(self.Button(c, .Some("edit-undo-symbolic"), i18n.Tr("Undo"), "undo", false))
-        self.SetRedoItem(self.Button(c, .Some("edit-redo-symbolic"), i18n.Tr("Redo"), "redo", false))
+        self.SetUndoItem(self.Button(c, .Some("edit-undo-symbolic"), i18n.TrIn("singularity-wave", "Undo"), "undo", false))
+        self.SetRedoItem(self.Button(c, .Some("edit-redo-symbolic"), i18n.TrIn("singularity-wave", "Redo"), "redo", false))
         discard c.AddSeparator()
-        discard self.Button(c, .Some("edit-cut-symbolic"), i18n.Tr("Cut"), "cut", false)
-        discard self.Button(c, .Some("edit-copy-symbolic"), i18n.Tr("Copy"), "copy", false)
-        discard self.Button(c, .Some("edit-paste-symbolic"), i18n.Tr("Paste"), "paste", false)
-        discard self.Button(c, .Some("edit-delete-symbolic"), i18n.Tr("Delete"), "delete", false)
+        discard self.Button(c, .Some("edit-cut-symbolic"), i18n.TrIn("singularity-wave", "Cut"), "cut", false)
+        discard self.Button(c, .Some("edit-copy-symbolic"), i18n.TrIn("singularity-wave", "Copy"), "copy", false)
+        discard self.Button(c, .Some("edit-paste-symbolic"), i18n.TrIn("singularity-wave", "Paste"), "paste", false)
+        discard self.Button(c, .Some("edit-delete-symbolic"), i18n.TrIn("singularity-wave", "Delete"), "delete", false)
         discard c.AddSeparator()
-        discard self.Button(c, .None, i18n.Tr("Silence"), "silence", false)
-        discard self.Button(c, .None, i18n.Tr("Crop"), "crop", false)
-        discard self.Button(c, .Some("edit-select-all-symbolic"), i18n.Tr("Select All"), "select-all", false)
+        discard self.Button(c, .None, i18n.TrIn("singularity-wave", "Silence"), "silence", false)
+        discard self.Button(c, .None, i18n.TrIn("singularity-wave", "Crop"), "crop", false)
+        discard self.Button(c, .Some("edit-select-all-symbolic"), i18n.TrIn("singularity-wave", "Select All"), "select-all", false)
         discard c.AddSeparator()
-        discard self.Button(c, .Some("bookmark-new-symbolic"), i18n.Tr("Marker"), "marker", true)
-        discard self.Button(c, .None, i18n.Tr("Split at Markers"), "split-markers", false)
+        discard self.Button(c, .Some("bookmark-new-symbolic"), i18n.TrIn("singularity-wave", "Marker"), "marker", true)
+        discard self.Button(c, .None, i18n.TrIn("singularity-wave", "Split at Markers"), "split-markers", false)
         discard c.AddSeparator()
-        const defs = values.GridOf<String>(cells.TextsOf(["wave-select-time-symbolic", i18n.Tr("Time"), i18n.Tr("Time Selection"), "wave-select-rect-symbolic", i18n.Tr("Rectangle"), i18n.Tr("Rectangle Selection in the Spectrum"), "wave-select-lasso-symbolic", i18n.Tr("Lasso"), i18n.Tr("Lasso Selection in the Spectrum"), "wave-select-brush-symbolic", i18n.Tr("Brush"), i18n.Tr("Brush Selection in the Spectrum")]), 3)
+        const defs = values.GridOf<String>(cells.TextsOf(["wave-select-time-symbolic", i18n.TrIn("singularity-wave", "Time"), i18n.TrIn("singularity-wave", "Time Selection"), "wave-select-rect-symbolic", i18n.TrIn("singularity-wave", "Rectangle"), i18n.TrIn("singularity-wave", "Rectangle Selection in the Spectrum"), "wave-select-lasso-symbolic", i18n.TrIn("singularity-wave", "Lasso"), i18n.TrIn("singularity-wave", "Lasso Selection in the Spectrum"), "wave-select-brush-symbolic", i18n.TrIn("singularity-wave", "Brush"), i18n.TrIn("singularity-wave", "Brush Selection in the Spectrum")]), 3)
         var i = 0
         while i < defs.Rows() {
             const t = c.AddToggle(defs.At(i, 0), defs.At(i, 1), defs.At(i, 2), "", .None)
@@ -129,28 +129,28 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
             self.WaveformItems().Add(t.Item)
             i += 1
         }
-        const spectral = c.AddMenu("wave-effects-symbolic", i18n.Tr("Spectral Selection"), i18n.Tr("Edit the Spectral Selection"))
+        const spectral = c.AddMenu("wave-effects-symbolic", i18n.TrIn("singularity-wave", "Spectral Selection"), i18n.TrIn("singularity-wave", "Edit the Spectral Selection"))
         const owner = self.Clone()
         spectral.SetBuilder(fn(m sinty.ContextMenu) void capture($owner) {
             const owner = owner.Clone()
-            m.AddItem(i18n.Tr("Attenuate Selection"), "", fn() void capture($owner) {
+            m.AddItem(i18n.TrIn("singularity-wave", "Attenuate Selection"), "", fn() void capture($owner) {
                 owner.Win().SpectralApply(wave.SpectralMode.Attenuate, -24.0)
             })
             const owner2 = owner.Clone()
-            m.AddItem(i18n.Tr("Remove Selection"), "", fn() void capture($owner2) {
+            m.AddItem(i18n.TrIn("singularity-wave", "Remove Selection"), "", fn() void capture($owner2) {
                 owner2.Win().SpectralApply(wave.SpectralMode.Attenuate, -90.0)
             })
             const owner3 = owner.Clone()
-            m.AddItem(i18n.Tr("Boost Selection"), "", fn() void capture($owner3) {
+            m.AddItem(i18n.TrIn("singularity-wave", "Boost Selection"), "", fn() void capture($owner3) {
                 owner3.Win().SpectralApply(wave.SpectralMode.Amplify, 6.0)
             })
             const owner4 = owner.Clone()
-            m.AddItem(i18n.Tr("Heal Selection"), "", fn() void capture($owner4) {
+            m.AddItem(i18n.TrIn("singularity-wave", "Heal Selection"), "", fn() void capture($owner4) {
                 owner4.Win().SpectralApply(wave.SpectralMode.Heal, 0.0)
             })
             m.AddSeparator()
             const owner5 = owner.Clone()
-            m.AddItem(i18n.Tr("Spot Healing in Time Selection"), "", fn() void capture($owner5) {
+            m.AddItem(i18n.TrIn("singularity-wave", "Spot Healing in Time Selection"), "", fn() void capture($owner5) {
                 owner5.Win().Process("heal")
             })
         })
@@ -178,39 +178,39 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
     }
 
     fn BuildEffects(self, c sinty.RibbonContext) void {
-        discard self.Process(c, .None, i18n.Tr("Amplify…"), "amplify", .None)
-        discard self.Process(c, .None, i18n.Tr("Normalize…"), "normalize", .None)
-        discard self.Process(c, .Some("wave-loudness-symbolic"), i18n.Tr("Match Loudness…"), "loudness", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Amplify…"), "amplify", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Normalize…"), "normalize", .None)
+        discard self.Process(c, .Some("wave-loudness-symbolic"), i18n.TrIn("singularity-wave", "Match Loudness…"), "loudness", .None)
         discard c.AddSeparator()
-        discard self.Process(c, .None, i18n.Tr("Fade In"), "fade-in", .None)
-        discard self.Process(c, .None, i18n.Tr("Fade Out"), "fade-out", .None)
-        discard self.ProcessMenu(c, .None, i18n.Tr("Invert and Reverse"), i18n.Tr("Polarity, direction and DC offset"), values.GridOf<String>(cells.TextsOf([i18n.Tr("Invert"), "invert", i18n.Tr("Reverse"), "reverse", i18n.Tr("Remove DC Offset"), "dc"]), 2))
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Fade In"), "fade-in", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Fade Out"), "fade-out", .None)
+        discard self.ProcessMenu(c, .None, i18n.TrIn("singularity-wave", "Invert and Reverse"), i18n.TrIn("singularity-wave", "Polarity, direction and DC offset"), values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-wave", "Invert"), "invert", i18n.TrIn("singularity-wave", "Reverse"), "reverse", i18n.TrIn("singularity-wave", "Remove DC Offset"), "dc"]), 2))
         discard c.AddSeparator()
-        discard self.Process(c, .None, i18n.Tr("Stretch and Pitch…"), "stretch", .None)
-        discard self.Process(c, .None, i18n.Tr("Convert Sample Type…"), "convert", .None)
-        discard self.Process(c, .None, i18n.Tr("Generate Tone…"), "tone", .None)
-        discard self.Process(c, .Some("wave-effects-symbolic"), i18n.Tr("Apply Effects Rack"), "rack", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Stretch and Pitch…"), "stretch", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Convert Sample Type…"), "convert", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Generate Tone…"), "tone", .None)
+        discard self.Process(c, .Some("wave-effects-symbolic"), i18n.TrIn("singularity-wave", "Apply Effects Rack"), "rack", .None)
     }
 
     fn BuildRestore(self, c sinty.RibbonContext) void {
-        discard self.Process(c, .None, i18n.Tr("Capture Noise Print"), "capture-noise", .None)
-        discard self.Process(c, .None, i18n.Tr("Noise Reduction…"), "denoise", .None)
-        discard self.Process(c, .None, i18n.Tr("Adaptive Noise Reduction"), "adaptive_denoise", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Capture Noise Print"), "capture-noise", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Noise Reduction…"), "denoise", .None)
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Adaptive Noise Reduction"), "adaptive_denoise", .None)
         discard c.AddSeparator()
-        discard self.Process(c, .None, i18n.Tr("Clicks"), "declick", .Some(i18n.Tr("Remove Clicks and Crackle")))
-        discard self.Process(c, .None, i18n.Tr("Hum"), "dehum", .Some(i18n.Tr("Remove Hum")))
-        discard self.Process(c, .None, i18n.Tr("Clipping"), "declip", .Some(i18n.Tr("Repair Clipping")))
-        discard self.Process(c, .None, i18n.Tr("Reverb"), "dereverb", .Some(i18n.Tr("Reduce Reverb")))
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Clicks"), "declick", .Some(i18n.TrIn("singularity-wave", "Remove Clicks and Crackle")))
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Hum"), "dehum", .Some(i18n.TrIn("singularity-wave", "Remove Hum")))
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Clipping"), "declip", .Some(i18n.TrIn("singularity-wave", "Repair Clipping")))
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Reverb"), "dereverb", .Some(i18n.TrIn("singularity-wave", "Reduce Reverb")))
         discard c.AddSeparator()
-        discard self.Process(c, .None, i18n.Tr("Enhance Speech"), "enhance", .None)
-        discard self.ProcessMenu(c, .None, i18n.Tr("Advanced"), i18n.Tr("Model based and spot repairs"), values.GridOf<String>(cells.TextsOf([i18n.Tr("Denoise with a Local Model…"), "model-denoise", i18n.Tr("Separate Voice…"), "separate", i18n.Tr("Spot Healing"), "heal"]), 2))
+        discard self.Process(c, .None, i18n.TrIn("singularity-wave", "Enhance Speech"), "enhance", .None)
+        discard self.ProcessMenu(c, .None, i18n.TrIn("singularity-wave", "Advanced"), i18n.TrIn("singularity-wave", "Model based and spot repairs"), values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-wave", "Denoise with a Local Model…"), "model-denoise", i18n.TrIn("singularity-wave", "Separate Voice…"), "separate", i18n.TrIn("singularity-wave", "Spot Healing"), "heal"]), 2))
     }
 
     fn BuildView(self, c sinty.RibbonContext) void {
-        self.SetDisplay(c.AddSelector(i18n.Tr("Display"), 10, ""))
-        self.Display().AddOption("waveform", i18n.Tr("Waveform"))
-        self.Display().AddOption("spectral", i18n.Tr("Spectral"))
-        self.Display().AddOption("split", i18n.Tr("Both"))
+        self.SetDisplay(c.AddSelector(i18n.TrIn("singularity-wave", "Display"), 10, ""))
+        self.Display().AddOption("waveform", i18n.TrIn("singularity-wave", "Waveform"))
+        self.Display().AddOption("spectral", i18n.TrIn("singularity-wave", "Spectral"))
+        self.Display().AddOption("split", i18n.TrIn("singularity-wave", "Both"))
         const owner = self.Clone()
         discard self.Display().OnChanged(fn(id String) void capture($owner) {
             if owner.Syncing() return
@@ -218,9 +218,9 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
         })
         self.WaveformItems().Add(self.Display().Item)
         discard c.AddSeparator()
-        discard self.Button(c, .Some("zoom-out-symbolic"), i18n.Tr("Zoom Out"), "zoom-out", false)
-        discard self.Button(c, .Some("zoom-in-symbolic"), i18n.Tr("Zoom In"), "zoom-in", false)
-        const fit = c.AddButton("zoom-fit-best-symbolic", i18n.Tr("Zoom to Fit"), i18n.Tr("Zoom to the selection, or to fit"), "", .None)
+        discard self.Button(c, .Some("zoom-out-symbolic"), i18n.TrIn("singularity-wave", "Zoom Out"), "zoom-out", false)
+        discard self.Button(c, .Some("zoom-in-symbolic"), i18n.TrIn("singularity-wave", "Zoom In"), "zoom-in", false)
+        const fit = c.AddButton("zoom-fit-best-symbolic", i18n.TrIn("singularity-wave", "Zoom to Fit"), i18n.TrIn("singularity-wave", "Zoom to the selection, or to fit"), "", .None)
         fit.Item.SetShortcut("Ctrl+0")
         const owner2 = self.Clone()
         discard fit.Item.OnActivated(fn() void capture($owner2) {
@@ -231,8 +231,8 @@ struct WaveRibbon implements cells.Handle<WaveRibbon> {
             }
         })
         discard c.AddSeparator()
-        discard self.Button(c, .Some("sidebar-show-right-symbolic"), i18n.Tr("Inspector"), "toggle-sidebar", false)
-        discard self.Button(c, .Some("view-fullscreen-symbolic"), i18n.Tr("Full Screen"), "fullscreen", false)
+        discard self.Button(c, .Some("sidebar-show-right-symbolic"), i18n.TrIn("singularity-wave", "Inspector"), "toggle-sidebar", false)
+        discard self.Button(c, .Some("view-fullscreen-symbolic"), i18n.TrIn("singularity-wave", "Full Screen"), "fullscreen", false)
     }
 
     fn SyncDisplay(self) void {
@@ -296,11 +296,11 @@ fn NewWaveRibbon(win WaveWindow) WaveRibbon {
     made.base().Root.SetSpacing(0)
     made.SetWin(win.Clone())
     made.base().Root.AddCssClass("wave-ribbon")
-    made.BuildEdit(made.base().AddContext("edit", i18n.Tr("Edit"), "edit-symbolic"))
-    made.BuildEffects(made.base().AddContext("effects", i18n.Tr("Effects"), "wave-effects-symbolic"))
-    made.BuildRestore(made.base().AddContext("restore", i18n.Tr("Restore"), "wave-spectrum-symbolic"))
-    made.SetMultitrack(made.base().AddContext("multitrack", i18n.Tr("Tracks"), "view-list-symbolic"))
-    made.BuildView(made.base().AddContext("view", i18n.Tr("View"), "view-reveal-symbolic"))
+    made.BuildEdit(made.base().AddContext("edit", i18n.TrIn("singularity-wave", "Edit"), "edit-symbolic"))
+    made.BuildEffects(made.base().AddContext("effects", i18n.TrIn("singularity-wave", "Effects"), "wave-effects-symbolic"))
+    made.BuildRestore(made.base().AddContext("restore", i18n.TrIn("singularity-wave", "Restore"), "wave-spectrum-symbolic"))
+    made.SetMultitrack(made.base().AddContext("multitrack", i18n.TrIn("singularity-wave", "Tracks"), "view-list-symbolic"))
+    made.BuildView(made.base().AddContext("view", i18n.TrIn("singularity-wave", "View"), "view-reveal-symbolic"))
     const owner = made.Clone()
     discard win.Wave().OnNotify("mode", fn() void capture($owner) {
         owner.SyncDisplay()

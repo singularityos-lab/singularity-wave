@@ -101,7 +101,7 @@ fn DecodeFile(file String, cancel Cancel, report fn(f64) void) Result<DecodedMed
             video = work.video
         }
     }
-    const source = made else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+    const source = made else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This file has no audio"))) }
     if compressed && markers.Len() == 0 {
         markers = ReadId3Chapters(file, source.Rate)
     }
@@ -182,13 +182,13 @@ struct streamDecode {
         const graph = match media.ParsePipeline("uridecodebin name=dec ! audioconvert ! audio/x-raw,format=F32LE,layout=interleaved ! appsink name=sink sync=false max-buffers=64") {
             Ok(made): made
             Err(problem): {
-                return .Err(FaultOf(i18n.Fill1(i18n.Tr("Can't open this file: %s"), problem)))
+                return .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Can't open this file: %s"), problem)))
             }
         }
-        const decoder = graph.Find("dec") else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
-        const sink = graph.Find("sink") else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+        const decoder = graph.Find("dec") else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This file has no audio"))) }
+        const sink = graph.Find("sink") else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This file has no audio"))) }
         discard decoder.SetText("uri", gio.LocalFileUri(file))
-        const bus = graph.Bus() else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+        const bus = graph.Bus() else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This file has no audio"))) }
         discard graph.SetState(.Playing)
         const outcome = self.pull(graph, sink, bus, cancel, report)
         discard graph.SetState(.Null)
@@ -205,7 +205,7 @@ struct streamDecode {
                 .Err(fault)
             }
             Ok: {
-                const complete = ended else { return .Err(FaultOf(i18n.Tr("This file has no audio"))) }
+                const complete = ended else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This file has no audio"))) }
                 var writer = complete
                 self.video = hasVideo(file)
                 self.markers = commentChapters(self.comments, writer.Rate)
@@ -247,7 +247,7 @@ struct streamDecode {
             const message = bus.Pop(0) else { return .Ok }
             const kind = message.Name()
             if text.Equal(kind, "error") {
-                return .Err(FaultOf(i18n.Fill1(i18n.Tr("Can't open this file: %s"), message.Problem().Text)))
+                return .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Can't open this file: %s"), message.Problem().Text)))
             }
             match message.Tags() {
                 Some(tags): self.readTags(tags)

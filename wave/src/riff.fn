@@ -726,7 +726,7 @@ fn parseWav(file String, $head Blob, large bool) Option<PcmFile> {
     cues.Each(fn(index i32, cue wavCue) void capture(&p) {
         discard index
         if cue.position < 0 return
-        const numbered = i18n.Fill1(i18n.Tr("Marker %u"), whole(i64.From(cue.id)))
+        const numbered = i18n.Fill1(i18n.TrIn("singularity-wave", "Marker %u"), whole(i64.From(cue.id)))
         const name = Ask<String, String>(cue.label, $numbered, fn(label String) String { text.Copy(label) })
         p.Markers.Push(MarkerOf($name, cue.position, cue.length, "cue"))
     })
@@ -920,7 +920,7 @@ fn parseCaf(file String, b Blob) Option<PcmFile> {
         pos = body + size
     }
     marks.Each(fn(index i32, mark cafMark) void capture(&p, names) {
-        var name = i18n.Fill1(i18n.Tr("Marker %d"), wholeInt(index + 1))
+        var name = i18n.Fill1(i18n.TrIn("singularity-wave", "Marker %d"), wholeInt(index + 1))
         names.Each(fn(slot i32, entry cafName) void capture(&name, mark) {
             discard slot
             if entry.id == mark.id {

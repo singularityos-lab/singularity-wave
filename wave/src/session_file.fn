@@ -467,7 +467,7 @@ fn LoadSession(file String, cancel Cancel, report fn(f64) void) Result<Session, 
             return .Err(fault)
         }
     }
-    const raw = data.Bytes() else { return .Err(FaultOf(i18n.Tr("This is not a Wave session"))) }
+    const raw = data.Bytes() else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This is not a Wave session"))) }
     const archive = match zip.ReaderOf(raw) {
         Ok(found): found
         Err(problem): {
@@ -480,8 +480,8 @@ fn LoadSession(file String, cancel Cancel, report fn(f64) void) Result<Session, 
             return .Err(FaultOf(text.Copy(problem.Message)))
         }
     }
-    const words = content else { return .Err(FaultOf(i18n.Tr("This is not a Wave session"))) }
-    const object = parseObject(words) else { return .Err(FaultOf(i18n.Tr("This is not a Wave session"))) }
+    const words = content else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This is not a Wave session"))) }
+    const object = parseObject(words) else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "This is not a Wave session"))) }
     sessionFrom($object, dirName(file), file, cancel, report)
 }
 
@@ -533,7 +533,7 @@ fn sessionFrom($source own tree.Object, base String, file String, cancel Cancel,
         report(num.Real(opened) / num.Real(entries.Len()))
     }
     applySession(session, $object)
-    session.Checkpoint(i18n.Tr("Open"))
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Open"))
     session.SetModified(false)
     .Ok(session)
 }

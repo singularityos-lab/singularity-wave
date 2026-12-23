@@ -393,18 +393,18 @@ struct Document implements col.Cloner<Document> {
         self.Changed.Emit()
     }
 
-    fn DeleteRange(self, from i64, to i64) void { self.Replace(from, to, col.NewVec<Segment>(), i18n.Tr("Delete")) }
+    fn DeleteRange(self, from i64, to i64) void { self.Replace(from, to, col.NewVec<Segment>(), i18n.TrIn("singularity-wave", "Delete")) }
 
-    fn Paste(self, at i64, clip col.Vec<Segment>) void { self.Insert(at, clip, i18n.Tr("Paste")) }
+    fn Paste(self, at i64, clip col.Vec<Segment>) void { self.Insert(at, clip, i18n.TrIn("singularity-wave", "Paste")) }
 
     fn Insert(self, at i64, clip col.Vec<Segment>, label String) void { self.Replace(at, at, clip, label) }
 
     fn Silence(self, from i64, to i64) void {
-        self.Replace(from, to, oneSegment(SilentSegment(to - from)), i18n.Tr("Silence"))
+        self.Replace(from, to, oneSegment(SilentSegment(to - from)), i18n.TrIn("singularity-wave", "Silence"))
     }
 
     fn InsertSilence(self, at i64, frames i64) void {
-        self.Replace(at, at, oneSegment(SilentSegment(frames)), i18n.Tr("Insert Silence"))
+        self.Replace(at, at, oneSegment(SilentSegment(frames)), i18n.TrIn("singularity-wave", "Insert Silence"))
     }
 
     fn TrimTo(self, from i64, to i64) void {
@@ -422,7 +422,7 @@ struct Document implements col.Cloner<Document> {
             s.markers = moved
             s.recount()
             s.modified = true
-            s.checkpoint(i18n.Tr("Crop"))
+            s.checkpoint(i18n.TrIn("singularity-wave", "Crop"))
         })
         self.Changed.Emit()
         self.MarkersChanged.Emit()
@@ -592,7 +592,7 @@ struct Document implements col.Cloner<Document> {
             s.markers.Push(marker.Clone())
             s.markers.Sort(CompareMarkers)
         })
-        self.MarkerCheckpoint(i18n.Tr("Add Marker"))
+        self.MarkerCheckpoint(i18n.TrIn("singularity-wave", "Add Marker"))
     }
 
     fn RemoveMarker(self, index i32) void {
@@ -601,7 +601,7 @@ struct Document implements col.Cloner<Document> {
                 discard s.markers.RemoveAt(index)
             }
         })
-        self.MarkerCheckpoint(i18n.Tr("Remove Marker"))
+        self.MarkerCheckpoint(i18n.TrIn("singularity-wave", "Remove Marker"))
     }
 
     fn SplitVec(self) col.Vec<i64> {
@@ -827,7 +827,7 @@ fn DocumentFromMedia(media DecodedMedia) Document {
         s.segments = oneSegment(SegmentOf(media.Source, 0, media.Source.Frames))
         s.length = media.Source.Frames
         s.markers = col.CloneVec(media.Markers)
-        s.checkpoint(i18n.Tr("Open"))
+        s.checkpoint(i18n.TrIn("singularity-wave", "Open"))
     })
     doc
 }
@@ -838,7 +838,7 @@ fn DocumentFromSource(source PcmSource, title String) Document {
         s.title = text.Copy(title)
         s.segments = oneSegment(SegmentOf(source, 0, source.Frames))
         s.length = source.Frames
-        s.checkpoint(i18n.Tr("New"))
+        s.checkpoint(i18n.TrIn("singularity-wave", "New"))
     })
     doc
 }
@@ -874,7 +874,7 @@ fn loadSegments(list gv.Variant, sources col.Vec<PcmSource>) Result<col.Vec<Segm
     while place < list.Len() {
         const row = list.Child(place)
         const index = num.IntOf(row.Child(0).Signed())
-        if index >= sources.Len() return .Err(FaultOf(i18n.Tr("The audio of this recording is missing")))
+        if index >= sources.Len() return .Err(FaultOf(i18n.TrIn("singularity-wave", "The audio of this recording is missing")))
         var source Option<PcmSource> = .None
         if index >= 0 {
             source = .Some(col.At(sources, index))

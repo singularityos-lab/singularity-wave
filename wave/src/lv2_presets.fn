@@ -117,8 +117,8 @@ fn turtleNumber(value f64) String {
 
 /// Saves the values of an LV2 plugin as a preset bundle and returns its address.
 fn SaveLv2Preset(effect Effect, label String, directory String) Result<String, Fault> {
-    const info = effect.Plugin() else { return .Err(FaultOf(i18n.Tr("Only LV2 plugins have presets"))) }
-    if !starts(info.Kind, "lv2:") return .Err(FaultOf(i18n.Tr("Only LV2 plugins have presets")))
+    const info = effect.Plugin() else { return .Err(FaultOf(i18n.TrIn("singularity-wave", "Only LV2 plugins have presets"))) }
+    if !starts(info.Kind, "lv2:") return .Err(FaultOf(i18n.TrIn("singularity-wave", "Only LV2 plugins have presets")))
     const uri = info.Uri()
     const bundle = joined(directory, slug(info.Name + " " + label) + ".preset.lv2")
     makeDirectories(bundle, 0x1ED)

@@ -40,7 +40,7 @@ fn FaultOf($message String) Fault {
 
 /// The fault of an operation the user stopped.
 fn CancelledFault() Fault {
-    Fault { Cancelled = true Message = i18n.Tr("Cancelled") }
+    Fault { Cancelled = true Message = i18n.TrIn("singularity-wave", "Cancelled") }
 }
 
 /// Asks a running operation to stop, from any thread.
@@ -436,7 +436,7 @@ fn FileExists(file String) bool {
 }
 
 fn readAll(file String) Result<Blob, Fault> {
-    const state = statFile(file) else { return .Err(FaultOf(i18n.Fill1(i18n.Tr("Cannot open %s"), file))) }
+    const state = statFile(file) else { return .Err(FaultOf(i18n.Fill1(i18n.TrIn("singularity-wave", "Cannot open %s"), file))) }
     match readStream(file) {
         Err(fault): .Err(fault)
         Ok(opened): {

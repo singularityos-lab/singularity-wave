@@ -434,7 +434,7 @@ fn RenderSpectrum(doc Document, first i64, columnFrames f64, columns i32, rows i
         mono.Set(frame, sum / f64.From(channels))
         frame += 1
     }
-    const hop = num.MaxInt(1, num.IntOfReal(columnFrames))
+    const hop = num.MaxInt(1, num.Int(columnFrames))
     const count = num.IntOf(span / wide(hop)) + 1
     var spectrum = NewSamples(wide(count) * wide(bins))
     const got = Spectrogram(mono, span, size, hop, WindowHann(), &spectrum, count)

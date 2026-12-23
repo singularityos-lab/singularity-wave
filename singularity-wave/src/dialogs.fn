@@ -85,7 +85,7 @@ fn DialogsOpen(parent sit.Window, title String, filterName String, suffixes cell
 fn DialogsOpenMany(parent sit.Window, title String) cells.List<platform.File> {
     const d = sit.NewFileDialog()
     d.SetTitle(title)
-    d.SetFilters([dialogsFilter(i18n.Tr("Audio files"), DialogsAudioSuffixes())])
+    d.SetFilters([dialogsFilter(i18n.TrIn("singularity-wave", "Audio files"), DialogsAudioSuffixes())])
     fibers.Await<cells.List<platform.File>>(fn(answer fibers.Answer<cells.List<platform.File>>) void capture(d, parent) {
         const reply = answer.Clone()
         d.OpenMultipleAsync(.Some(parent), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($reply) {
@@ -150,7 +150,7 @@ fn DialogsForm(parent sit.Window, title String, actionValue String, &body sit.Bo
     buttons.SetMarginEnd(18)
     buttons.SetMarginTop(4)
     buttons.SetMarginBottom(16)
-    buttons.Append(dlg.AddCancelButton(i18n.Tr("Cancel")))
+    buttons.Append(dlg.AddCancelButton(i18n.TrIn("singularity-wave", "Cancel")))
     const ok = sit.NewButtonWithLabel(actionValue)
     ok.AddCssClass("suggested-action")
     const done2 = done.Clone()

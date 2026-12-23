@@ -51,11 +51,11 @@ methods AutomationMode {
 
     fn Label(self) String {
         match self {
-            Read: i18n.Tr("Read")
-            Write: i18n.Tr("Write")
-            Touch: i18n.Tr("Touch")
-            Latch: i18n.Tr("Latch")
-            Off: i18n.Tr("Off")
+            Read: i18n.TrIn("singularity-wave", "Read")
+            Write: i18n.TrIn("singularity-wave", "Write")
+            Touch: i18n.TrIn("singularity-wave", "Touch")
+            Latch: i18n.TrIn("singularity-wave", "Latch")
+            Off: i18n.TrIn("singularity-wave", "Off")
         }
     }
 }
@@ -536,7 +536,7 @@ struct Clip implements col.Cloner<Clip> {
 
 fn NewClip(source PcmSource, path String, position i64) Clip {
     const name = baseName(path)
-    const shown = i18n.Tr("Clip") if text.IsEmpty(name) else name
+    const shown = i18n.TrIn("singularity-wave", "Clip") if text.IsEmpty(name) else name
     Clip {
         State = Hold<ClipData>(ClipData {
             Id = randomId()
@@ -1190,7 +1190,7 @@ struct Session implements col.Cloner<Session> {
 fn NewSession(rate i32, channels i32) Session {
     const changed = NewSignal()
     const structure = NewSignal()
-    const master = NewTrack(i18n.Tr("Master"), .Bus, channels, rate)
+    const master = NewTrack(i18n.TrIn("singularity-wave", "Master"), .Bus, channels, rate)
     master.SetId("master")
     master.SetOutput("")
     const state = Hold<SessionData>(SessionData {

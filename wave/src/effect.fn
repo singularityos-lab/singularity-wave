@@ -38,8 +38,8 @@ struct EffectParam implements col.Cloner<EffectParam> {
 
     fn FormatValue(self, value f64) String {
         if self.Toggle {
-            if value >= 0.5 return i18n.Tr("On")
-            return i18n.Tr("Off")
+            if value >= 0.5 return i18n.TrIn("singularity-wave", "On")
+            return i18n.TrIn("singularity-wave", "Off")
         }
         if self.Choices.Len() > 0 {
             return col.TextAt(self.Choices, num.ClampInt(num.RoundInt(value), 0, self.Choices.Len() - 1))

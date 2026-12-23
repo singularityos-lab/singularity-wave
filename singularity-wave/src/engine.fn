@@ -4,7 +4,7 @@ import sinty.cells
 import sinty.collections as col
 import sinty.fibers
 import sinty.values
-import sinty.wave
+import wave
 import std.text as strings
 
 /// Calls the handler each time the engine tells something.
@@ -68,13 +68,11 @@ fn Listed<T col.Cloner<T>>(source col.Vec<T>) cells.List<T> {
 
 /// The automation modes in the order of the menus.
 fn AutomationAt(position i32) wave.AutomationMode {
-    match position {
-        1: .Read
-        2: .Write
-        3: .Touch
-        4: .Latch
-        _: .Off
-    }
+    if position == 1 return .Read
+    if position == 2 return .Write
+    if position == 3 return .Touch
+    if position == 4 return .Latch
+    .Off
 }
 
 fn AutomationPosition(mode wave.AutomationMode) i32 {

@@ -116,7 +116,7 @@ fn openPlugin(&plugin pluginState, rate i32, channels i32) void {
     const reason = takeText(failure)
     plugin.loadError = ""
     if isNull(plugin.instance) {
-        plugin.loadError = filled(reason, i18n.Tr("Couldn't load the plugin"))
+        plugin.loadError = filled(reason, i18n.TrIn("singularity-wave", "Couldn't load the plugin"))
         warn("Plugin " + plugin.info.Name + ": " + plugin.loadError)
         return
     }

@@ -137,30 +137,30 @@ fn freshTransportBar() TransportBar {
 fn NewTransportBar() TransportBar {
     const made = freshTransportBar()
     made.base().Box.AddCssClass("wave-transport")
-    const start = made.base().AddIconButton("media-skip-backward-symbolic", i18n.Tr("Go to Start (Home)"), .None)
+    const start = made.base().AddIconButton("media-skip-backward-symbolic", i18n.TrIn("singularity-wave", "Go to Start (Home)"), .None)
     const owner = made.Clone()
     discard start.OnClicked(fn() void capture($owner) {
         owner.EmitStartClicked()
     })
-    made.SetPlayButton(made.base().AddIconButton("media-playback-start-symbolic", i18n.Tr("Play or Pause (Space)"), .None))
+    made.SetPlayButton(made.base().AddIconButton("media-playback-start-symbolic", i18n.TrIn("singularity-wave", "Play or Pause (Space)"), .None))
     const owner2 = made.Clone()
     discard made.PlayButton().OnClicked(fn() void capture($owner2) {
         owner2.EmitPlayClicked()
     })
-    made.SetStopButton(made.base().AddIconButton("media-playback-stop-symbolic", i18n.Tr("Stop"), .None))
+    made.SetStopButton(made.base().AddIconButton("media-playback-stop-symbolic", i18n.TrIn("singularity-wave", "Stop"), .None))
     const owner3 = made.Clone()
     discard made.StopButton().OnClicked(fn() void capture($owner3) {
         owner3.EmitStopClicked()
     })
-    const end = made.base().AddIconButton("media-skip-forward-symbolic", i18n.Tr("Go to End (End)"), .None)
+    const end = made.base().AddIconButton("media-skip-forward-symbolic", i18n.TrIn("singularity-wave", "Go to End (End)"), .None)
     const owner4 = made.Clone()
     discard end.OnClicked(fn() void capture($owner4) {
         owner4.EmitEndClicked()
     })
-    made.SetRecordButton(made.base().AddIconToggle("media-record-symbolic", i18n.Tr("Record (Shift+R)"), .None))
+    made.SetRecordButton(made.base().AddIconToggle("media-record-symbolic", i18n.TrIn("singularity-wave", "Record (Shift+R)"), .None))
     made.RecordButton().AddCssClass("wave-record")
-    made.SetLoopButton(made.base().AddIconToggle("media-playlist-repeat-symbolic", i18n.Tr("Loop the Selection"), .None))
-    made.SetMetronomeButton(made.base().AddIconToggle("alarm-symbolic", i18n.Tr("Metronome"), .None))
+    made.SetLoopButton(made.base().AddIconToggle("media-playlist-repeat-symbolic", i18n.TrIn("singularity-wave", "Loop the Selection"), .None))
+    made.SetMetronomeButton(made.base().AddIconToggle("alarm-symbolic", i18n.TrIn("singularity-wave", "Metronome"), .None))
     made.SetTimeLabel(made.base().AddNumericLabel())
     made.TimeLabel().SetLabel("00:00:00.000")
     made.TimeLabel().AddCssClass("title-4")
@@ -179,7 +179,7 @@ fn NewTransportBar() TransportBar {
     made.SetMeter(NewLevelMeter(false))
     made.Meter().base().SetValign(sit.Align.Center)
     made.Meter().base().SetSizeRequest(120, 10)
-    made.Meter().base().SetTooltipText(i18n.Tr("Output Level"))
+    made.Meter().base().SetTooltipText(i18n.TrIn("singularity-wave", "Output Level"))
     made.base().Box.Append(made.Meter().base())
     made
 }
