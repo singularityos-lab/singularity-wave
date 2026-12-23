@@ -226,6 +226,8 @@ struct PcmSource implements col.Cloner<PcmSource> {
         self.state.Edit(fn(&s sourceState) void capture(temporary) { s.temporary = temporary })
     }
 
+    fn IsTemporary(self) bool { Look<sourceState, bool>(self.state, fn(s sourceState) bool { s.temporary }) }
+
     /// Lends the peaks to a visitor.
     fn WithPeaks(self, visit fn(Peaks) void) void {
         self.state.Edit(fn(&s sourceState) void capture(visit) { visit(s.peaks) })

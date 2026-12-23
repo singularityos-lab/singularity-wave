@@ -1109,9 +1109,9 @@ struct WaveformView implements cells.Handle<WaveformView> {
         self.SetSpecTimer(sit.AddTimeout(0, 60, fn() bool capture($owner, $key2, w, height) {
             owner.SetSpecTimer(0)
             const ownerKept = owner.Clone()
-            const key2 = strings.Copy(key2)
-            fibers.Start(fn() void capture($ownerKept, $key2, w, height) {
-                ownerKept.ComputeSpectral(key2, w, height)
+            const asked = strings.Copy(key2)
+            fibers.Start(fn() void capture($ownerKept, $asked, w, height) {
+                ownerKept.ComputeSpectral(asked, w, height)
             })
             return false
         }))
@@ -1134,7 +1134,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
             const hz = WaveformViewUnitToFreq((f64.From(y) + 0.5) / f64.From(rows), rate, scale)
             rowBins.Push(numeric.ClampInt(values.IntOfF64(numeric.Round(hz * f64.From(fft) / f64.From(rate))), 0, fft / 2))
         }
-        const pixels = Apart<col.Vec<u32>>(fn() col.Vec<u32> capture(d, first, colFrames, cols, rows, fft, $rowBins) {
+        const pixels = Apart<col.Vec<u32>>(fn() col.Vec<u32> capture($d, first, colFrames, cols, rows, fft, $rowBins) {
             wave.RenderSpectrum(d, first, colFrames, cols, rows, fft, rowBins)
         })
         self.SetSpecBusy(false)

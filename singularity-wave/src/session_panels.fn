@@ -348,14 +348,9 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
             const segs = self.Win().Doc().Segments()
             if segs.Size() > 0 {
                 const first = segs.At(0)
-                match first.Source {
-                    Some(known): {
-                        src = known
-                        offset = first.Offset
-                        length = first.Length
-                    }
-                    None: {}
-                }
+                src = wave.SegmentSource(first)
+                offset = first.Offset
+                length = first.Length
             }
             role = "dialogue" if self.Win().Doc().Metadata().Genre == "Speech" else ""
             return self.Win().Doc().Rack.Clone()

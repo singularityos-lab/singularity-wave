@@ -2,6 +2,7 @@ package main
 
 import sinty
 import sinty.cells
+import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
 import sinty.media
@@ -566,9 +567,10 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
                         const bb = (lb + block - 1) / block
                         var bi = values.MaxLong(0, la / block)
                         while bi < bb && bi < level.Count {
-                            for k in range(0, channels, 1) {
-                                lo = numeric.Min(lo, level.Data.At((bi * channels + k) * 2))
-                                hi = numeric.Max(hi, level.Data.At((bi * channels + k) * 2 + 1))
+                            for k in range(0, values.IntOfI64(channels), 1) {
+                                const place = (bi * channels + i64.From(k)) * 2
+                                lo = numeric.Min(lo, level.Data.At(place))
+                                hi = numeric.Max(hi, level.Data.At(place + 1))
                             }
                             bi = bi + 1
                         }
@@ -1120,7 +1122,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
             if idx < t.Rack.Effects().Size() {
                 const effect = t.Rack.Effects().At(idx)
                 const known = effect.Find(p.At(2))
-                const named = effect.Param(known).Label if known >= 0 else p.At(2)
+                const named = labelOf(effect.Param(known)) if known >= 0 else p.At(2)
                 return effect.Title() + ", " + named
             }
         }
@@ -1306,11 +1308,11 @@ struct SessionPage implements cells.Handle<SessionPage> {
             const outcome = DialogsOpen(owner.Win().base().Window, i18n.TrIn("singularity-wave", "Video Reference"), i18n.TrIn("singularity-wave", "Video files"), cells.TextsOf(["mp4", "mkv", "mov", "webm", "avi"]))
             const f = outcome.Clone()
             if f.IsNull() || owner.Session().IsNull() return
-            var vt = owner.Session().VideoTrack()
+            var vt = wave.OrNoTrack(owner.Session().VideoTrack())
             if vt.IsNull() {
                 vt = owner.Session().AddTrack(i18n.TrIn("singularity-wave", "Video"), wave.TrackKind.Video, 0)
                 owner.Session().RemoveTrack(vt)
-                owner.Session().InsertTrack(0, vt.Clone())
+                owner.Session().InsertTrack(0, vt)
             }
             var ms i64 = 60000
             match media.DiscoverMedia(f.GetUri(), 5 * media.MediaSecond()) {
@@ -1386,14 +1388,13 @@ struct SessionPage implements cells.Handle<SessionPage> {
                 if strings.Equal(o.Output(), t4.Id()) {
                     o.SetOutput("master")
                 }
-                const keep = cells.Handles<wave.Send>()
+                var keep = col.NewVec<wave.Send>()
                 for s in o.Sends().Items() {
                     if !strings.Equal(s.Bus, t4.Id()) {
-                        keep.Add(s.Clone())
+                        keep.Push(s.Clone())
                     }
                 }
-                o.ClearSends()
-                o.UseSends(keep)
+                o.SetSends(keep)
             }
             owner3.Edited(i18n.TrIn("singularity-wave", "Delete Track"))
             owner3.Rebuild()
@@ -1406,7 +1407,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
         if buses.Get().Size() == 0 {
             const b = self.Session().AddTrack(i18n.Fill1(i18n.TrIn("singularity-wave", "Bus %d"), format.I32(1)), wave.TrackKind.Bus, self.Session().Channels())
             buses.Set(self.Session().Buses())
-            b.Rack.Add(wave.CreateEffect("reverb", true), -1)
+            b.Rack.Add(EffectOf("reverb", true), -1)
         }
         var names = cells.Texts()
         for b in buses.Get().Items() {
@@ -1423,7 +1424,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
         const t2 = t.Clone()
         const owner = self.Clone()
         const outcome = DialogsForm(self.Win().base().Window, i18n.TrIn("singularity-wave", "Add Send"), i18n.TrIn("singularity-wave", "Add"), &body, NewConfirmedFunc(fn() void capture($buses2, $bus2, $level2, $pre2, $t2, $owner) {
-            const s = wave.NewSend(buses2.Get().At(values.IntOfU32(bus2.Get().Index())).Id())
+            var s = wave.NewSend(buses2.Get().At(values.IntOfU32(bus2.Get().Index())).Id())
             s.LevelDb = values.Must(level2.Get()).GetValue()
             s.PreFader = values.Must(pre2.Get()).GetActive()
             t2.AddSend(s.Clone())
@@ -1449,7 +1450,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
         var i = 0
         while i < t.Rack.Effects().Size() {
             for p in t.Rack.Effects().At(i).Parameters().Items() {
-                if p.Choices.Size() > 0 continue
+                if p.Choices.Len() > 0 continue
                 labels.Add(t.Rack.Effects().At(i).Title() + ", " + p.Label)
                 targets.Get().Add("fx:" + format.I32(i) + ":" + p.Id)
             }
@@ -1602,14 +1603,14 @@ struct SessionPage implements cells.Handle<SessionPage> {
                 const right = c.Duplicate()
                 const cut = at - c.Position()
                 right.SetPosition(at)
-                right.SetSourceOffset(c.SourceOffset() + (0 if !c.Rendered().IsNull() else cut))
+                right.SetSourceOffset(c.SourceOffset() + (0 if c.Rendered().IsSome() else cut))
                 right.SetLength(c.Length() - cut)
                 right.SetFadeIn(0)
                 c.SetLength(cut)
                 c.SetFadeOut(0)
-                if !c.Rendered().IsNull() {
+                if c.Rendered().IsSome() {
                     right.SetSourceOffset(c.SourceOffset() + values.LongOfF64(values.RealOfI64(cut) / c.Stretch()))
-                    right.SetRendered(wave.NoPcmSource())
+                    right.DropRendered()
                 }
                 t.AddClip(right.Clone())
                 t.SortClips()
@@ -1653,7 +1654,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
     }
 
     fn ArmedTracks(self) cells.List<wave.Track> {
-        const list = cells.Handles<wave.Track>()
+        const list = cells.NewList<wave.Track>(fn(value wave.Track) wave.Track { value.Clone() }, fn(left wave.Track, right wave.Track) bool { left.Same(right) })
         if self.Session().IsNull() return list
         for t in self.Session().Tracks().Items() {
             if t.Armed() && t.Kind() == wave.TrackKind.Audio {
@@ -1683,7 +1684,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
             c.SetFadeOut(values.MinLong(c.Length() / 4, i64.From(self.Session().Rate())))
         }
         if what == "denoise" || what == "adaptive_denoise" || what == "declick" || what == "dehum" || what == "declip" || what == "dereverb" {
-            c.Rack.Add(wave.CreateEffect("adaptive_denoise" if what == "denoise" else strings.Copy(what), true), -1)
+            c.Rack.Add(EffectOf("adaptive_denoise" if what == "denoise" else strings.Copy(what), true), -1)
         }
         if what != "fade-in" && what != "fade-out" && what != "denoise" && what != "adaptive_denoise" && what != "declick" && what != "dehum" && what != "declip" && what != "dereverb" {
             self.Win().EditClipInWaveform(c)
@@ -1797,7 +1798,7 @@ fn NewSessionPage(win WaveWindow) SessionPage {
     discard made.Stack().AddNamed(made.Mixer().base(), "mixer")
     made.base().Append(made.Stack())
     const sized = made.Clone()
-    made.Canvas().OnResize(fn(w i32, h i32) void capture($sized) {
+    made.Canvas().base().OnResize(fn(w i32, h i32) void capture($sized) {
         discard h
         if sized.FitMode() && w > 0 {
             const late = sized.Clone()
@@ -1818,6 +1819,8 @@ fn SessionPageTrackH() i32 { 86 }
 fn SessionPageLaneH() i32 { 54 }
 
 fn SessionPageHeaderW() i32 { 230 }
+
+fn labelOf(param wave.EffectParam) String { strings.Copy(param.Label) }
 
 fn clipList() cells.List<wave.Clip> {
     cells.NewList<wave.Clip>(fn(value wave.Clip) wave.Clip { value.Clone() }, fn(left wave.Clip, right wave.Clip) bool { left.Same(right) })

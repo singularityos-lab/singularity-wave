@@ -169,7 +169,7 @@ fn loadedSession(file String) Session {
 
 fn imported(outcome Result<Session, Fault>) Session {
     match outcome {
-        Ok(session): session
+        Ok(session): session.Clone()
         Err(fault): panic(fault.Message)
     }
 }

@@ -8,7 +8,7 @@ import sit.gio as gio
 import std.text as text
 import texts
 
-fn listOf(source String) texts.List {
+fn oneWord(source String) texts.List {
     var list = texts.NewList()
     list.Add(source)
     list
@@ -51,16 +51,16 @@ fn pluginFixtures() void {
     const bundle = joined(directory, "wavetestgain.lv2")
     makeDirectories(bundle, 493)
     const source = "tests/plugins/wavetestgain.lv2/"
-    build(joined(bundle, "wavetestgain.so"), listOf(source + "wavetestgain.c"))
-    build(joined(bundle, "wavetestgain_ui.so"), listOf(source + "wavetestgain_ui.c"))
+    build(joined(bundle, "wavetestgain.so"), oneWord(source + "wavetestgain.c"))
+    build(joined(bundle, "wavetestgain_ui.so"), oneWord(source + "wavetestgain_ui.c"))
     copyFixture(source + "manifest.ttl", joined(bundle, "manifest.ttl"))
     copyFixture(source + "wavetestgain.ttl", joined(bundle, "wavetestgain.ttl"))
-    build(joined(directory, "wavetest_ladspa.so"), listOf("tests/plugins/ladspa_gain.c"))
-    build(joined(directory, "wavetest_crash.so"), listOf("tests/plugins/ladspa_crash.c"))
-    build(joined(directory, "wavetest_scancrash.so"), listOf("tests/plugins/ladspa_scancrash.c"))
-    build(joined(directory, "wavetest_gain.clap"), listOf("tests/plugins/clap_gain.c"))
+    build(joined(directory, "wavetest_ladspa.so"), oneWord("tests/plugins/ladspa_gain.c"))
+    build(joined(directory, "wavetest_crash.so"), oneWord("tests/plugins/ladspa_crash.c"))
+    build(joined(directory, "wavetest_scancrash.so"), oneWord("tests/plugins/ladspa_scancrash.c"))
+    build(joined(directory, "wavetest_gain.clap"), oneWord("tests/plugins/clap_gain.c"))
     const host = joined(directory, "singularity-wave-plugin-host")
-    const parts = ["-w", "-Inative/plugins", "-o", host, "native/plugins/host_main.c", "native/plugins/ttl.c", "native/plugins/wp_util.c", "native/plugins/lv2.c", "native/plugins/ladspa.c", "native/plugins/clap.c", "native/plugins/plugin.c", "native/plugins/instance.c", "native/plugins/presets.c", "-ldl", "-lm", "-lpthread"]
+    const parts = ["-w", "-Inative/plugins", "-o", text.Copy(host), "native/plugins/host_main.c", "native/plugins/ttl.c", "native/plugins/wp_util.c", "native/plugins/lv2.c", "native/plugins/ladspa.c", "native/plugins/clap.c", "native/plugins/plugin.c", "native/plugins/instance.c", "native/plugins/presets.c", "-ldl", "-lm", "-lpthread"]
     var command = texts.NewList()
     command.Add(filled(gio.Getenv("CC"), "cc"))
     for piece in parts {
@@ -188,7 +188,7 @@ test "the scan lists every plugin and survives a crash" {
 fn checkGain(info PluginInfo, isolated bool) void {
     const mode = info.Format + (" isolated" if isolated else " in-process")
     const effect = PluginEffect(info, isolated)
-    const id = col.At(info.Params, 0).Id
+    const id = text.Copy(col.At(info.Params, 0).Id)
     effect.SetPluginValue(id, 0.5)
     effect.Prepare(48000, 2)
     expect(check(text.IsEmpty(effect.LoadError()), mode + " loads " + effect.LoadError()))

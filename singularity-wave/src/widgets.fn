@@ -1020,8 +1020,8 @@ struct EffectEditor implements cells.Handle<EffectEditor> {
     fn Rows(self) cells.List<ParamRow> { cells.Read(self.cell, fn(data effectEditorData) cells.List<ParamRow> { data.rows.Clone() }) }
 
     fn row(self, id String) sit.Box {
-        const made = NewParamRow(Knob { Effect = self.Effect() Id = strings.Copy(id) })
-        self.Rows().Add(made)
+        const made = NewParamRow(Knob { Effect = self.Effect() Id = id + "" })
+        self.Rows().Add(made.Clone())
         made.base()
     }
 }
@@ -1173,22 +1173,22 @@ fn Rounded(cr sit.Canvas, x f64, y f64, w f64, h f64, r f64) void {
 }
 
 fn Text(cr sit.Canvas, w sit.WidgetRef, s String, x f64, y f64, size f64, bold bool) void {
-    const layout = w.CreatePangoLayout(s)
+    var layout = w.CreatePangoLayout(s)
     const fd = drawing.NewFontSpec()
     fd.SetSize(values.IntOfF64(size * f64.From(1024)))
     if bold {
         fd.SetWeight(sit.FontWeight.Bold)
     }
-    layout.SetFont(fd)
+    layout.SetFontDescription(fd.Description())
     cr.MoveTo(x, y)
-    layout.Show(cr)
+    sit.ShowLayout(cr, &layout)
 }
 
 fn TextWidth(w sit.WidgetRef, s String, size f64) f64 {
-    const layout = w.CreatePangoLayout(s)
+    var layout = w.CreatePangoLayout(s)
     const fd = drawing.NewFontSpec()
     fd.SetSize(values.IntOfF64(size * f64.From(1024)))
-    layout.SetFont(fd)
+    layout.SetFontDescription(fd.Description())
     var pw = 0
     var ph = 0
     const size2 = layout.PixelSize()
