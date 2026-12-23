@@ -1,5 +1,6 @@
 package main
 
+import sinty
 import sinty.appcore
 import sinty.cells
 import sinty.fibers
@@ -12,6 +13,7 @@ import sinty.wave
 import sit
 import std.format
 import std.text as strings
+import texts
 
 struct testScriptData {
     win WaveWindow
@@ -73,14 +75,12 @@ struct TestScript implements cells.Handle<TestScript> {
             return
         }
         values.PrintError("script: finished\n")
-        unported("test_script:50", "function GLib.Object.unref")
     }
 
     fn Shot(self, name String) Result<bool, values.Fault> {
         const dir = cells.Or(values.EnvironmentText("WAVE_SHOTS"), values.TemporaryDirectory())
-        const argv = cells.TextsOf(["grim", values.JoinPath([strings.Copy(dir), name + ".png"])])
-        var status = 0
-        unported("test_script:67", "function GLib.Process.spawn_sync")
+        const argv = texts.Lines("grim\n" + values.JoinPath([strings.Copy(dir), name + ".png"]))
+        discard sinty.RunCommand(argv, 0)
         .Ok(true)
     }
 
@@ -148,7 +148,7 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(600)
         }
         if subject == "spectral-apply" {
-            self.Win().SpectralApply(unported("test_script:127", "enum value WaveDsp.SpectralMode.HEAL") if a.At(1) == "heal" else unported("test_script:127", "enum value WaveDsp.SpectralMode.ATTENUATE"), values.ParseReal(a.At(2) if a.Size() > 2 else "-40"))
+            self.Win().SpectralApply(wave.SpectralMode.Heal if a.At(1) == "heal" else wave.SpectralMode.Attenuate, values.ParseReal(a.At(2) if a.Size() > 2 else "-40"))
             return .Ok(2500)
         }
         if subject == "batch" {
@@ -243,7 +243,7 @@ struct TestScript implements cells.Handle<TestScript> {
         if subject == "clip-at" {
             if !self.Win().Session().IsNull() {
                 const t = self.Win().Session().Tracks().At(numeric.ParseInt(a.At(1)))
-                const got = wave.DecoderDecodeSync(a.At(3), wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
+                const got = wave.DecodeFile(a.At(3), wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
                 const c = self.Win().Session().AddClip(t, got.Source, a.At(3), values.LongOfF64(self.Sec(a.At(2)) * f64.From(self.Win().Session().Rate())))
                 discard wave.Pool(self.Win().Session()).IdFor(c.Source(), a.At(3))
                 c.SetName(values.BaseName(a.At(3)))
@@ -287,12 +287,12 @@ struct TestScript implements cells.Handle<TestScript> {
         }
         if subject == "export" {
             const o = self.Win().ExportDefaults(wave.ExportFormatFrom(a.At(1)))
-            const src = self.Win().Doc().base.Clone() if self.Win().ViewName() == "waveform" else self.Win().Session().base.Clone()
+            const src = self.Win().CurrentSound() else { return .Err(values.NewFault("GLib.IOError.FAILED", "nothing is open")) }
             if !self.Win().Session().IsNull() {
                 const done = self.Win().Session().Mixer.PrepareClips() else fault { return .Err(FaultFrom(fault)) }
                 discard done
             }
-            const done = wave.ExporterExportSync(src, a.At(2), o, wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
+            const done = wave.ExportFile(src, a.At(2), o, wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
             discard done
             return .Ok(600)
         }
@@ -336,7 +336,7 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(4000)
         }
         if subject == "dark" {
-            unported("test_script:258", "call Singularity.Style.StyleManager.apply_color_scheme on Singularity.Style.StyleManager")
+            sit.ThemeForceScheme(a.At(1) == "on")
             return .Ok(800)
         }
         if subject == "size" {
@@ -355,7 +355,7 @@ struct TestScript implements cells.Handle<TestScript> {
             return .Ok(3000)
         }
         if subject == "state" {
-            values.PrintError("script: state fullscreened=" + format.Bool(unported("test_script:270", "member Sit.Window.fullscreened of Singularity.Widgets.Window")) + " maximized=" + format.Bool(self.Win().base().Window.IsMaximized()) + "\n")
+            values.PrintError("script: state fullscreened=" + format.Bool(self.Win().base().Window.IsFullscreen()) + " maximized=" + format.Bool(self.Win().base().Window.IsMaximized()) + "\n")
             return .Ok(100)
         }
         if subject == "unmaximize" {
@@ -432,7 +432,6 @@ fn TestScriptMaybeRun(win WaveWindow) void {
     const s = NewTestScript()
     s.SetWin(win.Clone())
     s.SetLines(cells.Split(cells.OrEmpty(text), "\n", 0))
-    unported("test_script:25", "call GLib.Object.ref on x")
     const s2 = s.Clone()
     discard sit.AddTimeout(0, 1200, fn() bool capture($s2) {
         s2.Step()
@@ -453,7 +452,9 @@ fn TestScriptFindLabel(w sit.WidgetRef, text String) Option<sit.WidgetRef> {
 }
 
 fn TestScriptFindAnywhere(text String) Option<sit.WidgetRef> {
-    for tl in unported("test_script:71", "function Sit.Window.list_toplevels").Items() {
+    var toplevels = sit.WindowGetToplevels()
+    while true {
+        const tl = toplevels.PopFront() else { break }
         if !tl.IsVisible() continue
         const r = TestScriptFindLabel(tl.AsWidget(), text)
         if !r.IsNone() return r

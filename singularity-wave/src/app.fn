@@ -93,7 +93,7 @@ struct WaveApp {
 
     fn freshWindow(self) WaveWindow {
         const w = NewWaveWindow(self)
-        w.base.Present()
+        w.base().Present()
         w
     }
 
@@ -107,14 +107,14 @@ struct WaveApp {
         })
         if kind != "" { w.NewSession(kind) }
         if montage != "" { w.OpenMontage(montage) }
-        w.base.Present()
+        w.base().Present()
         w
     }
 
     fn openFiles(self, uris texts.List) WaveWindow {
         const w = self.emptyWindow()
         for i in range(0, uris.Len(), 1) { w.OpenFile(platform.FileForUri(uris.At(i))) }
-        w.base.Present()
+        w.base().Present()
         w
     }
 
@@ -270,7 +270,7 @@ struct waveState implements sinty.AppState<waveState> {
                 Err(fault): { values.PrintError("Wave: " + fault.Message + "\n") }
             }
         })
-        .Some(w.base.Window)
+        .Some(w.base().Window)
     }
 
     fn Shutdown(&self) void { self.app.Devices().Stop() }

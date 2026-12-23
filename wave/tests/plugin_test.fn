@@ -8,6 +8,12 @@ import sit.gio as gio
 import std.text as text
 import texts
 
+fn listOf(source String) texts.List {
+    var list = texts.NewList()
+    list.Add(source)
+    list
+}
+
 fn build(output String, sources texts.List) void {
     var command = texts.NewList()
     command.Add(filled(gio.Getenv("CC"), "cc"))
@@ -45,14 +51,14 @@ fn pluginFixtures() void {
     const bundle = joined(directory, "wavetestgain.lv2")
     makeDirectories(bundle, 493)
     const source = "tests/plugins/wavetestgain.lv2/"
-    build(joined(bundle, "wavetestgain.so"), texts.ListOf([source + "wavetestgain.c"]))
-    build(joined(bundle, "wavetestgain_ui.so"), texts.ListOf([source + "wavetestgain_ui.c"]))
+    build(joined(bundle, "wavetestgain.so"), listOf(source + "wavetestgain.c"))
+    build(joined(bundle, "wavetestgain_ui.so"), listOf(source + "wavetestgain_ui.c"))
     copyFixture(source + "manifest.ttl", joined(bundle, "manifest.ttl"))
     copyFixture(source + "wavetestgain.ttl", joined(bundle, "wavetestgain.ttl"))
-    build(joined(directory, "wavetest_ladspa.so"), texts.ListOf(["tests/plugins/ladspa_gain.c"]))
-    build(joined(directory, "wavetest_crash.so"), texts.ListOf(["tests/plugins/ladspa_crash.c"]))
-    build(joined(directory, "wavetest_scancrash.so"), texts.ListOf(["tests/plugins/ladspa_scancrash.c"]))
-    build(joined(directory, "wavetest_gain.clap"), texts.ListOf(["tests/plugins/clap_gain.c"]))
+    build(joined(directory, "wavetest_ladspa.so"), listOf("tests/plugins/ladspa_gain.c"))
+    build(joined(directory, "wavetest_crash.so"), listOf("tests/plugins/ladspa_crash.c"))
+    build(joined(directory, "wavetest_scancrash.so"), listOf("tests/plugins/ladspa_scancrash.c"))
+    build(joined(directory, "wavetest_gain.clap"), listOf("tests/plugins/clap_gain.c"))
     const host = joined(directory, "singularity-wave-plugin-host")
     const parts = ["-w", "-Inative/plugins", "-o", host, "native/plugins/host_main.c", "native/plugins/ttl.c", "native/plugins/wp_util.c", "native/plugins/lv2.c", "native/plugins/ladspa.c", "native/plugins/clap.c", "native/plugins/plugin.c", "native/plugins/instance.c", "native/plugins/presets.c", "-ldl", "-lm", "-lpthread"]
     var command = texts.NewList()

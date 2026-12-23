@@ -142,6 +142,34 @@ methods Document {
 
     /// Removes the marker equal to this one.
     fn DropMarker(self, known Marker) void { self.RemoveMarker(markerIndex(self.MarkerVec(), known)) }
+
+    /// The files behind the sound now and in the history, each one once.
+    fn UsedFiles(self) col.Vec<String> {
+        var files = col.NewVec<String>()
+        self.state.Edit(fn(&s documentState) void capture(&files) {
+            s.history.Each(fn(index i32, snapshot Snapshot) void capture(&files) {
+                discard index
+                addFiles(snapshot.Segments, &files)
+            })
+            addFiles(s.segments, &files)
+        })
+        files
+    }
+}
+
+fn addFiles(segments col.Vec<Segment>, &files col.Vec<String>) void {
+    segments.Each(fn(index i32, segment Segment) void capture(&files) {
+        discard index
+        const source = SegmentSource(segment)
+        if source.IsNull() return
+        const file = source.Path()
+        var known = false
+        files.Each(fn(place i32, listed String) void capture(&known, file) {
+            discard place
+            if text.Equal(listed, file) { known = true }
+        })
+        if !known { files.Push(file) }
+    })
 }
 
 fn markerIndex(markers col.Vec<Marker>, known Marker) i32 {
@@ -353,3 +381,85 @@ methods Metadata {
         if name == "isrc" { self.Isrc = text.Copy(value) }
     }
 }
+
+struct colorStop {
+    at f64
+    red f64
+    green f64
+    blue f64
+}
+
+fn colorStopAt(index i32) colorStop {
+    if index <= 0 return colorStop { at = 0.0 red = 0.0 green = 0.0 blue = 4.0 }
+    if index == 1 return colorStop { at = 0.15 red = 28.0 green = 16.0 blue = 68.0 }
+    if index == 2 return colorStop { at = 0.35 red = 114.0 green = 31.0 blue = 129.0 }
+    if index == 3 return colorStop { at = 0.55 red = 183.0 green = 55.0 blue = 121.0 }
+    if index == 4 return colorStop { at = 0.75 red = 241.0 green = 96.0 blue = 93.0 }
+    if index == 5 return colorStop { at = 0.9 red = 254.0 green = 175.0 blue = 119.0 }
+    colorStop { at = 1.0 red = 252.0 green = 253.0 blue = 191.0 }
+}
+
+/// Color of a level from 0 to 1 as 0xAARRGGBB.
+fn SpectrumColor(level f64) u32 {
+    var index = 0
+    while index < 5 && level > colorStopAt(index + 1).at { index += 1 }
+    const low = colorStopAt(index)
+    const high = colorStopAt(index + 1)
+    const part = num.Clamp((level - low.at) / (high.at - low.at), 0.0, 1.0)
+    const red = colorByte(low.red + (high.red - low.red) * part)
+    const green = colorByte(low.green + (high.green - low.green) * part)
+    const blue = colorByte(low.blue + (high.blue - low.blue) * part)
+    0xFF000000 | red << 16 | green << 8 | blue
+}
+
+fn colorByte(value f64) u32 { num.UnsignedOfReal(value) }
+
+/// Paints the spectrum over time of a part of a document: columns by rows pixels of blue, green, red and alpha.
+/// rowBins holds the bin of each row.
+fn RenderSpectrum(doc Document, first i64, columnFrames f64, columns i32, rows i32, size i32, rowBins col.Vec<i32>) col.Vec<u32> {
+    const bins = size / 2 + 1
+    const channels = doc.Channels()
+    const span = num.LongOfReal(columnFrames * f64.From(columns)) + wide(size)
+    var buffer = NewFrames(span, channels)
+    doc.Render(first - wide(size / 2), span, &buffer, 0)
+    var mono = NewSamples(span)
+    var frame i64 = 0
+    while frame < span {
+        var sum = 0.0
+        var channel = 0
+        while channel < channels {
+            sum += buffer.At(frame * wide(channels) + wide(channel))
+            channel += 1
+        }
+        mono.Set(frame, sum / f64.From(channels))
+        frame += 1
+    }
+    const hop = num.MaxInt(1, num.IntOfReal(columnFrames))
+    const count = num.IntOf(span / wide(hop)) + 1
+    var spectrum = NewSamples(wide(count) * wide(bins))
+    const got = Spectrogram(mono, span, size, hop, WindowHann(), &spectrum, count)
+    var pixels = col.NewVec<u32>()
+    var row = 0
+    while row < rows {
+        const bin = wide(rowBins.At(row))
+        row += 1
+        var column = 0
+        while column < columns {
+            const offset = num.LongOfReal(f64.From(column) * columnFrames)
+            const place = (offset + wide(size / 2)) / wide(hop)
+            column += 1
+            if place >= wide(got) || first + offset >= doc.Length() {
+                pixels.Push(0)
+                continue
+            }
+            const level = (spectrum.At(place * wide(bins) + bin) + 110.0) / 110.0
+            pixels.Push(SpectrumColor(num.Clamp(level, 0.0, 1.0)))
+        }
+    }
+    pixels
+}
+
+/// A fresh folder for work files, or no name when it cannot be made.
+fn TemporaryFolder() String { makeTemporaryDirectory("singularity-wave") }
+
+fn RemoveFolder(directory String) void { removeDirectory(directory) }

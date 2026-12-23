@@ -134,3 +134,13 @@ fn AllFormats() cells.List<wave.ExportFormat> {
     })
     list
 }
+
+/// Runs work on another thread, lets the interface go on and returns the result.
+fn Apart<T>($work fn() T) T {
+    var pending Option<fn() T> = .Some($work)
+    fibers.Await<T>(fn(answer fibers.Answer<T>) void capture(&pending) {
+        const job = replace pending with .None else { return }
+        const kept = answer.Clone()
+        wave.RunFor<T>($job, fn($result T) void capture($kept) { kept.Give(result) })
+    })
+}

@@ -4,6 +4,7 @@ import sinty
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
+import sinty.media
 import sinty.numeric
 import sinty.platform
 import sinty.samples
@@ -575,7 +576,7 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
             for i in range(0, 24 + 1, 1) {
                 const tt = f64.From(i) / 24.0
                 const xx = x0 + (fx - x0) * tt
-                const yy = top + ch - unported("timeline_view:424", "function WaveDsp.fade_gain") * (ch - 2.0)
+                const yy = top + ch - wave.FadeGain(tt, c.FadeInCurve()) * (ch - 2.0)
                 if i == 0 {
                     cr.MoveTo(xx, yy)
                 } else {
@@ -589,7 +590,7 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
             for i in range(0, 24 + 1, 1) {
                 const tt = f64.From(i) / 24.0
                 const xx = fx + (x1 - fx) * tt
-                const yy = top + ch - unported("timeline_view:435", "function WaveDsp.fade_gain") * (ch - 2.0)
+                const yy = top + ch - wave.FadeGain(1.0 - tt, c.FadeOutCurve()) * (ch - 2.0)
                 if i == 0 {
                     cr.MoveTo(xx, yy)
                 } else {
@@ -1298,19 +1299,12 @@ struct SessionPage implements cells.Handle<SessionPage> {
                 owner.Session().RemoveTrack(vt)
                 owner.Session().InsertTrack(0, vt.Clone())
             }
-            var ms i64 = 0
-            var failure Option<values.Fault> = .None
-            while true {
-                const d = unported("timeline_view:904", "new Gst.PbUtils.Discoverer (Gst.PbUtils.Discoverer)")
-                const info = unported("timeline_view:905", "call Gst.PbUtils.Discoverer.discover_uri on Gst.PbUtils.Discoverer")
-                ms = unported("timeline_view:906", "cast from Gst.ClockTime to int64")
-                break
-            }
-            match failure {
-                Some(e): {
-                    ms = 60000
+            var ms i64 = 60000
+            match media.DiscoverMedia(f.GetUri(), 5 * media.MediaSecond()) {
+                Ok(info): {
+                    if info.Ok() { ms = info.Duration() / 1000000 }
                 }
-                None: {}
+                Err(problem): { discard problem }
             }
             vt.AddVideo(wave.NewVideoSegment(f.GetUri(), owner.Cursor(), 0, ms))
             owner.Edited(i18n.Tr("Add Video"))
@@ -1323,22 +1317,20 @@ struct SessionPage implements cells.Handle<SessionPage> {
     }
 
     fn RenameTrack(self, t wave.Track) void {
-        var body Option<sit.Box> = .None
+        var body = sit.NewBox(sit.Orientation.Vertical, 0)
         const name = values.NewVar<Option<sinty.EntryRow>>(.None, fn(value Option<sinty.EntryRow>) Option<sinty.EntryRow> { value })
-        var result sit.Box = unported("", "no empty value for Sit.Box")
         const t2 = t.Clone()
         const name2 = name.Clone()
         const owner = self.Clone()
-        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Rename Track"), i18n.Tr("Rename"), &result, NewConfirmedFunc(fn() void capture($t2, $name2, $owner) {
+        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Rename Track"), i18n.Tr("Rename"), &body, NewConfirmedFunc(fn() void capture($t2, $name2, $owner) {
             t2.SetName(cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else t2.Name())
             owner.Edited(i18n.Tr("Rename Track"))
             owner.Rebuild()
         }), 460)
-        body = .Some(result)
         const dlg = outcome
         const g = sinty.NewPreferencesGroup(i18n.Tr("Track"))
         name.Set(.Some(DialogsEntryRow(g, i18n.Tr("Name"), t.Name())))
-        values.Must(body).Append(g.AsWidget())
+        body.Append(g.AsWidget())
         dlg.OpenDialog()
     }
 
@@ -1407,18 +1399,17 @@ struct SessionPage implements cells.Handle<SessionPage> {
         for b in buses.Get().Items() {
             names.Add(b.Name())
         }
-        var body Option<sit.Box> = .None
+        var body = sit.NewBox(sit.Orientation.Vertical, 0)
         const bus = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
         const level = values.NewVar<Option<sit.SpinButton>>(.None, fn(value Option<sit.SpinButton>) Option<sit.SpinButton> { value })
         const pre = values.NewVar<Option<sit.Switch>>(.None, fn(value Option<sit.Switch>) Option<sit.Switch> { value })
-        var result sit.Box = unported("", "no empty value for Sit.Box")
         const buses2 = buses.Clone()
         const bus2 = bus.Clone()
         const level2 = level.Clone()
         const pre2 = pre.Clone()
         const t2 = t.Clone()
         const owner = self.Clone()
-        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Add Send"), i18n.Tr("Add"), &result, NewConfirmedFunc(fn() void capture($buses2, $bus2, $level2, $pre2, $t2, $owner) {
+        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Add Send"), i18n.Tr("Add"), &body, NewConfirmedFunc(fn() void capture($buses2, $bus2, $level2, $pre2, $t2, $owner) {
             const s = wave.NewSend(buses2.Get().At(values.IntOfU32(bus2.Get().Index())).Id())
             s.LevelDb = values.Must(level2.Get()).GetValue()
             s.PreFader = values.Must(pre2.Get()).GetActive()
@@ -1426,13 +1417,12 @@ struct SessionPage implements cells.Handle<SessionPage> {
             owner.Edited(i18n.Tr("Add Send"))
             owner.Rebuild()
         }), 460)
-        body = .Some(result)
         const dlg = outcome
         const g = sinty.NewPreferencesGroup(i18n.Tr("Send"))
         bus.Set(DialogsChoiceRow(g, i18n.Tr("Bus"), names, 0, .None))
         level.Set(.Some(DialogsSpinRow(g, i18n.Tr("Level"), -60.0, 12.0, 0.5, -6.0, 1, .Some("dB"), .None)))
         pre.Set(.Some(DialogsSwitchRow(g, i18n.Tr("Before the Fader"), false, .Some(i18n.Tr("The send ignores the track volume")))))
-        values.Must(body).Append(g.AsWidget())
+        body.Append(g.AsWidget())
         dlg.OpenDialog()
     }
 
@@ -1452,14 +1442,13 @@ struct SessionPage implements cells.Handle<SessionPage> {
             }
             i += 1
         }
-        var body Option<sit.Box> = .None
+        var body = sit.NewBox(sit.Orientation.Vertical, 0)
         const param = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
-        var result sit.Box = unported("", "no empty value for Sit.Box")
         const t2 = t.Clone()
         const targets2 = targets.Clone()
         const param2 = param.Clone()
         const owner = self.Clone()
-        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Automate"), i18n.Tr("Add Lane"), &result, NewConfirmedFunc(fn() void capture($t2, $targets2, $param2, $owner) {
+        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Automate"), i18n.Tr("Add Lane"), &body, NewConfirmedFunc(fn() void capture($t2, $targets2, $param2, $owner) {
             const l = t2.Lane(targets2.Get().At(values.IntOfU32(param2.Get().Index())), true)
             l.Min = 0.0
             l.Max = 1.0
@@ -1467,11 +1456,10 @@ struct SessionPage implements cells.Handle<SessionPage> {
             owner.Edited(i18n.Tr("Add Automation"))
             owner.Rebuild()
         }), 460)
-        body = .Some(result)
         const dlg = outcome
         const g = sinty.NewPreferencesGroup(i18n.Tr("Lane"))
         param.Set(DialogsChoiceRow(g, i18n.Tr("Parameter"), labels, 0, .None))
-        values.Must(body).Append(g.AsWidget())
+        body.Append(g.AsWidget())
         dlg.OpenDialog()
     }
 
@@ -1788,7 +1776,18 @@ fn NewSessionPage(win WaveWindow) SessionPage {
     made.SetMixer(NewMixerView(made))
     discard made.Stack().AddNamed(made.Mixer().base(), "mixer")
     made.base().Append(made.Stack())
-    unported("timeline_view:583", "signal Sit.DrawingArea.resize")
+    const sized = made.Clone()
+    made.Canvas().OnResize(fn(w i32, h i32) void capture($sized) {
+        discard h
+        if sized.FitMode() && w > 0 {
+            const late = sized.Clone()
+            discard sit.AddIdle(200, fn() bool capture($late) {
+                late.ZoomFit()
+                false
+            })
+        }
+        sized.UpdateAdjustment()
+    })
     made
 }
 

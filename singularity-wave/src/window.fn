@@ -4,8 +4,10 @@ import gvariant
 import sinty
 import sinty.appcore
 import sinty.cells
+import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
+import sinty.media
 import sinty.numeric
 import sinty.platform
 import sinty.samples
@@ -13,8 +15,10 @@ import sinty.streams
 import sinty.values
 import sinty.wave
 import sit
+import std.collections as plain
 import std.format
 import std.text as strings
+import texts
 
 struct sourceFuncData {
     run fn() bool
@@ -41,7 +45,7 @@ fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<
 fn runSourceFunc(call fn() bool) bool { call() }
 
 struct sessionLoaderData {
-    run fn() wave.Session
+    run fn() Result<wave.Session, wave.Fault>
 }
 
 struct SessionLoader implements cells.Handle<SessionLoader> {
@@ -55,17 +59,15 @@ struct SessionLoader implements cells.Handle<SessionLoader> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) wave.Session { cells.Read(self.cell, fn(data sessionLoaderData) wave.Session { runSessionLoader(data.run) }) }
+    fn Call(self) Result<wave.Session, wave.Fault> { cells.Read(self.cell, fn(data sessionLoaderData) Result<wave.Session, wave.Fault> { data.run() }) }
 }
 
 fn NoSessionLoader() SessionLoader { SessionLoader { cell = cells.NullCell<sessionLoaderData>() } }
 
-fn NewSessionLoader($run fn() wave.Session) SessionLoader { SessionLoader { cell = cells.NewCell<sessionLoaderData>(sessionLoaderData { run = run }) } }
-
-fn runSessionLoader(call fn() wave.Session) wave.Session { call() }
+fn NewSessionLoader($run fn() Result<wave.Session, wave.Fault>) SessionLoader { SessionLoader { cell = cells.NewCell<sessionLoaderData>(sessionLoaderData { run = run }) } }
 
 struct docOpData {
-    run fn() void
+    run fn() Result<bool, values.Fault>
 }
 
 struct DocOp implements cells.Handle<DocOp> {
@@ -79,14 +81,12 @@ struct DocOp implements cells.Handle<DocOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data docOpData) void { runDocOp(data.run) }) }
+    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data docOpData) Result<bool, values.Fault> { data.run() }) }
 }
 
 fn NoDocOp() DocOp { DocOp { cell = cells.NullCell<docOpData>() } }
 
-fn NewDocOp($run fn() void) DocOp { DocOp { cell = cells.NewCell<docOpData>(docOpData { run = run }) } }
-
-fn runDocOp(call fn() void) void { call() }
+fn NewDocOp($run fn() Result<bool, values.Fault>) DocOp { DocOp { cell = cells.NewCell<docOpData>(docOpData { run = run }) } }
 
 struct weakWaveWindow {
     native Option<sinty.AppWindow>
@@ -317,7 +317,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn PrepareMove(self) Result<bool, values.Fault> {
         if self.Recorder().Recording() {
-            return .Err(unported("window:93", "new Singularity.Migration.MigrationError (Singularity.Migration.MigrationError.UNSUPPORTED)"))
+            return .Err(values.NewFault("Singularity.Migration.MigrationError.UNSUPPORTED", i18n.Tr("Stop recording before moving Wave")))
         }
         .Ok(true)
     }
@@ -331,16 +331,15 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const current = wave.SessionText(self.Session())
             const pool = wave.Pool(self.Session())
             const media = appcore.NewVariantBuilder("a(ssi)")
-            const table = pool.ById()
-            for key in table.Keys().Items() {
-                const entry = table.At(key)
+            for at in range(0, pool.Size(), 1) {
+                const entry = pool.SourceAt(at)
                 var index = sources.IndexOf(entry)
                 if index < 0 {
                     sources.Add(entry.Clone())
                     index = sources.Size() - 1
                 }
-                const p = cells.Or(pool.Paths().Get(key), "")
-                media.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(key), appcore.VariantString(WaveWindowPortable(p) if p != "" else ""), appcore.VariantInt32(index)])))
+                const p = pool.PathAt(at)
+                media.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(pool.IdAt(at)), appcore.VariantString(WaveWindowPortable(p) if p != "" else ""), appcore.VariantInt32(index)])))
             }
             d.InsertValue("session", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt32(self.Session().Rate()), appcore.VariantInt32(self.Session().Channels()), appcore.VariantString(current), media.End(), appcore.VariantStrv(self.Session().History().Copy()), appcore.VariantStrv(self.Session().HistoryLabels().Copy()), appcore.VariantInt32(self.Session().HistoryIndex()), appcore.VariantString(WaveWindowPortable(self.Session().Path()) if self.Session().Path() != "" else ""), appcore.VariantBoolean(self.Session().Modified())])))
             var a i64 = 0
@@ -350,7 +349,11 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             d.InsertValue("timeline", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantDouble(self.SessionPage().Fpp()), appcore.VariantInt64(self.SessionPage().Scroll()), appcore.VariantInt64(self.SessionPage().Cursor()), appcore.VariantInt64(a), appcore.VariantInt64(b), self.ClipIndex(self.SessionPage().SelectedClip(), track), self.ClipIndex(self.EditingClip(), -1)])))
         }
         if !self.Doc().IsNull() {
-            d.InsertValue("document", self.Doc().SaveEdits(sources))
+            var used = col.NewVec<wave.PcmSource>()
+            for known in sources.Items() { used.Push(known.Clone()) }
+            d.InsertValue("document", appcore.VariantOf(self.Doc().SaveEdits(&used)))
+            sources.Clear()
+            for known in Listed<wave.PcmSource>(used).Items() { sources.Add(known) }
             d.InsertValue("path", appcore.VariantString(WaveWindowPortable(self.Doc().Path()) if self.Doc().Path() != "" else ""))
             d.InsertValue("wave", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantDouble(self.Wave().Fpp()), appcore.VariantInt64(self.Wave().Scroll()), appcore.VariantBoolean(self.Wave().Fitted()), appcore.VariantInt64(self.Wave().SelA()), appcore.VariantInt64(self.Wave().SelB()), appcore.VariantInt64(self.Wave().Cursor()), appcore.VariantInt32(self.Wave().Mode().Value()), appcore.VariantInt32(self.Wave().Tool().Value())])))
         }
@@ -394,29 +397,16 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 files.Add(WaveWindowPortable(self.Session().Path()))
             }
             const pool = wave.Pool(self.Session())
-            for p in pool.Paths().Values().Items() {
+            for at in range(0, pool.Size(), 1) {
+                const p = pool.PathAt(at)
                 if p != "" && values.FileExists(p) {
                     files.Add(WaveWindowPortable(p))
                 }
             }
-            for s in pool.ById().Values().Items() {
-                files.Add(WaveWindowPortable(s.Path()))
-            }
+            for at in range(0, pool.Size(), 1) { files.Add(WaveWindowPortable(pool.SourceAt(at).Path())) }
         }
         if !self.Doc().IsNull() {
-            const seen = cells.TextSet()
-            for snap in self.Doc().History().Items() {
-                for seg in snap.Segments.Items() {
-                    if !seg.Source.IsNull() && seen.Add(seg.Source.Path()) {
-                        files.Add(WaveWindowPortable(seg.Source.Path()))
-                    }
-                }
-            }
-            for seg in self.Doc().GetSegments().Items() {
-                if !seg.Source.IsNull() && seen.Add(seg.Source.Path()) {
-                    files.Add(WaveWindowPortable(seg.Source.Path()))
-                }
-            }
+            for path in TextList(self.Doc().UsedFiles()).Items() { files.Add(WaveWindowPortable(path)) }
         }
         return files.Copy()
     }
@@ -479,18 +469,19 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 }
                 if !(!entry.IsNull()) break
                 if source < 0 || source >= sources.Size() continue
-                pool.ById().Set(cells.OrEmpty(id), sources.At(source))
-                pool.Paths().Set(cells.OrEmpty(id), WaveWindowLocal(cells.OrEmpty(file)) if !cells.IsText(file, "") else "")
+                pool.Put(cells.OrEmpty(id), sources.At(source), WaveWindowLocal(cells.OrEmpty(file)) if !cells.IsText(file, "") else "")
             }
             wave.RestoreInto(s, cells.OrEmpty(current))
-            s.RestoreHistory(states.GetStrv(), labels.GetStrv(), index)
+            s.RestoreHistory(TextVec(states.GetStrv()), TextVec(labels.GetStrv()), index)
             s.SetPath(WaveWindowLocal(cells.OrEmpty(path)) if !cells.IsText(path, "") else "")
             self.BindSession(s)
             s.SetModified(modified)
         }
         const edits = d.LookupValue("document", "(sa(ixx)a(sa(ixx)as)ibbs)")
         if !edits.IsNull() {
-            const got = wave.LoadEdits(edits, sources) else fault { return .Err(FaultFrom(fault)) }
+            var kept = col.NewVec<wave.PcmSource>()
+            for known in sources.Items() { kept.Push(known.Clone()) }
+            const got = wave.LoadEdits(edits.Value(), kept) else fault { return .Err(FaultFrom(fault)) }
             const restored = got.Clone()
             const found = d.LookupValue("path", "s")
             const path = (found.Clone() if !found.IsNull() else appcore.VariantString("")).GetString()
@@ -570,8 +561,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     }
 
     fn BuildWelcome(self) sit.WidgetRef {
-        const wp = sinty.NewWelcomePage("", "", "")
-        unported("window:272", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        const wp = sinty.NewWelcomePage("dev.sinty.wave", "", "")
         wp.SetTitle(i18n.Tr("Wave"))
         wp.SetSubtitle(i18n.Tr("Record, edit, restore and mix audio"))
         const owner = self.Clone()
@@ -598,21 +588,21 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn FillRecent(self) void {
         self.RecentList().Clear()
-        const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
+        const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value.Clone() }, sameRecent)
         const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
-        const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
-            each.Add(taken)
-        }
+        const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value.Clone() }, sameRecent)
+        found.Each(fn(at i32, info sit.RecentInfo) void capture(each) {
+            discard at
+            each.Add(info.Clone())
+        })
         for info in each.Items() {
             if !info.Exists() continue
-            if unported("window:290", "call Sit.RecentInfo.has_application on #sit.RecentInfo") || strings.EndsWith(info.GetUri(), ".wave") {
+            if openedByWave(info) || strings.EndsWith(info.GetUri(), ".wave") {
                 items.Add(info)
             }
         }
         items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
-            unported("window:292", "call Sit.RecentInfo.get_modified on Sit.RecentInfo").Compare(unported("window:292", "call Sit.RecentInfo.get_modified on Sit.RecentInfo"))
+            platform.DateTimeFromUnixLocal(b.GetModifiedUnix()).Compare(platform.DateTimeFromUnixLocal(a.GetModifiedUnix()))
         })
         var count = 0
         for info2 in items.Items() {
@@ -663,7 +653,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         })
         const owner2 = self.Clone()
         discard self.Wave().OnCursorMoved(fn(f i64) void capture($owner2) {
-            if owner2.Player().Playing() && owner2.Player().Current().Same(owner2.Doc().base) {
+            if owner2.Player().Playing() && owner2.PlaysDocument() {
                 owner2.Player().Play(f)
             }
             owner2.UpdateStatus()
@@ -671,9 +661,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const owner3 = self.Clone()
         discard self.Wave().OnFadeApplied(fn(fadeIn bool, frames i64, curve i32) void capture($owner3) {
             const owner3 = owner3.Clone()
-            owner3.RunDoc(NewDocOp(fn() void capture($owner3, fadeIn, frames, curve) {
-                const done = wave.Fade(owner3.Doc(), 0 if fadeIn else owner3.Doc().Length() - frames, frames if fadeIn else owner3.Doc().Length(), fadeIn, curve) else fault { panic(fault.Message) }
+            owner3.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner3, fadeIn, frames, curve) {
+                const done = wave.Fade(owner3.Doc(), 0 if fadeIn else owner3.Doc().Length() - frames, frames if fadeIn else owner3.Doc().Length(), fadeIn, curve) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         })
         discard self.Work().AddNamed(editor, "waveform")
@@ -735,7 +726,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     }
 
     fn BuildInspector(self) sit.WidgetRef {
-        self.SetInspector(unported("window:371", "NewInspectorPanel wants width i32, insetHeader bool"))
+        self.SetInspector(sinty.NewInspectorPanel(372, true))
         self.Inspector().SetScrollPages(true)
         self.SetRackPanel(NewRackPanel())
         const owner = self.Clone()
@@ -861,7 +852,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         discard self.Track(self.base().AddBubbleIcon("go-previous-symbolic", i18n.Tr("Close (Ctrl+W)"), fn() void capture($owner) {
             owner.Run("close-document", appcore.NoVariant())
         }))
-        self.SetViewSwitch(unported("window:463", "new Singularity.Widgets.BubbleSwitcher (Singularity.Widgets.BubbleSwitcher)"))
+        self.SetViewSwitch(sinty.NewBubbleSwitcher())
         self.ViewSwitch().AddOption("waveform", i18n.Tr("Waveform"))
         self.ViewSwitch().AddOption("multitrack", i18n.Tr("Multitrack"))
         self.ViewSwitch().AddOption("mixer", i18n.Tr("Mixer"))
@@ -918,7 +909,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         m.AddItem(i18n.Tr("Print…"), "document-print-symbolic", fn() void capture($owner11) {
             owner11.Run("print", appcore.NoVariant())
         })
-        unported("window:490", "signal Sit.Widget.show")
+        const owner13 = self.Clone()
+        discard m.Popover.OnMap(fn() void capture($owner13, sessionRows, montageRow) {
+            const open = !owner13.Session().IsNull()
+            for row in sessionRows.Items() { row.SetVisible(open) }
+            values.Must(montageRow).SetVisible(open && strings.StartsWith(owner13.Session().Template(), "montage:"))
+        })
         const save = self.base().AddBubbleMenu("document-save-symbolic", i18n.Tr("Save and Export"), m)
         discard self.Track(save)
         const owner12 = self.Clone()
@@ -1058,7 +1054,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.SetPanelVisible(!self.GetPanelVisible())
         }
         if name == "fullscreen" {
-            if unported("window:549", "member Sit.Window.fullscreened of Singularity.Widgets.Window") {
+            if self.base().Window.IsFullscreen() {
                 self.base().Window.Unfullscreen()
             } else {
                 self.base().Window.Fullscreen()
@@ -1110,14 +1106,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.StopAll()
         if n2 == "waveform" {
             self.Work().SetVisibleChildName("waveform")
-            self.Player().Open(self.Doc().base)
-            const owner = self.Clone()
-            self.Player().ApplyHook(wave.NewBlockHook(fn(value1 samples.Singles, value2 i32, value3 i64) void capture($owner) { owner.PreviewHook(value1, value2, value3) }))
+            self.Player().Open(.Wave(self.Doc()))
+            self.HookPreview()
         } else {
             self.Work().SetVisibleChildName("multitrack")
             self.SessionPage().ShowMixer(n2 == "mixer")
-            self.Player().Open(self.Session().base)
-            self.Player().ApplyHook(wave.NoBlockHook())
+            self.Player().Open(.Mix(self.Session()))
+            self.Player().ClearHook()
         }
         self.ViewSwitch().SetActive(n2)
         self.Ribbon().SyncView(n2, !self.Session().IsNull())
@@ -1127,10 +1122,25 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.UpdateStatus()
     }
 
-    fn PreviewHook(self, buf samples.Singles, frames i32, frame i64) void {
-        if !self.Doc().IsNull() && self.Doc().Rack.HasRealtime() {
-            self.Doc().Rack.Process(buf, frames)
+    /// Tells whether the player holds the open document.
+    fn PlaysDocument(self) bool {
+        const current = self.Player().Current() else { return false }
+        match current {
+            Wave(doc): doc.Same(self.Doc())
+            Mix(session): {
+                discard session
+                false
+            }
         }
+    }
+
+    /// Plays the rack of the document over what is heard.
+    fn HookPreview(self) void {
+        const rack = self.Doc().Rack.Clone()
+        self.Player().SetHook(fn(&block wave.Samples, frames i32, frame i64) void capture($rack) {
+            discard frame
+            if rack.HasRealtime() { rack.Process(&block, i64.From(frames)) }
+        })
     }
 
     fn ShowWelcome(self) void {
@@ -1160,6 +1170,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const owner = self.Clone()
         self.SetMeterTimer(sit.AddTimeout(0, 50, fn() bool capture($owner) {
             const m = owner.Player().Meter.Clone()
+            const reading = m.Read()
             if !owner.Player().Playing() {
                 m.Decay()
             }
@@ -1167,11 +1178,11 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 const lv = samples.SinglesOf([owner.Recorder().Level(), owner.Recorder().Level()])
                 owner.Transport().Meter().SetLevels(lv, 2)
             } else {
-                owner.Transport().Meter().SetLevels(m.Peak(), m.Channels())
+                owner.Transport().Meter().SetLevels(wave.SinglesFrom(reading.Peak), reading.Channels)
             }
             if owner.Player().Playing() {
                 if owner.CurrentPanel() == "loudness" {
-                    owner.LoudnessPanel().Gauge().Update(m.Momentary(), m.ShortTerm(), m.Integrated())
+                    owner.LoudnessPanel().Gauge().Update(reading.Momentary, reading.ShortTerm, reading.Integrated)
                 }
                 if owner.CurrentPanel() == "analysis" {
                     owner.AnalysisPanel().Live(m)
@@ -1268,9 +1279,31 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         return self.Session().Markers() if !self.Session().IsNull() else cells.NullList<wave.Marker>()
     }
 
-    fn CurrentMetadata(self) wave.Metadata {
-        if self.ViewName() == "waveform" && !self.Doc().IsNull() return self.Doc().Metadata()
-        return self.Session().Metadata() if !self.Session().IsNull() else wave.NoMetadata()
+    fn CurrentMetadata(self) Option<wave.Metadata> {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() return .Some(self.Doc().Metadata())
+        if self.Session().IsNull() return .None
+        .Some(self.Session().Metadata())
+    }
+
+    /// Changes the tags of what is open.
+    fn EditMetadata(self, change fn(&wave.Metadata) void) void {
+        var tags = self.CurrentMetadata() else { return }
+        change(&tags)
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().SetMetadata(tags)
+        } else {
+            self.Session().SetMetadata(tags)
+        }
+    }
+
+    /// Changes one marker and keeps a step in the history.
+    fn EditMarker(self, marker wave.Marker, label String, change fn(&wave.Marker) void) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            discard self.Doc().ChangeMarker(marker, change)
+        } else {
+            if !self.Session().IsNull() { discard self.Session().ChangeMarker(marker, change) }
+        }
+        self.MarkersEdited(label)
     }
 
     fn FormatSummary(self) String {
@@ -1298,9 +1331,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     fn HistoryLabels(self, &labels cells.List<String>, &index i32) void {
         var l = cells.Texts()
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            for s in self.Doc().History().Items() {
-                l.Add(strings.Copy(s.Label))
-            }
+            for s in self.Doc().HistoryLabels().Items() { l.Add(strings.Copy(s)) }
             index = self.Doc().HistoryIndex()
         } else {
             if !self.Session().IsNull() {
@@ -1360,9 +1391,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const path2 = cells.CopyOption(path)
             fibers.Start(fn() void capture($owner, $path2) {
                 const path2 = cells.CopyOption(path2)
-                owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2) {
-                    const got = wave.SessionFileLoad(cells.OrEmpty(path2), wave.NoProgress()) else fault { panic(fault.Message) }
-                    got.Clone()
+                owner.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2) {
+                    wave.LoadSession(cells.OrEmpty(path2), wave.NewCancel(), wave.NoProgress())
                 }), path2)
             })
         } else {
@@ -1371,9 +1401,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 const path2 = cells.CopyOption(path)
                 fibers.Start(fn() void capture($owner, $path2) {
                     const path2 = cells.CopyOption(path2)
-                    owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2) {
-                        const got = wave.ImportSesx(cells.OrEmpty(path2)) else fault { panic(fault.Message) }
-                        got.Clone()
+                    owner.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2) {
+                        wave.ImportSesx(cells.OrEmpty(path2))
                     }), .None)
                 })
             } else {
@@ -1383,9 +1412,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                     fibers.Start(fn() void capture($owner, $path2) {
                         const path2 = cells.CopyOption(path2)
                         const owner = owner.Clone()
-                        owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2, $owner) {
-                            const got = wave.ImportOtio(cells.OrEmpty(path2), owner.App().RateSetting()) else fault { panic(fault.Message) }
-                            got.Clone()
+                        owner.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2, $owner) {
+                            wave.ImportOtio(cells.OrEmpty(path2), owner.App().RateSetting())
                         }), .None)
                     })
                 } else {
@@ -1393,18 +1421,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                         self.OpenMontage(cells.OrEmpty(path))
                     } else {
                         if strings.EndsWith(lower, ".cue") {
-                            const audio = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
-                            var result Option<String> = .None
-                            const outcome = wave.ReadCue(cells.OrEmpty(path), 48000, &result)
-                            audio.Set(cells.CopyOption(result))
-                            const marks = outcome.Clone()
-                            if !audio.Get().IsNone() {
+                            const sheet = wave.ReadCue(cells.OrEmpty(path), 48000)
+                            if sheet.Audio != "" {
                                 const owner = self.Clone()
-                                const audio2 = audio.Clone()
+                                const audio = strings.Copy(sheet.Audio)
                                 const path2 = cells.CopyOption(path)
-                                fibers.Start(fn() void capture($owner, $audio2, $path2) {
-                                    owner.OpenAudio(cells.OrEmpty(audio2.Get()), path2)
-                                })
+                                fibers.Start(fn() void capture($owner, $audio, $path2) { owner.OpenAudio(audio, path2) })
                             }
                         } else {
                             const owner = self.Clone()
@@ -1417,7 +1439,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 }
             }
         }
-        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = .None Description = .None MimeType = "application/x-wave-session" if strings.EndsWith(lower, ".wave") else "audio/x-wav" AppName = "Wave" AppExec = "singularity-wave %u" Groups = unported("", "no empty value for #collections.Vec<String>") IsPrivate = false })
+        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = .None Description = .None MimeType = "application/x-wave-session" if strings.EndsWith(lower, ".wave") else "audio/x-wav" AppName = "Wave" AppExec = "singularity-wave %u" Groups = plain.NewVec<String>() IsPrivate = false })
     }
 
     fn OpenMontage(self, path String) void {
@@ -1426,9 +1448,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         fibers.Start(fn() void capture($owner, $path2) {
             const path2 = strings.Copy(path2)
             const owner = owner.Clone()
-            owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2, $owner) {
-                const got = wave.ImportMontage(path2, owner.App().RateSetting()) else fault { panic(fault.Message) }
-                got.Clone()
+            owner.LoadSession(NewSessionLoader(fn() Result<wave.Session, wave.Fault> capture($path2, $owner) {
+                wave.ImportMontage(path2, owner.App().RateSetting())
             }), .None)
         })
     }
@@ -1436,45 +1457,31 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     fn LoadSession(self, loader SessionLoader, path Option<String>) void {
         if !self.ConfirmReplace() return
         self.ApplyBusy(true)
-        const s = values.NewVar<wave.Session>(wave.NoSession(), fn(value wave.Session) wave.Session { value.Clone() })
-        const err = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
-        var failure Option<values.Fault> = .None
-        while true {
-            wave.Run(unported("window:807", "lambda for float[]"), sinty.Qos.User)
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn(e.Message)
-            }
-            None: {}
-        }
+        const kept = loader.Clone()
+        const outcome = Apart<Result<wave.Session, wave.Fault>>(fn() Result<wave.Session, wave.Fault> capture($kept) { kept.Call() })
         self.ApplyBusy(false)
-        if !err.Get().IsNull() {
-            self.ShowError(i18n.Tr("Can't Open"), err.Get().Message)
-            return
+        match outcome {
+            Ok(opened): self.BindSession(opened)
+            Err(problem): self.ShowError(i18n.Tr("Can't Open"), problem.Message)
         }
-        self.BindSession(s.Get())
     }
 
     fn OpenAudio(self, path String, cue Option<String>) void {
         self.ApplyBusy(true)
         const dec = wave.NewDecoder()
         const owner = self.Clone()
-        discard dec.OnProgress(fn(f f64) void capture($owner) {
-            owner.Busy().SetFraction(f)
+        discard dec.Progress.Connect(fn(event wave.Event) void capture($owner) {
+            owner.Busy().SetFraction(event.Real)
         })
         var failure Option<values.Fault> = .None
         while true {
-            const got = dec.Decode(path) else fault {
+            const got = DecodeWith(dec, path) else fault {
                 failure = .Some(fault)
                 break
             }
-            const media = got.Clone()
+            var media = got.Clone()
             if !cue.IsNone() {
-                var audio Option<String> = .None
-                media.Markers.Clear()
-                media.Markers.AddAll(wave.ReadCue(cells.OrEmpty(cue), media.Source.Rate, &audio))
+                media.Markers = col.CloneVec(wave.ReadCue(cells.OrEmpty(cue), media.Source.Rate).Markers)
             }
             self.ApplyBusy(false)
             if !self.Session().IsNull() && self.ViewName() != "waveform" {
@@ -1501,16 +1508,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn ChooseImport(self) void {
         const files = DialogsOpenMany(self.base().Window, i18n.Tr("Import Audio"))
-        if files.IsNone() return
-        var i u32 = 0
-        while i < values.Must(files).GetNItems() {
-            const f = unported("window:858", "cast from #sit.ModelItem? to GLib.File")
+        for f in files.Items() {
             if !self.Session().IsNull() {
                 self.ImportIntoSession(cells.OrEmpty(f.GetPath()), self.SessionPage().PlayheadFrame())
             } else {
                 self.OpenFile(f)
             }
-            i = values.AddU32(i, 1)
         }
     }
 
@@ -1518,7 +1521,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         if self.Session().IsNull() return
         var failure Option<values.Fault> = .None
         while true {
-            const got = wave.DecoderDecodeSync(path, wave.NewCancel(), wave.NoProgress()) else fault {
+            const got = wave.DecodeFile(path, wave.NewCancel(), wave.NoProgress()) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
@@ -1565,18 +1568,22 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.SetDoc(d.Clone())
         self.Doc().Rack.SetIsolatePlugins(self.App().Flag("isolate-plugins", true))
         const owner = self.Clone()
-        discard self.Doc().OnChanged(fn() void capture($owner) {
+        discard Watch(self.Doc().Changed, fn() void capture($owner) {
             owner.AfterEdit()
         })
         const owner2 = self.Clone()
-        discard self.Doc().OnMarkersChanged(fn() void capture($owner2) {
+        discard Watch(self.Doc().MarkersChanged, fn() void capture($owner2) {
             if owner2.CurrentPanel() == "markers" {
                 owner2.MarkersPanel().Refresh()
             }
         })
         const owner3 = self.Clone()
-        discard self.Doc().Rack.OnPluginCrashed(fn(e wave.Effect, msg String) void capture($owner3) {
-            owner3.base().AddToast(sinty.NewToast(i18n.Fill2(i18n.Tr("%s: %s"), e.Title(), msg)))
+        discard self.Doc().Rack.PluginCrashed.Connect(fn(event wave.Event) void capture($owner3) {
+            for e in owner3.Doc().Rack.Effects().Items() {
+                if values.LongOfU64(e.Key()) == event.Whole {
+                    owner3.base().AddToast(sinty.NewToast(i18n.Fill2(i18n.Tr("%s: %s"), e.Title(), event.Text)))
+                }
+            }
         })
         self.Wave().SetDocument(self.Doc())
         self.ShowWork()
@@ -1593,14 +1600,14 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             t.Rack.SetIsolatePlugins(self.App().Flag("isolate-plugins", true))
         }
         const owner = self.Clone()
-        discard s.OnChanged(fn() void capture($owner) {
+        discard Watch(s.Changed, fn() void capture($owner) {
             owner.AfterEdit()
         })
         const owner2 = self.Clone()
-        discard s.OnStructureChanged(fn() void capture($owner2) {
+        discard Watch(s.StructureChanged, fn() void capture($owner2) {
             owner2.SessionPage().Rebuild()
         })
-        s.Mixer.SetRecorder(self.Automation())
+        s.Mixer.SetRecorder(.Some(self.Automation()))
         self.SessionPage().BindSession(s)
         self.ShowWork()
         self.ShowView("multitrack")
@@ -1630,7 +1637,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     fn NewEmptyFile(self) void {
         var failure Option<values.Fault> = .None
         while true {
-            const got = wave.PcmSourceFromSamples(samples.NewSingles(0), self.App().RateSetting(), 2) else fault {
+            const got = wave.SourceFromSamples(wave.NewSamples(0), self.App().RateSetting(), 2) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
@@ -1658,9 +1665,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     fn EditClipInWaveform(self, c wave.Clip) void {
         var failure Option<values.Fault> = .None
         while true {
-            const buf = samples.NewSingles(values.IntOfI64(c.Length() * i64.From(c.Source().Channels)))
-            c.Source().Read(c.SourceOffset(), c.Length(), buf, 0, 0)
-            const got = wave.PcmSourceFromSamples(buf, c.Source().Rate, c.Source().Channels) else fault {
+            const buf = c.Source().ReadAll(c.SourceOffset(), c.Length())
+            const got = wave.SourceFromSamples(buf, c.Source().Rate, c.Source().Channels) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
@@ -1684,7 +1690,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         var failure Option<values.Fault> = .None
         while true {
             const buf = self.Doc().Read(0, self.Doc().Length())
-            const got = wave.PcmSourceFromSamples(buf, self.Doc().Rate(), self.Doc().Channels()) else fault {
+            const got = wave.SourceFromSamples(buf, self.Doc().Rate(), self.Doc().Channels()) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
@@ -1692,7 +1698,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.EditingClip().SetSource(src.Clone())
             self.EditingClip().SetSourceOffset(0)
             self.EditingClip().SetLength(self.Doc().Length())
-            self.EditingClip().SetRendered(wave.NoPcmSource())
+            self.EditingClip().DropRendered()
             discard wave.Pool(self.Session()).IdFor(src, "")
             self.Session().Checkpoint(i18n.Tr("Edit Clip"))
             break
@@ -1768,8 +1774,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     }
 
     fn ShowError(self, title String, message String) void {
-        const dlg = unported("window:1045", "new Singularity.Widgets.ConfirmDialog (Singularity.Widgets.ConfirmDialog.message)")
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewMessageDialog(self.base().Window, title, "", message, "")
         dlg.Present()
     }
 
@@ -1783,12 +1788,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             return
         }
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            self.Player().Open(self.Doc().base)
-            const owner = self.Clone()
-            self.Player().ApplyHook(wave.NewBlockHook(fn(value1 samples.Singles, value2 i32, value3 i64) void capture($owner) { owner.PreviewHook(value1, value2, value3) }))
+            self.Player().Open(.Wave(self.Doc()))
+            self.HookPreview()
             self.Player().SetLooping(self.Transport().LoopButton().GetActive() && self.Wave().HasSelection())
-            self.Player().SetLoopStart(self.Wave().SelA())
-            self.Player().SetLoopEnd(self.Wave().SelB())
+            self.Player().SetLoop(self.Wave().SelA(), self.Wave().SelB())
             self.Player().SetStopAt(self.Wave().SelB() if self.Wave().HasSelection() && !self.Player().Looping() else -1)
             self.Player().Meter.ResetLoudness()
             self.Player().Play(self.Wave().SelA() if self.Wave().HasSelection() else self.Wave().Cursor())
@@ -1810,13 +1813,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                     None: {}
                 }
                 self.Session().Mixer.SetIncludeMetronome(true)
-                self.Player().Open(self.Session().base)
+                self.Player().Open(.Mix(self.Session()))
                 var a i64 = 0
                 var b i64 = 0
                 const range = self.SessionPage().TimeSelection(&a, &b)
                 self.Player().SetLooping(self.Transport().LoopButton().GetActive() && range)
-                self.Player().SetLoopStart(a)
-                self.Player().SetLoopEnd(b)
+                self.Player().SetLoop(a, b)
                 self.Player().SetStopAt(-1)
                 self.Player().Meter.ResetLoudness()
                 self.Player().Play(a if range && self.Player().Looping() else self.SessionPage().PlayheadFrame())
@@ -1931,9 +1933,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             }
             const at = self.Wave().SelA() if self.Wave().HasSelection() else self.Wave().Cursor()
             if self.Wave().HasSelection() {
-                self.Doc().Replace(self.Wave().SelA(), self.Wave().SelB(), self.Clipboard(), i18n.Tr("Paste"))
+                self.Doc().ReplaceWith(self.Wave().SelA(), self.Wave().SelB(), self.Clipboard(), i18n.Tr("Paste"))
             } else {
-                self.Doc().Insert(at, self.Clipboard(), i18n.Tr("Paste"))
+                self.Doc().InsertAll(at, self.Clipboard(), i18n.Tr("Paste"))
             }
             var len i64 = 0
             for s in self.Clipboard().Items() {
@@ -1962,16 +1964,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn RunDoc(self, op DocOp) void {
         self.StopAll()
-        var failure Option<values.Fault> = .None
-        while true {
-            op.Call()
-            break
-        }
-        match failure {
-            Some(e): {
-                self.ShowError(i18n.Tr("Can't Process"), e.Message)
-            }
-            None: {}
+        match op.Call() {
+            Ok(done): { discard done }
+            Err(problem): self.ShowError(i18n.Tr("Can't Process"), problem.Message)
         }
         self.AfterEdit()
     }
@@ -2004,8 +1999,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 const owner = self.Clone()
                 const a2 = a.Clone()
                 const b2 = b.Clone()
-                self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
                     owner.Doc().Silence(a2.Get(), b2.Get())
+                    .Ok(true)
                 }))
             }
         }
@@ -2014,8 +2010,9 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 const owner = self.Clone()
                 const a2 = a.Clone()
                 const b2 = b.Clone()
-                self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
                     owner.Doc().TrimTo(a2.Get(), b2.Get())
+                    .Ok(true)
                 }))
             }
             self.Wave().ZoomFit()
@@ -2024,45 +2021,50 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const done = wave.Invert(owner.Doc(), a2.Get(), b2.Get()) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const done = wave.Invert(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         }
         if what == "reverse" {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const done = wave.Reverse(owner.Doc(), a2.Get(), b2.Get()) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const done = wave.Reverse(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         }
         if what == "dc" {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const done = wave.RemoveDc(owner.Doc(), a2.Get(), b2.Get()) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const done = wave.RemoveDc(owner.Doc(), a2.Get(), b2.Get()) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         }
         if what == "fade-in" {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), true, owner.Wave().FadeCurve()) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), true, owner.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         }
         if what == "fade-out" {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), false, owner.Wave().FadeCurve()) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), false, owner.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         }
         if what == "capture-noise" {
@@ -2077,28 +2079,31 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const done = wave.ApplyRack(owner.Doc(), a2.Get(), b2.Get(), owner.Doc().Rack) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const done = wave.ApplyRack(owner.Doc(), a2.Get(), b2.Get(), owner.Doc().Rack) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         }
         if what == "enhance" {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const done = wave.EnhanceSpeech(owner.Doc(), a2.Get(), b2.Get(), 0.6) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const done = wave.EnhanceSpeech(owner.Doc(), a2.Get(), b2.Get(), 0.6) else fault { return .Err(FaultFrom(fault)) }
                 discard done
+                .Ok(true)
             }))
         }
         if what == "heal" {
             const owner = self.Clone()
             const a2 = a.Clone()
             const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
-                const got = wave.SpotHeal(owner.Doc(), a2.Get(), b2.Get(), 20.0, f64.From(owner.Doc().Rate() / 2)) else fault { panic(fault.Message) }
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $a2, $b2) {
+                const got = wave.SpotHeal(owner.Doc(), a2.Get(), b2.Get(), 20.0, f64.From(owner.Doc().Rate() / 2)) else fault { return .Err(FaultFrom(fault)) }
                 const n = got
                 owner.Toast(i18n.Fill1(i18n.TrN("%d spot repaired", "%d spots repaired", n), format.I32(n)))
+                .Ok(true)
             }))
         }
         if what == "separate" {
@@ -2112,7 +2117,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         }
     }
 
-    fn SpectralApply(self, mode Unported_WaveDsp_SpectralMode, gain f64) void {
+    fn SpectralApply(self, mode wave.SpectralMode, gain f64) void {
         if self.Doc().IsNull() return
         const fft = 2048
         const hop = 512
@@ -2136,9 +2141,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const mask2 = mask.Clone()
         const cols2 = cols.Clone()
         const bins2 = bins.Clone()
-        self.RunDoc(NewDocOp(fn() void capture($owner, $start2, $mask2, $cols2, $bins2, fft, hop, mode, gain) {
-            const done = wave.Spectral(owner.Doc(), start2.Get(), mask2, cols2.Get(), bins2.Get(), fft, hop, mode, gain) else fault { panic(fault.Message) }
+        self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, $start2, $mask2, $cols2, $bins2, fft, hop, mode, gain) {
+            const done = wave.EditSpectrum(owner.Doc(), start2.Get(), wave.SamplesFrom(mask2), cols2.Get(), bins2.Get(), fft, hop, mode, gain) else fault { return .Err(FaultFrom(fault)) }
             discard done
+            .Ok(true)
         }))
         self.Wave().SetSpectralSel(NoSpectralSelection())
     }
@@ -2146,11 +2152,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     fn SelectionMono(self, &mono samples.Singles, &rate i32) bool {
         mono = samples.NoSingles()
         rate = self.CurrentRate()
-        var src = wave.NoRenderable()
+        const src = self.CurrentSound() else { return false }
         var a i64 = 0
         var b i64 = 0
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            src = self.Doc().base.Clone()
             a = self.Wave().SelA()
             b = self.Wave().SelB()
             if b <= a {
@@ -2159,18 +2164,18 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             }
         } else {
             if !self.Session().IsNull() {
-                src = self.Session().base.Clone()
                 if !self.SessionPage().TimeSelection(&a, &b) {
                     a = 0
                     b = values.MinLong(self.Session().Length(), i64.From(self.Session().Rate() * 30))
                 }
             }
         }
-        if src.IsNull() || b <= a return false
+        if b <= a return false
         b = values.MinLong(b, a + i64.From(rate * 120))
         const ch = src.Channels()
-        const buf = samples.NewSingles(values.IntOfI64((b - a) * i64.From(ch)))
-        src.Render(a, values.IntOfI64(b - a), buf)
+        var taken = wave.NewSamples((b - a) * i64.From(ch))
+        src.Render(a, values.IntOfI64(b - a), &taken)
+        const buf = wave.SinglesFrom(taken)
         const m = samples.NewSingles(values.IntOfI64(b - a))
         var i i64 = 0
         while i < b - a {
@@ -2189,7 +2194,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         var at i64 = 0
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
             at = self.Player().Position() if self.Player().Playing() else self.Wave().Cursor()
-            const m = wave.MarkerOf(i18n.Fill1(i18n.Tr("Marker %d"), format.I32(self.Doc().Markers().Size() + 1)), at, self.Wave().SelB() - self.Wave().SelA() if self.Wave().HasSelection() && !self.Player().Playing() else 0, "chapter")
+            var m = wave.MarkerOf(i18n.Fill1(i18n.Tr("Marker %d"), format.I32(self.Doc().Markers().Size() + 1)), at, self.Wave().SelB() - self.Wave().SelA() if self.Wave().HasSelection() && !self.Player().Playing() else 0, "chapter")
             if self.Wave().HasSelection() && !self.Player().Playing() {
                 m.Start = self.Wave().SelA()
             }
@@ -2210,10 +2215,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn RemoveMarker(self, m wave.Marker) void {
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            self.Doc().RemoveMarker(m)
+            self.Doc().DropMarker(m)
         } else {
             if !self.Session().IsNull() {
-                self.Session().RemoveMarker(m)
+                self.Session().DropMarker(m)
                 self.Session().Checkpoint(i18n.Tr("Remove Marker"))
             }
         }
@@ -2281,14 +2286,14 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 i += 1
                 continue
             }
-            const o = self.ExportDefaults(wave.ExportFormat.Wav)
+            var o = self.ExportDefaults(wave.ExportFormat.Wav)
             o.Start = edges.At(i)
             o.End = edges.At(i + 1)
             const name = values.PadZero(format.I32(i + 1), 2) + " " + (strings.Copy(self.Doc().Markers().At(i - 1).Name) if i > 0 && i - 1 < self.Doc().Markers().Size() else values.Replaced(self.Doc().Title(), ".wav", "")) + ".wav"
             var failure Option<values.Fault> = .None
             while true {
-                const done = wave.NewExporter().Export(self.Doc().base, values.JoinPath([strings.Copy(dir), values.Replaced(name, "/", "-")]), o) else fault {
-                    failure = .Some(FaultFrom(fault))
+                const done = ExportWith(wave.NewExporter(), .Wave(self.Doc()), values.JoinPath([strings.Copy(dir), values.Replaced(name, "/", "-")]), o) else fault {
+                    failure = .Some(fault)
                     break
                 }
                 discard done
@@ -2315,13 +2320,23 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const f = outcome.Clone()
             if f.IsNull() return
             const rate = owner.CurrentRate()
-            var audio Option<String> = .None
-            const list = wave.ReadCue(cells.OrEmpty(f.GetPath()), rate, &audio) if strings.EndsWith(values.Down(cells.OrEmpty(f.GetPath())), ".cue") else wave.ReadChaptersJson(cells.OrEmpty(f.GetPath()), rate)
-            const target = owner.CurrentMarkers()
-            if target.IsNull() return
-            target.AddAll(list)
-            owner.MarkersEdited(i18n.Tr("Import Markers"))
+            const file = cells.OrEmpty(f.GetPath())
+            const list = wave.ReadCue(file, rate).Markers if strings.EndsWith(values.Down(file), ".cue") else wave.ReadChaptersJson(file, rate)
+            owner.TakeMarkers(list)
         })
+    }
+
+    /// Adds markers read from a file to what is open.
+    fn TakeMarkers(self, list col.Vec<wave.Marker>) void {
+        const target = self.CurrentMarkers()
+        if target.IsNull() return
+        for m in Listed<wave.Marker>(list).Items() { target.Add(m) }
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().UseMarkers(target)
+        } else {
+            self.Session().UseMarkers(target)
+        }
+        self.MarkersEdited(i18n.Tr("Import Markers"))
     }
 
     fn ExportMarkers(self, kind String) void {
@@ -2339,14 +2354,15 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             var failure Option<values.Fault> = .None
             while true {
                 if kind2 == "cue" {
+                    const tags = owner.CurrentMetadata() else { return }
                     const audio = cells.Substring(cells.OrEmpty(f.GetPath()), 0, cells.Length(cells.OrEmpty(f.GetPath())) - 4) + ".wav"
-                    const done = wave.WriteCue(audio, values.BaseName(audio), wave.ExportFormat.Wav, owner.CurrentMetadata(), list2, owner.CurrentRate()) else fault {
+                    const done = wave.WriteCue(audio, values.BaseName(audio), wave.ExportFormat.Wav, tags, MarkersIn(list2), owner.CurrentRate()) else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }
                     discard done
                 } else {
-                    const done = wave.WriteChaptersJson(cells.OrEmpty(f.GetPath()), list2, owner.CurrentRate()) else fault {
+                    const done = wave.WriteChaptersJson(cells.OrEmpty(f.GetPath()), MarkersIn(list2), owner.CurrentRate()) else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }
@@ -2365,7 +2381,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     }
 
     fn ExportDefaults(self, f wave.ExportFormat) wave.ExportOptions {
-        const o = wave.NewExportOptions()
+        var o = wave.NewExportOptions()
         o.Format = f
         const bd = self.App().Str("bit-depth", "24")
         o.IsFloat = bd == "32f"
@@ -2376,10 +2392,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn OpenExport(self) void {
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            ShowFor(self, self.Doc().base, self.Doc().Title(), self.Doc().Metadata(), self.Doc().Markers(), self.Wave().SelA() if self.Wave().HasSelection() else 0, self.Wave().SelB() if self.Wave().HasSelection() else -1, false)
+            ShowFor(self, .Wave(self.Doc()), self.Doc().Title(), self.Doc().Metadata(), self.Doc().MarkerVec(), self.Wave().SelA() if self.Wave().HasSelection() else 0, self.Wave().SelB() if self.Wave().HasSelection() else -1, false)
         } else {
             if !self.Session().IsNull() {
-                ShowFor(self, self.Session().base, self.Session().Title(), self.Session().Metadata(), self.Session().Markers(), 0, -1, false)
+                ShowFor(self, .Mix(self.Session()), self.Session().Title(), self.Session().Metadata(), self.Session().MarkerVec(), 0, -1, false)
             }
         }
     }
@@ -2418,13 +2434,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.ApplyBusy(true)
         var failure Option<values.Fault> = .None
         while true {
-            const o = self.ExportDefaults(wave.ExportFormat.Wav)
-            const done = wave.NewExporter().Export(self.Session().base, mix, o) else fault {
-                failure = .Some(FaultFrom(fault))
+            var o = self.ExportDefaults(wave.ExportFormat.Wav)
+            const done = ExportWith(wave.NewExporter(), .Mix(self.Session()), mix, o) else fault {
+                failure = .Some(fault)
                 break
             }
             discard done
-            const done2 = wave.ReturnToMontage(montage, mix, unported("window:1459", "operator * on int64 and Gst.ClockTimeDiff") / i64.From(self.Session().Rate())) else fault {
+            const done2 = wave.ReturnToMontage(montage, mix, self.Session().Length() * media.MediaSecond() / i64.From(self.Session().Rate())) else fault {
                 failure = .Some(FaultFrom(fault))
                 break
             }
@@ -2450,11 +2466,11 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const path = self.Doc().Path()
             const native = path != "" && (strings.EndsWith(values.Down(path), ".wav") || strings.EndsWith(values.Down(path), ".flac") || strings.EndsWith(values.Down(path), ".aiff") || strings.EndsWith(values.Down(path), ".mp3") || strings.EndsWith(values.Down(path), ".ogg") || strings.EndsWith(values.Down(path), ".opus") || strings.EndsWith(values.Down(path), ".m4a") || strings.EndsWith(values.Down(path), ".caf"))
             if asNew || !native {
-                ShowFor(self, self.Doc().base, self.Doc().Title(), self.Doc().Metadata(), self.Doc().Markers(), 0, -1, true)
+                ShowFor(self, .Wave(self.Doc()), self.Doc().Title(), self.Doc().Metadata(), self.Doc().MarkerVec(), 0, -1, true)
                 return
             }
             var fmt = wave.ExportFormat.Wav
-            for f in wave.ExportFormatAll().Items() {
+            for f in AllFormats().Items() {
                 if strings.EndsWith(values.Down(path), "." + f.Extension()) {
                     fmt = f
                 }
@@ -2490,19 +2506,20 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         self.UpdateTitle()
     }
 
-    fn WriteDocument(self, path String, o wave.ExportOptions) void {
+    fn WriteDocument(self, path String, options wave.ExportOptions) void {
+        var o = options.Clone()
         o.Metadata = self.Doc().Metadata()
-        o.Markers = self.Doc().Markers()
+        o.Markers = self.Doc().MarkerVec()
         self.ApplyBusy(true)
         const tmp = path + ".saving"
         const ex = wave.NewExporter()
         const owner = self.Clone()
-        discard ex.OnProgress(fn(f f64) void capture($owner) {
-            owner.Busy().SetFraction(f)
+        discard ex.Progress.Connect(fn(event wave.Event) void capture($owner) {
+            owner.Busy().SetFraction(event.Real)
         })
         var failure Option<values.Fault> = .None
         while true {
-            const done = ex.Export(self.Doc().base, tmp, o) else fault {
+            const done = ExportWith(ex, .Wave(self.Doc()), tmp, o) else fault {
                 failure = .Some(fault)
                 break
             }
@@ -2539,107 +2556,79 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn PrintDocument(self) void {
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            const src = NewWavePrintSourceForDocument(self.Doc(), self.CurrentTranscript())
-            unported("window:1538", "function Singularity.Print.run_source")
+            PrintWave(self.base().Window, NewWavePrintSourceForDocument(self.Doc(), self.CurrentTranscript()))
         } else {
             if !self.Session().IsNull() {
-                const src = NewWavePrintSourceForSession(self.Session(), self.CurrentTranscript())
-                unported("window:1541", "function Singularity.Print.run_source")
+                PrintWave(self.base().Window, NewWavePrintSourceForSession(self.Session(), self.CurrentTranscript()))
             }
         }
     }
 
     fn CurrentTranscript(self) wave.Transcript {
-        const jsonValue = self.Doc().Transcript() if self.ViewName() == "waveform" && !self.Doc().IsNull() else (self.Session().Transcript() if !self.Session().IsNull() else "")
-        return wave.TranscriptFromJson(jsonValue)
+        const kept = self.Doc().Transcript() if self.ViewName() == "waveform" && !self.Doc().IsNull() else (self.Session().Transcript() if !self.Session().IsNull() else "")
+        const words = wave.TranscriptFrom(kept) else { return wave.NoTranscript() }
+        words
+    }
+
+    /// The sound of the editor that is shown.
+    fn CurrentSound(self) Option<wave.Renderable> {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() return .Some(.Wave(self.Doc()))
+        if self.Session().IsNull() return .None
+        .Some(.Mix(self.Session()))
+    }
+
+    /// Measures a sound while the interface goes on.
+    fn Measured(self, source wave.Renderable) wave.LoudnessResult {
+        const kept = source.Clone()
+        Apart<wave.LoudnessResult>(fn() wave.LoudnessResult capture($kept) { wave.MeasureRenderable(kept, wave.NewCancel(), wave.NoProgress()) })
     }
 
     fn AnalyzeLoudness(self) void {
-        const src = self.Doc().base.Clone() if self.ViewName() == "waveform" else self.Session().base.Clone()
-        if src.IsNull() return
+        if self.ViewName() == "waveform" && self.Doc().IsNull() return
+        if self.ViewName() != "waveform" && self.Session().IsNull() return
+        const source = self.CurrentSound() else { return }
         self.LoudnessPanel().SetBusy(true)
-        const r = values.NewVar<wave.LoudnessResult>(wave.NoLoudnessResult(), fn(value wave.LoudnessResult) wave.LoudnessResult { value.Clone() })
-        if !self.Session().IsNull() && src.Same(self.Session().base) {
-            var failure Option<values.Fault> = .None
-            while true {
-                const done = self.Session().Mixer.PrepareClips() else fault {
-                    failure = .Some(FaultFrom(fault))
-                    break
-                }
-                discard done
-                break
-            }
-        }
-        var failure Option<values.Fault> = .None
-        while true {
-            wave.Run(unported("window:1562", "lambda for float[]"), sinty.Qos.User)
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn(e.Message)
-            }
-            None: {}
-        }
+        if self.ViewName() != "waveform" { discard self.Session().Mixer.PrepareClips() }
+        const measured = self.Measured(source)
         self.LoudnessPanel().SetBusy(false)
-        self.LoudnessPanel().ShowResult(r.Get())
+        self.LoudnessPanel().ShowResult(measured)
     }
 
     fn NormalizeLoudness(self, lufs f64, ceiling f64) void {
         if self.ViewName() == "waveform" && !self.Doc().IsNull() {
-            const a = values.NewVar<i64>(0, fn(value i64) i64 { value })
-            const b = values.NewVar<i64>(0, fn(value i64) i64 { value })
-            var result i64 = 0
-            var result2 i64 = 0
-            self.SelRange(&result, &result2)
-            a.Set(result)
-            b.Set(result2)
+            var a i64 = 0
+            var b i64 = 0
+            self.SelRange(&a, &b)
+            const from = a
+            const to = b
             const owner = self.Clone()
-            const a2 = a.Clone()
-            const b2 = b.Clone()
-            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2, lufs, ceiling) {
-                const done = wave.NormalizeLoudness(owner.Doc(), a2.Get(), b2.Get(), lufs, ceiling) else fault { panic(fault.Message) }
-                discard done
+            self.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner, from, to, lufs, ceiling) {
+                match wave.MatchLoudness(owner.Doc(), from, to, lufs, ceiling) {
+                    Ok: .Ok(true)
+                    Err(problem): .Err(FaultFrom(problem))
+                }
             }))
             self.AnalyzeLoudness()
             return
         }
         if self.Session().IsNull() return
         self.LoudnessPanel().SetBusy(true)
-        const r = values.NewVar<wave.LoudnessResult>(wave.NoLoudnessResult(), fn(value wave.LoudnessResult) wave.LoudnessResult { value.Clone() })
-        var failure Option<values.Fault> = .None
-        while true {
-            const done = self.Session().Mixer.PrepareClips() else fault {
-                failure = .Some(FaultFrom(fault))
-                break
-            }
-            discard done
-            break
-        }
-        var failure2 Option<values.Fault> = .None
-        while true {
-            wave.Run(unported("window:1589", "lambda for float[]"), sinty.Qos.User)
-            break
-        }
-        match failure2 {
-            Some(e): {
-                values.Warn(e.Message)
-            }
-            None: {}
-        }
-        if !r.Get().IsNull() && numeric.IsFinite(r.Get().Integrated) {
-            self.Session().Master.SetVolumeDb(self.Session().Master.VolumeDb() + (lufs - r.Get().Integrated))
+        discard self.Session().Mixer.PrepareClips()
+        const measured = self.Measured(.Mix(self.Session()))
+        if numeric.IsFinite(measured.Integrated) {
+            const master = self.Session().Master.Clone()
+            master.SetVolumeDb(master.VolumeDb() + (lufs - measured.Integrated))
             var hasLimiter = false
-            for e in self.Session().Master.Rack.Effects().Items() {
+            for e in master.Rack.Effects().Items() {
                 if e.Kind() == "limiter" {
                     e.SetValue("threshold", ceiling)
                     hasLimiter = true
                 }
             }
-            if !hasLimiter && r.Get().TruePeak + (lufs - r.Get().Integrated) > ceiling {
-                const lim = wave.CreateEffect("limiter", true)
-                lim.SetValue("threshold", ceiling)
-                self.Session().Master.Rack.Add(lim, -1)
+            if !hasLimiter && measured.TruePeak + (lufs - measured.Integrated) > ceiling {
+                const limiter = EffectOf("limiter", true)
+                limiter.SetValue("threshold", ceiling)
+                master.Rack.Add(limiter, -1)
             }
             self.Session().SetLoudnessTarget(lufs)
             self.Session().Checkpoint(i18n.Tr("Match Loudness"))
@@ -2663,7 +2652,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn StartRecording(self) void {
         var dev = self.App().Devices().Find(cells.OrEmpty(self.SessionPage().ArmedInput() if !self.Session().IsNull() && !self.SessionPage().ArmedInput().IsNone() else .Some("")))
-        if !wave.Source().IsNone() {
+        if wave.TestInput() != "" {
             dev = self.App().Devices().Find("test")
         }
         const rate = self.CurrentRate()
@@ -2672,10 +2661,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             if self.ViewName() == "waveform" && !self.Doc().IsNull() {
                 self.SetRecordingSession(false)
                 self.SetRecordStart(self.Doc().Length())
-                self.Recorder().SetStartFrame(self.Doc().Length())
-                self.Recorder().SetPunchIn(-1)
-                self.Recorder().SetPunchOut(-1)
-                const done = self.Recorder().Start(dev, self.Doc().Rate(), self.Doc().Channels(), .None) else fault {
+                self.Recorder().SetRange(self.Doc().Length(), -1, -1)
+                const done = self.Recorder().Start(dev, self.Doc().Rate(), self.Doc().Channels(), "") else fault {
                     failure = .Some(FaultFrom(fault))
                     break
                 }
@@ -2694,14 +2681,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                     const preroll = i64.From(self.App().Num("preroll", 2)) * i64.From(rate) if punch else 0
                     const start = values.MaxLong(0, a - preroll) if punch else self.SessionPage().PlayheadFrame()
                     self.SetRecordStart(start)
-                    self.Recorder().SetStartFrame(start)
-                    self.Recorder().SetPunchIn(a if punch else -1)
-                    self.Recorder().SetPunchOut(b if punch else -1)
+                    self.Recorder().SetRange(start, a if punch else -1, b if punch else -1)
                     const media = wave.MediaDirectory(self.Session().Path()) if self.Session().Path() != "" else wave.CacheDir()
                     discard values.MakeDirectories(media)
                     const armed = self.SessionPage().ArmedTracks()
                     const ch = armed.At(0).Channels()
-                    const done = self.Recorder().Start(dev, self.Session().Rate(), ch, .None) else fault {
+                    const done = self.Recorder().Start(dev, self.Session().Rate(), ch, "") else fault {
                         failure = .Some(FaultFrom(fault))
                         break
                     }
@@ -2716,7 +2701,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                         break
                     }
                     self.Session().Mixer.SetIncludeMetronome(true)
-                    self.Player().Open(self.Session().base)
+                    self.Player().Open(.Mix(self.Session()))
                     self.Player().SetStopAt(-1)
                     self.Player().SetLooping(false)
                     self.Player().SetEndless(true)
@@ -2749,8 +2734,8 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     fn OnRecorded(self, src wave.PcmSource, at i64) void {
         if src.IsNull() return
         if !self.RecordingSession() && !self.Doc().IsNull() {
-            const items = cells.Handles<wave.Segment>()
-            items.Add(wave.SegmentOf(src, 0, src.Frames))
+            var items = col.NewVec<wave.Segment>()
+            items.Push(wave.SegmentOf(src, 0, src.Frames))
             self.Doc().Insert(self.Doc().Length(), items, i18n.Tr("Record"))
             self.Wave().ZoomFit()
             self.AfterEdit()
@@ -2758,7 +2743,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         }
         if self.Session().IsNull() return
         for t in self.SessionPage().ArmedTracks().Items() {
-            const existing = t.ClipAt(at + 1)
+            const existing = wave.OrNoClip(t.ClipAt(at + 1))
             if !existing.IsNull() && self.Recorder().PunchIn() >= 0 && existing.Position() <= at && existing.End() >= at + src.Frames {
                 if existing.Takes().Size() == 0 {
                     existing.AddTake(wave.NewTake(existing.Source(), existing.Path(), existing.SourceOffset(), i18n.Tr("Take 1")))
@@ -2785,7 +2770,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.Toast(i18n.Tr("Input monitoring off"))
             return
         }
-        const dev = self.App().Devices().Find("test" if !wave.Source().IsNone() else cells.Or(self.SessionPage().ArmedInput(), ""))
+        const dev = self.App().Devices().Find("test" if wave.TestInput() != "" else cells.Or(self.SessionPage().ArmedInput(), ""))
         const lat = numeric.ParseInt(self.App().Str("monitor-latency", "128"))
         var failure Option<values.Fault> = .None
         while true {
@@ -2796,7 +2781,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             discard done
             const owner = self.Clone()
             discard sit.AddTimeout(0, 500, fn() bool capture($owner) {
-                const ns = owner.Recorder().MonitorLatencyNs()
+                const ns = owner.Recorder().MonitorLatency()
                 owner.Toast(i18n.Fill1(i18n.Tr("Monitoring with %.1f ms of latency"), values.Fixed(values.RealOfI64(ns) / 1e6, 1)) if ns >= 0 else i18n.Tr("Monitoring the input"))
                 return false
             })
@@ -2858,17 +2843,39 @@ fn waveWindowFields() waveWindowData {
     }
 }
 
-fn freshWaveWindow() WaveWindow {
-    const base = unported("window.vala", "base widget Singularity.Widgets.Window")
-    WaveWindow { native = .Some(base) cell = cells.NewCell(waveWindowFields()) }
+fn freshWaveWindow(app WaveApp) WaveWindow {
+    const base = app.host.NewWindow(i18n.Tr("Wave"), 1360, 840)
+    const made = WaveWindow { native = .Some(base) cell = cells.NewCell(waveWindowFields()) }
+    const weak = made.Weak()
+    const key = windowKey(base.Window)
+    openWindows.Edit(fn(&all col.Map<weakWaveWindow>) void capture(key, weak) { all.Set(key, weak.Clone()) })
+    discard base.Window.OnDestroy(fn() void capture($key) { openWindows.Edit(fn(&all col.Map<weakWaveWindow>) void capture(key) { discard all.Remove(key) }) })
+    made
+}
+
+@threadlocal
+var openWindows col.Map<weakWaveWindow> = col.NewMap<weakWaveWindow>()
+
+fn windowKey(window sit.Window) String {
+    const id = window.Id()
+    format.U32(id.Slot) + ":" + format.U32(id.Generation)
+}
+
+/// The Wave window behind a window of the application, if it is one.
+fn FindWaveWindow(window sit.Window) Option<WaveWindow> {
+    const key = windowKey(window)
+    var found Option<WaveWindow> = .None
+    openWindows.With(fn(all col.Map<weakWaveWindow>) void capture(key, &found) {
+        discard all.Visit(key, fn(kept weakWaveWindow) void capture(&found) { found = .Some(kept.Get()) })
+    })
+    const window2 = found else { return .None }
+    if window2.IsNull() return .None
+    .Some(window2)
 }
 
 fn NewWaveWindow(app WaveApp) WaveWindow {
-    const made = freshWaveWindow()
-    made.base().Window.SetApplication(app.Clone())
+    const made = freshWaveWindow(app)
     made.SetApp(app.Clone())
-    made.base().Window.SetDefaultSize(1360, 840)
-    made.base().SetTitle(i18n.Tr("Wave"))
     made.SetContent(sit.NewStack())
     made.Content().SetTransitionType(sit.StackTransitionType.Crossfade)
     discard made.Content().AddNamed(made.BuildWelcome(), "welcome")
@@ -2877,10 +2884,10 @@ fn NewWaveWindow(app WaveApp) WaveWindow {
     made.BuildBubbles()
     made.InstallActions()
     const owner = made.Clone()
-    discard made.Player().OnTick(fn(value1 i64) void capture($owner) { discard owner.OnTick(value1) })
+    discard made.Player().Tick.Connect(fn(event wave.Event) void capture($owner) { owner.OnTick(event.Whole) })
     SetEqGraphAnalyzer(made.Player().Meter.Clone())
     const owner2 = made.Clone()
-    discard made.Player().OnEnded(fn() void capture($owner2) {
+    discard Watch(made.Player().Ended, fn() void capture($owner2) {
         owner2.Transport().SetPlaying(false)
         if owner2.Recorder().Recording() {
             owner2.StopRecording()
@@ -2890,28 +2897,34 @@ fn NewWaveWindow(app WaveApp) WaveWindow {
         owner2.Wave().base().QueueDraw()
     })
     const owner3 = made.Clone()
-    discard made.Recorder().OnFinished(fn(value1 wave.PcmSource, value2 i64) void capture($owner3) { discard owner3.OnRecorded(value1, value2) })
+    discard made.Recorder().Finished.Connect(fn(event wave.Event) void capture($owner3) {
+        const taken = owner3.Recorder().TakeResult() else { return }
+        owner3.OnRecorded(taken, event.Whole)
+    })
     const owner4 = made.Clone()
-    discard made.Recorder().OnFailed(fn(msg String) void capture($owner4) {
+    discard made.Recorder().Failed.Connect(fn(event wave.Event) void capture($owner4) {
         owner4.Transport().RecordButton().SetActive(false)
-        owner4.ShowError(i18n.Tr("Recording Failed"), msg)
+        owner4.ShowError(i18n.Tr("Recording Failed"), event.Text)
     })
     const owner5 = made.Clone()
     discard made.base().Window.OnCloseRequest(fn() bool capture($owner5) { owner5.OnCloseRequest() })
-    const drop = sit.NewDropTarget(unported("window:74", "typeof"), sit.DragActionCopy())
+    const drop = sit.NewDropTarget(sit.ContentTypeFileList(), sit.DragActionCopy())
     const owner6 = made.Clone()
-    discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner6) {
-        const list = valueValue
-        for f in unported("window:77", "call Sit.FileList.get_files on Sit.FileList").Items() {
+    discard drop.OnDrop(fn(dropped sit.ContentValue, x f64, y f64) bool capture($owner6) {
+        discard x
+        discard y
+        const list = texts.Lines(dropped.Uris)
+        for at in range(0, list.Len(), 1) {
+            const f = platform.FileForUri(list.At(at))
             if !owner6.Session().IsNull() && owner6.ViewName() != "waveform" {
                 owner6.ImportIntoSession(cells.OrEmpty(f.GetPath()), owner6.SessionPage().PlayheadFrame())
             } else {
                 owner6.OpenFile(f)
             }
         }
-        return true
+        true
     })
-    unported("window:83", "cast from Singularity.Apps.Wave.WaveWindow to Sit.Widget").AddController(drop)
+    made.base().Window.AddController(drop)
     made.ShowWelcome()
     TestScriptMaybeRun(made)
     made
@@ -2922,11 +2935,28 @@ fn WaveWindowPortable(path String) String {
 }
 
 fn WaveWindowLocal(portable String) String {
-    return cells.Or(unported("window:101", "function Singularity.Migration.local_file").GetPath(), portable)
+    return sinty.MigrationLocalPath(portable)
 }
 
 fn WaveWindowChannelLayout(channels i32) String {
     if channels == 1 return i18n.Tr("Mono")
     if channels == 2 return i18n.Tr("Stereo")
     return i18n.Fill1(i18n.Tr("%d Channels"), format.I32(channels))
+}
+
+fn sameRecent(left sit.RecentInfo, right sit.RecentInfo) bool { left.GetUri() == right.GetUri() }
+
+fn openedByWave(info sit.RecentInfo) bool {
+    var known = false
+    info.Applications.Each(fn(at i32, opener sit.RecentApplicationInfo) void capture(&known) {
+        discard at
+        if opener.Name == "Wave" { known = true }
+    })
+    known
+}
+
+fn MarkersIn(list cells.List<wave.Marker>) col.Vec<wave.Marker> {
+    var markers = col.NewVec<wave.Marker>()
+    for m in list.Items() { markers.Push(m.Clone()) }
+    markers
 }

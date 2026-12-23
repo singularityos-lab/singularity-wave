@@ -2,6 +2,7 @@ package main
 
 import sinty
 import sinty.cells
+import sinty.collections as col
 import sinty.drawing
 import sinty.fibers
 import sinty.i18n
@@ -135,8 +136,7 @@ struct SpectralSelection implements cells.Handle<SpectralSelection> {
         const x = values.IntOfF64(values.RealOfI64(frame - self.Scroll()) / self.Fpp())
         const y = values.IntOfF64(self.YFor(hz))
         if x < 0 || y < 0 || x >= self.Mask().Width() || y >= self.Mask().Height() return 0.0
-        const data = unported("waveform_view:38", "call Cairo.ImageSurface.get_data on Cairo.ImageSurface")
-        return values.Single(f64.From(data.At(y * unported("waveform_view:39", "call Cairo.ImageSurface.get_stride on Cairo.ImageSurface") + x)) / 255.0)
+        return f64.From(self.Mask().At(x, y) >> 24) / 255.0
     }
 }
 
@@ -186,14 +186,13 @@ struct waveformViewData {
     dragMarker wave.Marker
     fadePreview i64
     lasso cells.List<f64>
-    specTex Option<sit.Texture>
+    docWatches cells.List<i32>
+    spectrum drawing.Picture
     specKey String
     specBusy bool
     specTimer u32
     pendingFit bool
     fitMode bool
-    cachedSurface drawing.Picture
-    cachedFor Option<sit.Texture>
     doc wave.Document
     fpp f64
     scroll i64
@@ -268,9 +267,11 @@ struct WaveformView implements cells.Handle<WaveformView> {
 
     fn SetLasso(self, value cells.List<f64>) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.lasso = value.Clone() }) }
 
-    fn SpecTex(self) Option<sit.Texture> { cells.Read(self.cell, fn(data waveformViewData) Option<sit.Texture> { data.specTex }) }
+    fn DocWatches(self) cells.List<i32> { cells.Read(self.cell, fn(data waveformViewData) cells.List<i32> { data.docWatches.Clone() }) }
 
-    fn SetSpecTex(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.specTex = value }) }
+    fn Spectrum(self) drawing.Picture { cells.Read(self.cell, fn(data waveformViewData) drawing.Picture { data.spectrum.Clone() }) }
+
+    fn SetSpectrum(self, value drawing.Picture) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.spectrum = value.Clone() }) }
 
     fn SpecKey(self) String { cells.Read(self.cell, fn(data waveformViewData) String { strings.Copy(data.specKey) }) }
 
@@ -291,14 +292,6 @@ struct WaveformView implements cells.Handle<WaveformView> {
     fn FitMode(self) bool { cells.Read(self.cell, fn(data waveformViewData) bool { data.fitMode }) }
 
     fn SetFitMode(self, value bool) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.fitMode = value }) }
-
-    fn CachedSurface(self) drawing.Picture { cells.Read(self.cell, fn(data waveformViewData) drawing.Picture { data.cachedSurface.Clone() }) }
-
-    fn SetCachedSurface(self, value drawing.Picture) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.cachedSurface = value.Clone() }) }
-
-    fn CachedFor(self) Option<sit.Texture> { cells.Read(self.cell, fn(data waveformViewData) Option<sit.Texture> { data.cachedFor }) }
-
-    fn SetCachedFor(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.cachedFor = value }) }
 
     fn Doc(self) wave.Document { cells.Read(self.cell, fn(data waveformViewData) wave.Document { data.doc.Clone() }) }
 
@@ -432,10 +425,14 @@ struct WaveformView implements cells.Handle<WaveformView> {
     }
 
     fn SetDocument(self, d wave.Document) void {
-        if !self.Doc().IsNull() {
-            unported("waveform_view:135", "signal disconnect")
-            unported("waveform_view:136", "signal disconnect")
+        const known = self.Doc()
+        if !known.IsNull() {
+            for id in self.DocWatches().Items() {
+                known.Changed.Disconnect(id)
+                known.MarkersChanged.Disconnect(id)
+            }
         }
+        self.DocWatches().Clear()
         self.SetDoc(d.Clone())
         self.SetSpectralSel(NoSpectralSelection())
         self.SetSelB(0)
@@ -443,9 +440,9 @@ struct WaveformView implements cells.Handle<WaveformView> {
         self.SetCursor(0)
         if !self.Doc().IsNull() {
             const owner = self.Clone()
-            discard self.Doc().OnChanged(fn() void capture($owner) { discard owner.OnDocChanged() })
+            self.DocWatches().Add(Watch(d.Changed, fn() void capture($owner) { owner.OnDocChanged() }))
             const owner2 = self.Clone()
-            discard self.Doc().OnMarkersChanged(fn() void capture($owner2) { discard owner2.OnDocChanged() })
+            self.DocWatches().Add(Watch(d.MarkersChanged, fn() void capture($owner2) { owner2.OnDocChanged() }))
         }
         self.SetSpecKey("")
         self.SetPendingFit(true)
@@ -682,9 +679,8 @@ struct WaveformView implements cells.Handle<WaveformView> {
             self.SetFadeCurve(self.CurveFor(dy))
         }
         if subject == 4 {
-            var changed = self.DragMarker()
-            changed.Start = values.ClampI64(self.FrameAt(x), 0, self.Doc().Length())
-            self.SetDragMarker(changed)
+            const start = values.ClampI64(self.FrameAt(x), 0, self.Doc().Length())
+            self.SetDragMarker(self.Doc().ChangeMarker(self.DragMarker(), fn(&moved wave.Marker) void capture(start) { moved.Start = start }))
         }
         if subject == 5 {
             self.ExtendSpectral(x, y)
@@ -1012,7 +1008,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
                 const first = self.FrameAt(0.0) - 1
                 const n = values.IntOfF64(f64.From(w) * self.Fpp()) + 3
                 const buf = samples.NewSingles(n * ch)
-                self.Doc().Render(first, n, buf)
+                self.Doc().ReadInto(first, i64.From(n), buf)
                 Accent(cr, 1.0)
                 cr.SetLineWidth(1.5)
                 for i in range(0, n, 1) {
@@ -1037,7 +1033,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
                 }
                 continue
             }
-            self.Doc().Peaks(self.Scroll(), self.Fpp(), w, c, lo, hi)
+            self.Doc().PeaksInto(self.Scroll(), self.Fpp(), w, c, lo, hi)
             Accent(cr, 0.9)
             const endPx = values.LongOfF64(self.XAt(self.Doc().Length()))
             var x = 0
@@ -1065,7 +1061,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
             cr.SetLineWidth(2.0)
             for i in range(0, 64 + 1, 1) {
                 const t = f64.From(i) / 64.0
-                const g = unported("waveform_view:730", "function WaveDsp.fade_gain")
+                const g = wave.FadeGain(t if fin else 1.0 - t, self.FadeCurve())
                 const x = x0 + (x1 - x0) * t
                 const y = f64.From(top + height) - g * f64.From(height - 4)
                 if i == 0 {
@@ -1085,15 +1081,13 @@ struct WaveformView implements cells.Handle<WaveformView> {
         if key != self.SpecKey() && !self.SpecBusy() {
             self.ScheduleSpectral(key, w, height)
         }
-        if !self.SpecTex().IsNone() {
+        const surface = self.Spectrum()
+        if !surface.IsNull() {
             cr.Save()
             cr.Translate(0.0, f64.From(top))
-            const surface = self.TextureSurface(values.Must(self.SpecTex()))
-            if !surface.IsNull() {
-                cr.Scale(f64.From(w) / f64.From(values.Must(self.SpecTex()).GetWidth()), f64.From(height) / f64.From(values.Must(self.SpecTex()).GetHeight()))
-                cr.SetSourceSurface(surface.Surface(), 0.0, 0.0)
-                cr.Paint()
-            }
+            cr.Scale(f64.From(w) / f64.From(surface.Width()), f64.From(height) / f64.From(surface.Height()))
+            cr.SetSourceSurface(surface.Surface(), 0.0, 0.0)
+            cr.Paint()
             cr.Restore()
         }
         const fg = Fg(self.base().AsWidget())
@@ -1104,15 +1098,6 @@ struct WaveformView implements cells.Handle<WaveformView> {
             cr.SetSourceRgba(1.0, 1.0, 1.0, 0.75)
             Text(cr, self.base().AsWidget(), values.General(hz / 1000.0, 6) + "k" if hz >= 1000.0 else values.General(hz, 6), 3.0, y - 6.0, 8.0, false)
         }
-    }
-
-    fn TextureSurface(self, tex sit.Texture) drawing.Picture {
-        if self.CachedFor().Same(tex) && !self.CachedSurface().IsNull() return self.CachedSurface()
-        const surface = drawing.NewPicture(tex.GetWidth(), tex.GetHeight())
-        unported("waveform_view:772", "Download takes only format MemoryFormat")
-        self.SetCachedSurface(surface.Clone())
-        self.SetCachedFor(.Some(tex))
-        return surface
     }
 
     fn ScheduleSpectral(self, key String, w i32, height i32) void {
@@ -1144,24 +1129,17 @@ struct WaveformView implements cells.Handle<WaveformView> {
         const cols = numeric.MinInt(w, 2400)
         const rows = numeric.MinInt(height, 1024)
         const colFrames = viewFpp * f64.From(w) / f64.From(cols)
-        const pixels = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
-        var failure Option<values.Fault> = .None
-        while true {
-            wave.Run(unported("waveform_view:802", "lambda for float[]"), sinty.Qos.User)
-            break
+        var rowBins = col.NewVec<i32>()
+        for y in range(0, rows, 1) {
+            const hz = WaveformViewUnitToFreq((f64.From(y) + 0.5) / f64.From(rows), rate, scale)
+            rowBins.Push(numeric.ClampInt(values.IntOfF64(numeric.Round(hz * f64.From(fft) / f64.From(rate))), 0, fft / 2))
         }
-        match failure {
-            Some(e): {
-                values.Warn(e.Message)
-            }
-            None: {}
-        }
+        const pixels = Apart<col.Vec<u32>>(fn() col.Vec<u32> capture(d, first, colFrames, cols, rows, fft, $rowBins) {
+            wave.RenderSpectrum(d, first, colFrames, cols, rows, fft, rowBins)
+        })
         self.SetSpecBusy(false)
-        if !pixels.Get().IsNull() {
-            const bytes = pixels.Get()
-            self.SetSpecTex(.Some(unported("waveform_view:812", "new Sit.MemoryTexture (Sit.MemoryTexture)")))
-            self.SetSpecKey(strings.Copy(key))
-        }
+        self.SetSpectrum(pictureOfPixels(pixels, cols, rows))
+        self.SetSpecKey(key)
         self.base().QueueDraw()
     }
 }
@@ -1180,14 +1158,13 @@ fn waveformViewFields() waveformViewData {
         dragMarker = wave.NoMarker()
         fadePreview = 0
         lasso = cells.Reals()
-        specTex = .None
+        docWatches = cells.Ints()
+        spectrum = drawing.NoPicture()
         specKey = ""
         specBusy = false
         specTimer = 0
         pendingFit = false
         fitMode = false
-        cachedSurface = drawing.NoPicture()
-        cachedFor = .None
         doc = wave.NoDocument()
         fpp = 256.0
         scroll = 0
@@ -1255,7 +1232,18 @@ fn NewWaveformView() WaveformView {
         }
     })
     made.base().AddController(dbl)
-    unported("waveform_view:110", "signal Sit.DrawingArea.resize")
+    const sized = made.Clone()
+    made.base().OnResize(fn(w i32, h i32) void capture($sized) {
+        discard h
+        if (sized.PendingFit() || sized.FitMode()) && w > 0 {
+            sized.SetPendingFit(false)
+            const late = sized.Clone()
+            discard sit.AddIdle(200, fn() bool capture($late) {
+                late.ZoomFit()
+                false
+            })
+        }
+    })
     const owner7 = made.Clone()
     discard made.OnNotify("mode", fn() void capture($owner7) {
         owner7.SetSpecKey("")
@@ -1339,7 +1327,7 @@ struct OverviewBar implements cells.Handle<OverviewBar> {
         const fpp = values.RealOfI64(d.Length()) / f64.From(w)
         const lo = samples.NewSingles(w)
         const hi = samples.NewSingles(w)
-        d.Peaks(0, fpp, w, 0, lo, hi)
+        d.PeaksInto(0, fpp, w, 0, lo, hi)
         Accent(cr, 0.6)
         for x in range(0, w, 1) {
             cr.Rectangle(f64.From(x), f64.From(h) / 2.0 - values.Single(values.Single(hi.At(x) * f64.From(h)) / 2.0), 1.0, numeric.Max(1.0, values.Single(values.Single(values.Single(hi.At(x) - lo.At(x)) * f64.From(h)) / 2.0)))
@@ -1412,63 +1400,16 @@ fn NewOverviewBar(viewValue WaveformView) OverviewBar {
     made
 }
 
-fn Render(d wave.Document, first i64, colFrames f64, cols i32, rows i32, fft i32, scale i32, rate i32) values.Octets {
-    const bins = fft / 2 + 1
-    const pixels = values.NewOctets(cols * rows * 4)
-    const span = values.LongOfF64(colFrames * f64.From(cols)) + i64.From(fft)
-    const start = first - i64.From(fft / 2)
-    const buf = samples.NewSingles(values.IntOfI64(span * i64.From(d.Channels())))
-    d.Render(start, values.IntOfI64(span), buf)
-    const mono = samples.NewSingles(values.IntOfI64(span))
-    var f i64 = 0
-    while f < span {
-        var s = 0.0
-        var c = 0
-        while c < d.Channels() {
-            s = values.Single(s + buf.At(values.IntOfI64(f * i64.From(d.Channels()) + i64.From(c))))
-            c += 1
-        }
-        mono.Set(values.IntOfI64(f), values.Single(s / f64.From(d.Channels())))
-        f = f + 1
-    }
-    const hop = numeric.MaxInt(1, values.IntOfF64(colFrames))
-    const ncol = values.IntOfI64(span / i64.From(hop)) + 1
-    const spec = samples.NewSingles(ncol * bins)
-    const got = unported("waveform_view:836", "function WaveDsp.spectrogram")
-    const rowBin = values.IntsFilled(rows, 0)
-    for y in range(0, rows, 1) {
-        const hz = WaveformViewUnitToFreq((f64.From(y) + 0.5) / f64.From(rows), rate, scale)
-        rowBin.Set(y, numeric.ClampInt(values.IntOfF64(numeric.Round(hz * f64.From(fft) / f64.From(rate))), 0, bins - 1))
-    }
-    for x in range(0, cols, 1) {
-        const center = values.LongOfF64(f64.From(x) * colFrames) + i64.From(fft / 2)
-        const colValue = values.IntOfI64(center / i64.From(hop))
-        if colValue >= got || first + values.LongOfF64(f64.From(x) * colFrames) >= d.Length() continue
-        for y in range(0, rows, 1) {
-            const v = spec.At(colValue * bins + rowBin.At(y))
-            const t = numeric.Clamp(values.Single(values.Single(v + 110.0) / 110.0), 0.0, 1.0)
-            var r u8 = 0
-            var g u8 = 0
-            var b u8 = 0
-            Colormap(t, &r, &g, &b)
-            const o = (y * cols + x) * 4
-            pixels.Set(o, b)
-            pixels.Set(o + 1, g)
-            pixels.Set(o + 2, r)
-            pixels.Set(o + 3, 255)
-        }
-    }
-    return pixels.Copy()
-}
-
-fn Colormap(t f64, &r u8, &g u8, &b u8) void {
-    const stops = values.GridOf<f64>(cells.RealsOf([0.0, 0.0, 0.0, 4.0, 0.15, 28.0, 16.0, 68.0, 0.35, 114.0, 31.0, 129.0, 0.55, 183.0, 55.0, 121.0, 0.75, 241.0, 96.0, 93.0, 0.9, 254.0, 175.0, 119.0, 1.0, 252.0, 253.0, 191.0]), 4)
-    var i = 0
-    while i < stops.Rows() - 2 && t > stops.At(i + 1, 0) {
-        i += 1
-    }
-    const u = numeric.Clamp((t - stops.At(i, 0)) / (stops.At(i + 1, 0) - stops.At(i, 0)), 0.0, 1.0)
-    r = values.ByteOfF64(stops.At(i, 1) + (stops.At(i + 1, 1) - stops.At(i, 1)) * u)
-    g = values.ByteOfF64(stops.At(i, 2) + (stops.At(i + 1, 2) - stops.At(i, 2)) * u)
-    b = values.ByteOfF64(stops.At(i, 3) + (stops.At(i + 1, 3) - stops.At(i, 3)) * u)
+/// Puts pixels given as 0xAARRGGBB, row after row, in a picture.
+fn pictureOfPixels(pixels col.Vec<u32>, width i32, height i32) drawing.Picture {
+    const picture = drawing.NewPicture(width, height)
+    picture.Surface().EditMemory(fn(memory *u8, wide i32, high i32) void capture(pixels) {
+        if pixels.Len() != wide * high return
+        pixels.Each(fn(index i32, value u32) void capture(memory) {
+            const offset = usize.From(index) else { return }
+            // SAFETY: the surface holds one 32 bit pixel for each value.
+            unsafe { *(pointerCast<*u32>(memory) + offset) = value }
+        })
+    })
+    picture
 }

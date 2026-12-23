@@ -4,6 +4,7 @@ import sinty
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
+import sinty.media
 import sinty.platform
 import sinty.streams
 import sinty.values
@@ -43,7 +44,7 @@ struct PropertiesPanel implements cells.Handle<PropertiesPanel> {
         DialogsClear(self.Body())
         const s = self.Win().Session()
         if s.IsNull() || self.Win().ViewName() == "waveform" {
-            self.Body().Append(unported("session_panels:22", "function Singularity.Widgets.InspectorPanel.empty_state"))
+            self.Body().Append(sinty.InspectorEmptyState("audio-x-generic", i18n.Tr("Multitrack Only"), i18n.Tr("Track and clip settings are available in multitrack sessions.")))
             return
         }
         const t = self.Win().SessionPage().SelectedTrack()
@@ -384,7 +385,7 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
         role = .Some(strings.Copy(result5))
         const rack = outcome.Clone()
         if rack.IsNull() {
-            self.Body().Append(unported("session_panels:215", "function Singularity.Widgets.InspectorPanel.empty_state"))
+            self.Body().Append(sinty.InspectorEmptyState("audio-headphones", i18n.Tr("Select a Clip"), i18n.Tr("Choose a clip to tag it as dialogue, music, effects or ambience and get simple controls.")))
             return
         }
         const ids = cells.TextsOf(["dialogue", "music", "sfx", "ambience"])
@@ -885,13 +886,32 @@ fn NewTranscriptPanel(win WaveWindow) TranscriptPanel {
     made
 }
 
+/// A silent player that shows its frames in the panel.
+struct videoPlayer {
+    playbin media.Element
+    output media.VideoOutput
+
+    fn drop(&self) void { discard self.playbin.SetState(.Null) }
+}
+
+fn newVideoPlayer(uri String) Option<videoPlayer> {
+    const playbin = media.NewNamedElement("playbin", "wave-video") else { return .None }
+    const output = media.NewVideoOutput(fn(first bool) void { discard first }) else { return .None }
+    discard playbin.SetText("uri", uri)
+    discard playbin.SetElement("video-sink", output.Sink)
+    match media.NewElement("fakesink") {
+        Some(silence): { discard playbin.SetElement("audio-sink", silence) }
+        None: {}
+    }
+    .Some(videoPlayer { playbin = playbin output = output })
+}
+
 struct videoPanelData {
     win weakWaveWindow
     picture Option<sit.Picture>
     empty sit.WidgetRef
     group Option<sinty.PreferencesGroup>
-    paintable Unported_Singularity_Widgets_VideoPaintable_
-    playbin Unported_Gst_Element_
+    player Option<videoPlayer>
     currentUri String
     info Option<sinty.ActionRow>
     lastSeek i64
@@ -927,13 +947,15 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
 
     fn SetGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.group = .Some(value) }) }
 
-    fn Paintable(self) Unported_Singularity_Widgets_VideoPaintable_ { cells.Read(self.cell, fn(data videoPanelData) Unported_Singularity_Widgets_VideoPaintable_ { data.paintable }) }
-
-    fn SetPaintable(self, value Unported_Singularity_Widgets_VideoPaintable_) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.paintable = value }) }
-
-    fn Playbin(self) Unported_Gst_Element_ { cells.Read(self.cell, fn(data videoPanelData) Unported_Gst_Element_ { data.playbin }) }
-
-    fn SetPlaybin(self, value Unported_Gst_Element_) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.playbin = value }) }
+    /// Shows the first exact frame at a time, or the nearest key frame while the session plays.
+    fn seek(self, milliseconds i64) void {
+        const flags = media.SeekFlush() | (media.SeekKeyUnit() | media.SeekSnapNearest() if self.Win().Player().Playing() else media.SeekAccurate())
+        self.cell.With(fn(data videoPanelData) void capture(milliseconds, flags) {
+            Ask<videoPlayer, bool>(data.player, false, fn(known videoPlayer) bool capture(milliseconds, flags) {
+                known.playbin.Seek(1.0, flags, milliseconds * 1000000, -1)
+            })
+        })
+    }
 
     fn CurrentUri(self) String { cells.Read(self.cell, fn(data videoPanelData) String { strings.Copy(data.currentUri) }) }
 
@@ -976,30 +998,21 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
         const ms = seg.StartMs + (frame - seg.Position) * 1000 / i64.From(s.Rate())
         if self.LastSeek() >= 0 && values.AbsI64(ms - self.LastSeek()) < 40 return
         self.SetLastSeek(ms)
-        const flags = unported("session_panels:536", "operator | on Gst.SeekFlags and Gst.SeekFlags")
-        if !self.Playbin().IsNone() {
-            unported("session_panels:537", "call Gst.Element.seek_simple on Gst.Element?")
-        }
+        self.seek(ms)
         self.Info().SetSubtitle(values.BaseName(cells.Or(platform.FileForUri(seg.Uri).GetPath(), seg.Uri)) + ", " + wave.FormatTime(ms * i64.From(s.Rate()) / 1000, s.Rate(), true))
     }
 
     fn Open(self, uri String) void {
-        if !self.Playbin().IsNone() {
-            unported("session_panels:542", "call Gst.Element.set_state on Gst.Element?")
-        }
-        unported("session_panels:543", "function Singularity.Widgets.VideoPaintable.ensure_gstreamer")
-        self.SetPaintable(.Some(unported("session_panels:544", "new Singularity.Widgets.VideoPaintable (Singularity.Widgets.VideoPaintable)")))
-        self.SetPlaybin(unported("session_panels:545", "function Gst.ElementFactory.make"))
-        if self.Playbin().IsNone() || unported("session_panels:546", "member Singularity.Widgets.VideoPaintable.sink of Singularity.Widgets.VideoPaintable?").IsNone() {
+        self.cell.Edit(fn(&data videoPanelData) void { data.player = .None })
+        const made = newVideoPlayer(uri) else {
             self.Info().SetSubtitle(i18n.Tr("Video playback is not available on this system"))
             return
         }
-        unported("session_panels:550", "assignment to Gst.Element.uri")
-        unported("session_panels:551", "assignment to Gst.Element.video_sink")
-        unported("session_panels:552", "assignment to Gst.Element.audio_sink")
-        self.Picture().SetPaintable(values.Must(self.Paintable()))
-        unported("session_panels:554", "call Gst.Element.set_state on Gst.Element?")
-        self.SetCurrentUri(strings.Copy(uri))
+        self.Picture().SetPaintable(made.output.Paintable)
+        discard made.playbin.SetState(.Paused)
+        var pending Option<videoPlayer> = .Some(made)
+        self.cell.Edit(fn(&data videoPanelData) void capture(&pending) { data.player = replace pending with .None })
+        self.SetCurrentUri(uri)
     }
 }
 
@@ -1012,8 +1025,7 @@ fn videoPanelFields() videoPanelData {
         picture = .None
         empty = sit.NoWidget()
         group = .None
-        paintable = .None
-        playbin = .None
+        player = .None
         currentUri = ""
         info = .None
         lastSeek = -1
@@ -1030,7 +1042,7 @@ fn NewVideoPanel(win WaveWindow) VideoPanel {
     made.base().SetOrientation(sit.Orientation.Vertical)
     made.base().SetSpacing(12)
     made.SetWin(win.Clone())
-    made.SetEmpty(unported("session_panels:496", "function Singularity.Widgets.InspectorPanel.empty_state"))
+    made.SetEmpty(sinty.InspectorEmptyState("video-x-generic", i18n.Tr("No Video Reference"), i18n.Tr("Add a video reference from Add Track in a multitrack session; it follows the playhead.")))
     made.base().Append(made.Empty())
     made.SetGroup(sinty.NewPreferencesGroup(i18n.Tr("Video Reference")))
     made.SetPicture(sit.NewPicture())
