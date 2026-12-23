@@ -1,0 +1,310 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sinty.wave
+import sit
+import std.text as strings
+
+struct waveRibbonData {
+    win weakWaveWindow
+    syncing bool
+    tools cells.List<sinty.RibbonToggle>
+    waveformItems cells.List<sinty.RibbonItem>
+    display Option<sinty.RibbonSelector>
+    undoItem Option<sinty.RibbonButton>
+    redoItem Option<sinty.RibbonButton>
+    multitrack sinty.RibbonContext
+}
+
+struct WaveRibbon implements cells.Handle<WaveRibbon> {
+    native Option<sinty.ContextRibbon>
+    cell cells.Cell<waveRibbonData>
+
+    fn Clone(self) WaveRibbon { WaveRibbon { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other WaveRibbon) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ContextRibbon { values.Must(self.native) }
+
+    fn Win(self) WaveWindow { cells.Read(self.cell, fn(data waveRibbonData) WaveWindow { data.win.Get() }) }
+
+    fn SetWin(self, value WaveWindow) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Syncing(self) bool { cells.Read(self.cell, fn(data waveRibbonData) bool { data.syncing }) }
+
+    fn SetSyncing(self, value bool) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.syncing = value }) }
+
+    fn Tools(self) cells.List<sinty.RibbonToggle> { cells.Read(self.cell, fn(data waveRibbonData) cells.List<sinty.RibbonToggle> { data.tools.Clone() }) }
+
+    fn SetTools(self, value cells.List<sinty.RibbonToggle>) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.tools = value.Clone() }) }
+
+    fn WaveformItems(self) cells.List<sinty.RibbonItem> { cells.Read(self.cell, fn(data waveRibbonData) cells.List<sinty.RibbonItem> { data.waveformItems.Clone() }) }
+
+    fn SetWaveformItems(self, value cells.List<sinty.RibbonItem>) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.waveformItems = value.Clone() }) }
+
+    fn Display(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data waveRibbonData) sinty.RibbonSelector { values.Must(data.display) }) }
+
+    fn SetDisplay(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.display = .Some(value) }) }
+
+    fn UndoItem(self) sinty.RibbonButton { cells.Read(self.cell, fn(data waveRibbonData) sinty.RibbonButton { values.Must(data.undoItem) }) }
+
+    fn SetUndoItem(self, value sinty.RibbonButton) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.undoItem = .Some(value) }) }
+
+    fn RedoItem(self) sinty.RibbonButton { cells.Read(self.cell, fn(data waveRibbonData) sinty.RibbonButton { values.Must(data.redoItem) }) }
+
+    fn SetRedoItem(self, value sinty.RibbonButton) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.redoItem = .Some(value) }) }
+
+    fn Multitrack(self) sinty.RibbonContext { cells.Read(self.cell, fn(data waveRibbonData) sinty.RibbonContext { data.multitrack }) }
+
+    fn SetMultitrack(self, value sinty.RibbonContext) void { self.cell.Edit(fn(&data waveRibbonData) void capture(value) { data.multitrack = value }) }
+
+    fn Button(self, c sinty.RibbonContext, icon Option<String>, label String, actionValue String, withLabel bool) sinty.RibbonButton {
+        const b = c.AddButton(cells.OrEmpty(icon), label, "", "win." + actionValue, .None)
+        b.Item.SetLabelInCompact(withLabel)
+        return b
+    }
+
+    fn Process(self, c sinty.RibbonContext, icon Option<String>, label String, what String, tip Option<String>) sinty.RibbonButton {
+        const b = c.AddButton(cells.OrEmpty(icon), label, cells.OrEmpty(tip), "win.process", .Some(appcore.VariantString(what)))
+        b.Item.SetLabelInCompact(true)
+        return b
+    }
+
+    fn ProcessMenu(self, c sinty.RibbonContext, icon Option<String>, label String, tip String, items values.Grid<String>) sinty.RibbonMenu {
+        const m = c.AddMenu(cells.OrEmpty(icon), label, tip)
+        m.Item.SetLabelInCompact(true)
+        const copy = items.Copy()
+        const copy2 = copy.Clone()
+        const owner = self.Clone()
+        m.SetBuilder(fn(menu sinty.ContextMenu) void capture($copy2, $owner) {
+            var i = 0
+            while i < copy2.Rows() {
+                const what = copy2.At(i, 1)
+                const owner = owner.Clone()
+                const what2 = strings.Copy(what)
+                menu.AddItem(copy2.At(i, 0), "", fn() void capture($owner, $what2) {
+                    owner.Win().Process(what2)
+                })
+                i += 1
+            }
+        })
+        return m
+    }
+
+    fn BuildEdit(self, c sinty.RibbonContext) void {
+        self.SetUndoItem(self.Button(c, .Some("edit-undo-symbolic"), i18n.Tr("Undo"), "undo", false))
+        self.SetRedoItem(self.Button(c, .Some("edit-redo-symbolic"), i18n.Tr("Redo"), "redo", false))
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("edit-cut-symbolic"), i18n.Tr("Cut"), "cut", false)
+        discard self.Button(c, .Some("edit-copy-symbolic"), i18n.Tr("Copy"), "copy", false)
+        discard self.Button(c, .Some("edit-paste-symbolic"), i18n.Tr("Paste"), "paste", false)
+        discard self.Button(c, .Some("edit-delete-symbolic"), i18n.Tr("Delete"), "delete", false)
+        discard c.AddSeparator()
+        discard self.Button(c, .None, i18n.Tr("Silence"), "silence", false)
+        discard self.Button(c, .None, i18n.Tr("Crop"), "crop", false)
+        discard self.Button(c, .Some("edit-select-all-symbolic"), i18n.Tr("Select All"), "select-all", false)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("bookmark-new-symbolic"), i18n.Tr("Marker"), "marker", true)
+        discard self.Button(c, .None, i18n.Tr("Split at Markers"), "split-markers", false)
+        discard c.AddSeparator()
+        const defs = values.GridOf<String>(cells.TextsOf(["wave-select-time-symbolic", i18n.Tr("Time"), i18n.Tr("Time Selection"), "wave-select-rect-symbolic", i18n.Tr("Rectangle"), i18n.Tr("Rectangle Selection in the Spectrum"), "wave-select-lasso-symbolic", i18n.Tr("Lasso"), i18n.Tr("Lasso Selection in the Spectrum"), "wave-select-brush-symbolic", i18n.Tr("Brush"), i18n.Tr("Brush Selection in the Spectrum")]), 3)
+        var i = 0
+        while i < defs.Rows() {
+            const t = c.AddToggle(defs.At(i, 0), defs.At(i, 1), defs.At(i, 2), "", .None)
+            t.SetActive(i == 0)
+            const idx = i
+            const owner = self.Clone()
+            discard t.OnToggled(fn(active bool) void capture($owner, idx) {
+                owner.ChooseTool(idx, active)
+            })
+            self.Tools().Add(t)
+            self.WaveformItems().Add(t.Item)
+            i += 1
+        }
+        const spectral = c.AddMenu("wave-effects-symbolic", i18n.Tr("Spectral Selection"), i18n.Tr("Edit the Spectral Selection"))
+        const owner = self.Clone()
+        spectral.SetBuilder(fn(m sinty.ContextMenu) void capture($owner) {
+            const owner = owner.Clone()
+            m.AddItem(i18n.Tr("Attenuate Selection"), "", fn() void capture($owner) {
+                owner.Win().SpectralApply(wave.SpectralMode.Attenuate, -24.0)
+            })
+            const owner2 = owner.Clone()
+            m.AddItem(i18n.Tr("Remove Selection"), "", fn() void capture($owner2) {
+                owner2.Win().SpectralApply(wave.SpectralMode.Attenuate, -90.0)
+            })
+            const owner3 = owner.Clone()
+            m.AddItem(i18n.Tr("Boost Selection"), "", fn() void capture($owner3) {
+                owner3.Win().SpectralApply(wave.SpectralMode.Amplify, 6.0)
+            })
+            const owner4 = owner.Clone()
+            m.AddItem(i18n.Tr("Heal Selection"), "", fn() void capture($owner4) {
+                owner4.Win().SpectralApply(wave.SpectralMode.Heal, 0.0)
+            })
+            m.AddSeparator()
+            const owner5 = owner.Clone()
+            m.AddItem(i18n.Tr("Spot Healing in Time Selection"), "", fn() void capture($owner5) {
+                owner5.Win().Process("heal")
+            })
+        })
+        self.WaveformItems().Add(spectral.Item)
+    }
+
+    fn ChooseTool(self, idx i32, active bool) void {
+        if self.Syncing() return
+        self.SetSyncing(true)
+        if !active {
+            self.Tools().At(idx).SetActive(true)
+            self.SetSyncing(false)
+            return
+        }
+        for i in range(0, self.Tools().Size(), 1) {
+            if i != idx {
+                self.Tools().At(i).SetActive(false)
+            }
+        }
+        self.SetSyncing(false)
+        self.Win().Wave().SetTool(SpectralToolOf(idx))
+        if idx > 0 && self.Win().Wave().Mode() == ViewMode.Waveform {
+            self.Win().Wave().SetMode(ViewMode.Split)
+        }
+    }
+
+    fn BuildEffects(self, c sinty.RibbonContext) void {
+        discard self.Process(c, .None, i18n.Tr("Amplify…"), "amplify", .None)
+        discard self.Process(c, .None, i18n.Tr("Normalize…"), "normalize", .None)
+        discard self.Process(c, .Some("wave-loudness-symbolic"), i18n.Tr("Match Loudness…"), "loudness", .None)
+        discard c.AddSeparator()
+        discard self.Process(c, .None, i18n.Tr("Fade In"), "fade-in", .None)
+        discard self.Process(c, .None, i18n.Tr("Fade Out"), "fade-out", .None)
+        discard self.ProcessMenu(c, .None, i18n.Tr("Invert and Reverse"), i18n.Tr("Polarity, direction and DC offset"), values.GridOf<String>(cells.TextsOf([i18n.Tr("Invert"), "invert", i18n.Tr("Reverse"), "reverse", i18n.Tr("Remove DC Offset"), "dc"]), 2))
+        discard c.AddSeparator()
+        discard self.Process(c, .None, i18n.Tr("Stretch and Pitch…"), "stretch", .None)
+        discard self.Process(c, .None, i18n.Tr("Convert Sample Type…"), "convert", .None)
+        discard self.Process(c, .None, i18n.Tr("Generate Tone…"), "tone", .None)
+        discard self.Process(c, .Some("wave-effects-symbolic"), i18n.Tr("Apply Effects Rack"), "rack", .None)
+    }
+
+    fn BuildRestore(self, c sinty.RibbonContext) void {
+        discard self.Process(c, .None, i18n.Tr("Capture Noise Print"), "capture-noise", .None)
+        discard self.Process(c, .None, i18n.Tr("Noise Reduction…"), "denoise", .None)
+        discard self.Process(c, .None, i18n.Tr("Adaptive Noise Reduction"), "adaptive_denoise", .None)
+        discard c.AddSeparator()
+        discard self.Process(c, .None, i18n.Tr("Clicks"), "declick", .Some(i18n.Tr("Remove Clicks and Crackle")))
+        discard self.Process(c, .None, i18n.Tr("Hum"), "dehum", .Some(i18n.Tr("Remove Hum")))
+        discard self.Process(c, .None, i18n.Tr("Clipping"), "declip", .Some(i18n.Tr("Repair Clipping")))
+        discard self.Process(c, .None, i18n.Tr("Reverb"), "dereverb", .Some(i18n.Tr("Reduce Reverb")))
+        discard c.AddSeparator()
+        discard self.Process(c, .None, i18n.Tr("Enhance Speech"), "enhance", .None)
+        discard self.ProcessMenu(c, .None, i18n.Tr("Advanced"), i18n.Tr("Model based and spot repairs"), values.GridOf<String>(cells.TextsOf([i18n.Tr("Denoise with a Local Model…"), "model-denoise", i18n.Tr("Separate Voice…"), "separate", i18n.Tr("Spot Healing"), "heal"]), 2))
+    }
+
+    fn BuildView(self, c sinty.RibbonContext) void {
+        self.SetDisplay(c.AddSelector(i18n.Tr("Display"), 10, ""))
+        self.Display().AddOption("waveform", i18n.Tr("Waveform"))
+        self.Display().AddOption("spectral", i18n.Tr("Spectral"))
+        self.Display().AddOption("split", i18n.Tr("Both"))
+        const owner = self.Clone()
+        discard self.Display().OnChanged(fn(id String) void capture($owner) {
+            if owner.Syncing() return
+            owner.Win().Wave().SetMode(ViewMode.Spectral if id == "spectral" else (ViewMode.Split if id == "split" else ViewMode.Waveform))
+        })
+        self.WaveformItems().Add(self.Display().Item)
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("zoom-out-symbolic"), i18n.Tr("Zoom Out"), "zoom-out", false)
+        discard self.Button(c, .Some("zoom-in-symbolic"), i18n.Tr("Zoom In"), "zoom-in", false)
+        const fit = c.AddButton("zoom-fit-best-symbolic", i18n.Tr("Zoom to Fit"), i18n.Tr("Zoom to the selection, or to fit"), "", .None)
+        fit.Item.SetShortcut("Ctrl+0")
+        const owner2 = self.Clone()
+        discard fit.Item.OnActivated(fn() void capture($owner2) {
+            if owner2.Win().ViewName() == "waveform" && owner2.Win().Wave().HasSelection() {
+                owner2.Win().Wave().ZoomSelection()
+            } else {
+                values.Must(owner2.Win().base().Window.AsApplicationWindow()).ActivateAction("zoom-fit", .None)
+            }
+        })
+        discard c.AddSeparator()
+        discard self.Button(c, .Some("sidebar-show-right-symbolic"), i18n.Tr("Inspector"), "toggle-sidebar", false)
+        discard self.Button(c, .Some("view-fullscreen-symbolic"), i18n.Tr("Full Screen"), "fullscreen", false)
+    }
+
+    fn SyncDisplay(self) void {
+        self.SetSyncing(true)
+        const m = self.Win().Wave().Mode()
+        self.Display().SetSelected("spectral" if m == ViewMode.Spectral else ("split" if m == ViewMode.Split else "waveform"))
+        self.SetSyncing(false)
+    }
+
+    fn SyncView(self, viewValue String, hasSession bool) void {
+        const waveform = viewValue == "waveform"
+        for item in self.WaveformItems().Items() {
+            item.Widget.SetSensitive(waveform)
+        }
+        var i = 0
+        var child = self.base().Tabs().Root.GetFirstChild()
+        while !child.IsNone() {
+            if i == 3 {
+                values.Must(child).SetVisible(hasSession)
+            }
+            i += 1
+            child = values.Must(child).GetNextSibling()
+        }
+        if !hasSession && self.base().ActiveContext() == "multitrack" {
+            self.base().SetActiveContext("edit")
+        }
+        if !waveform && hasSession && self.base().ActiveContext() != "multitrack" && self.base().ActiveContext() != "view" {
+            self.base().SetActiveContext("multitrack")
+        } else {
+            if waveform && self.base().ActiveContext() == "multitrack" {
+                self.base().SetActiveContext("edit")
+            }
+        }
+    }
+}
+
+fn NoWaveRibbon() WaveRibbon { WaveRibbon { native = .None cell = cells.NullCell<waveRibbonData>() } }
+
+fn waveRibbonFields() waveRibbonData {
+
+    waveRibbonData {
+        win = NoWaveWindow().Weak()
+        syncing = false
+        tools = cells.NewList<sinty.RibbonToggle>(fn(value sinty.RibbonToggle) sinty.RibbonToggle { value }, fn(left sinty.RibbonToggle, right sinty.RibbonToggle) bool { false })
+        waveformItems = cells.NewList<sinty.RibbonItem>(fn(value sinty.RibbonItem) sinty.RibbonItem { value }, fn(left sinty.RibbonItem, right sinty.RibbonItem) bool { false })
+        display = .None
+        undoItem = .None
+        redoItem = .None
+        multitrack = sinty.RibbonContext { Strip = sit.NoWidget() }
+    }
+}
+
+fn freshWaveRibbon() WaveRibbon {
+    const base = sinty.NewContextRibbon(appId())
+    WaveRibbon { native = .Some(base) cell = cells.NewCell(waveRibbonFields()) }
+}
+
+fn NewWaveRibbon(win WaveWindow) WaveRibbon {
+    const made = freshWaveRibbon()
+    made.base().Root.SetOrientation(sit.Orientation.Vertical)
+    made.base().Root.SetSpacing(0)
+    made.SetWin(win.Clone())
+    made.base().Root.AddCssClass("wave-ribbon")
+    made.BuildEdit(made.base().AddContext("edit", i18n.Tr("Edit"), "edit-symbolic"))
+    made.BuildEffects(made.base().AddContext("effects", i18n.Tr("Effects"), "wave-effects-symbolic"))
+    made.BuildRestore(made.base().AddContext("restore", i18n.Tr("Restore"), "wave-spectrum-symbolic"))
+    made.SetMultitrack(made.base().AddContext("multitrack", i18n.Tr("Tracks"), "view-list-symbolic"))
+    made.BuildView(made.base().AddContext("view", i18n.Tr("View"), "view-reveal-symbolic"))
+    const owner = made.Clone()
+    discard win.Wave().OnNotify("mode", fn() void capture($owner) {
+        owner.SyncDisplay()
+    })
+    made.SyncDisplay()
+    made
+}

@@ -1,0 +1,1474 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.samples
+import sinty.values
+import sinty.wave
+import sit
+import std.format
+import std.text as strings
+
+struct waveformViewFadeApplied {
+    fadeIn bool
+    frames i64
+    curve i32
+}
+
+enum ViewMode {
+    Waveform
+    Spectral
+    Split
+}
+
+methods ViewMode {
+    fn Value(self) i32 {
+        match self {
+            Waveform: 0
+            Spectral: 1
+            Split: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ViewModeOf(value i32) ViewMode {
+    if value == 1 return ViewMode.Spectral
+    if value == 2 return ViewMode.Split
+    ViewMode.Waveform
+}
+
+enum SpectralTool {
+    Time
+    Rectangle
+    Lasso
+    Brush
+}
+
+methods SpectralTool {
+    fn Value(self) i32 {
+        match self {
+            Time: 0
+            Rectangle: 1
+            Lasso: 2
+            Brush: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SpectralToolOf(value i32) SpectralTool {
+    if value == 1 return SpectralTool.Rectangle
+    if value == 2 return SpectralTool.Lasso
+    if value == 3 return SpectralTool.Brush
+    SpectralTool.Time
+}
+
+struct spectralSelectionData {
+    mask drawing.Picture
+    scroll i64
+    fpp f64
+    top i32
+    height i32
+    scale i32
+    rate i32
+    firstFrame i64
+    lastFrame i64
+}
+
+struct SpectralSelection implements cells.Handle<SpectralSelection> {
+    cell cells.Cell<spectralSelectionData>
+
+    fn Clone(self) SpectralSelection { SpectralSelection { cell = self.cell.Clone() } }
+
+    fn Same(self, other SpectralSelection) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Mask(self) drawing.Picture { cells.Read(self.cell, fn(data spectralSelectionData) drawing.Picture { data.mask.Clone() }) }
+
+    fn SetMask(self, value drawing.Picture) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.mask = value.Clone() }) }
+
+    fn Scroll(self) i64 { cells.Read(self.cell, fn(data spectralSelectionData) i64 { data.scroll }) }
+
+    fn SetScroll(self, value i64) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.scroll = value }) }
+
+    fn Fpp(self) f64 { cells.Read(self.cell, fn(data spectralSelectionData) f64 { data.fpp }) }
+
+    fn SetFpp(self, value f64) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.fpp = value }) }
+
+    fn Top(self) i32 { cells.Read(self.cell, fn(data spectralSelectionData) i32 { data.top }) }
+
+    fn SetTop(self, value i32) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.top = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data spectralSelectionData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.height = value }) }
+
+    fn Scale(self) i32 { cells.Read(self.cell, fn(data spectralSelectionData) i32 { data.scale }) }
+
+    fn SetScale(self, value i32) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.scale = value }) }
+
+    fn Rate(self) i32 { cells.Read(self.cell, fn(data spectralSelectionData) i32 { data.rate }) }
+
+    fn SetRate(self, value i32) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.rate = value }) }
+
+    fn FirstFrame(self) i64 { cells.Read(self.cell, fn(data spectralSelectionData) i64 { data.firstFrame }) }
+
+    fn SetFirstFrame(self, value i64) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.firstFrame = value }) }
+
+    fn LastFrame(self) i64 { cells.Read(self.cell, fn(data spectralSelectionData) i64 { data.lastFrame }) }
+
+    fn SetLastFrame(self, value i64) void { self.cell.Edit(fn(&data spectralSelectionData) void capture(value) { data.lastFrame = value }) }
+
+    fn YFor(self, hz f64) f64 {
+        return f64.From(self.Top()) + WaveformViewFreqToUnit(hz, self.Rate(), self.Scale()) * f64.From(self.Height())
+    }
+
+    fn Weight(self, frame i64, hz f64) f64 {
+        const x = values.IntOfF64(values.RealOfI64(frame - self.Scroll()) / self.Fpp())
+        const y = values.IntOfF64(self.YFor(hz))
+        if x < 0 || y < 0 || x >= self.Mask().Width() || y >= self.Mask().Height() return 0.0
+        const data = unported("waveform_view:38", "call Cairo.ImageSurface.get_data on Cairo.ImageSurface")
+        return values.Single(f64.From(data.At(y * unported("waveform_view:39", "call Cairo.ImageSurface.get_stride on Cairo.ImageSurface") + x)) / 255.0)
+    }
+}
+
+fn NoSpectralSelection() SpectralSelection { SpectralSelection { cell = cells.NullCell<spectralSelectionData>() } }
+
+fn spectralSelectionFields() spectralSelectionData {
+
+    spectralSelectionData {
+        mask = drawing.NoPicture()
+        scroll = 0
+        fpp = 0.0
+        top = 0
+        height = 0
+        scale = 0
+        rate = 0
+        firstFrame = 9223372036854775807
+        lastFrame = 0
+    }
+}
+
+fn freshSpectralSelection() SpectralSelection {
+
+    SpectralSelection { cell = cells.NewCell(spectralSelectionFields()) }
+}
+
+fn NewSpectralSelection() SpectralSelection {
+    const made = freshSpectralSelection()
+    made
+}
+
+struct weakWaveformView {
+    native Option<sit.DrawingArea>
+    cell cells.Weak<waveformViewData>
+
+    fn Clone(self) weakWaveformView { weakWaveformView { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) WaveformView { WaveformView { native = self.native cell = self.cell.Get() } }
+}
+
+struct waveformViewData {
+    spectralSel SpectralSelection
+    dragGesture Option<sit.GestureDrag>
+    dragX0 f64
+    dragY0 f64
+    dragAnchor i64
+    dragKind i32
+    dragMarker wave.Marker
+    fadePreview i64
+    lasso cells.List<f64>
+    specTex Option<sit.Texture>
+    specKey String
+    specBusy bool
+    specTimer u32
+    pendingFit bool
+    fitMode bool
+    cachedSurface drawing.Picture
+    cachedFor Option<sit.Texture>
+    doc wave.Document
+    fpp f64
+    scroll i64
+    selA i64
+    selB i64
+    cursor i64
+    playhead i64
+    mode ViewMode
+    tool SpectralTool
+    snapZero bool
+    fftSize i32
+    freqScale i32
+    brushSize f64
+    fadeCurve i32
+    selectionChangedEvent cells.Signal<bool>
+    viewChangedEvent cells.Signal<bool>
+    cursorMovedEvent cells.Signal<i64>
+    fadeAppliedEvent cells.Signal<waveformViewFadeApplied>
+    markerActivatedEvent cells.Signal<wave.Marker>
+    noticeEvent cells.Signal<String>
+}
+
+struct WaveformView implements cells.Handle<WaveformView> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<waveformViewData>
+
+    fn Clone(self) WaveformView { WaveformView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other WaveformView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Weak(self) weakWaveformView { weakWaveformView { native = self.native cell = self.cell.Weak() } }
+
+    fn SpectralSel(self) SpectralSelection { cells.Read(self.cell, fn(data waveformViewData) SpectralSelection { data.spectralSel.Clone() }) }
+
+    fn SetSpectralSel(self, value SpectralSelection) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.spectralSel = value.Clone() }) }
+
+    fn DragGesture(self) sit.GestureDrag { cells.Read(self.cell, fn(data waveformViewData) sit.GestureDrag { values.Must(data.dragGesture) }) }
+
+    fn SetDragGesture(self, value sit.GestureDrag) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.dragGesture = .Some(value) }) }
+
+    fn DragX0(self) f64 { cells.Read(self.cell, fn(data waveformViewData) f64 { data.dragX0 }) }
+
+    fn SetDragX0(self, value f64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.dragX0 = value }) }
+
+    fn DragY0(self) f64 { cells.Read(self.cell, fn(data waveformViewData) f64 { data.dragY0 }) }
+
+    fn SetDragY0(self, value f64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.dragY0 = value }) }
+
+    fn DragAnchor(self) i64 { cells.Read(self.cell, fn(data waveformViewData) i64 { data.dragAnchor }) }
+
+    fn SetDragAnchor(self, value i64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.dragAnchor = value }) }
+
+    fn DragKind(self) i32 { cells.Read(self.cell, fn(data waveformViewData) i32 { data.dragKind }) }
+
+    fn SetDragKind(self, value i32) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.dragKind = value }) }
+
+    fn DragMarker(self) wave.Marker { cells.Read(self.cell, fn(data waveformViewData) wave.Marker { data.dragMarker.Clone() }) }
+
+    fn SetDragMarker(self, value wave.Marker) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.dragMarker = value.Clone() }) }
+
+    fn FadePreview(self) i64 { cells.Read(self.cell, fn(data waveformViewData) i64 { data.fadePreview }) }
+
+    fn SetFadePreview(self, value i64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.fadePreview = value }) }
+
+    fn Lasso(self) cells.List<f64> { cells.Read(self.cell, fn(data waveformViewData) cells.List<f64> { data.lasso.Clone() }) }
+
+    fn SetLasso(self, value cells.List<f64>) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.lasso = value.Clone() }) }
+
+    fn SpecTex(self) Option<sit.Texture> { cells.Read(self.cell, fn(data waveformViewData) Option<sit.Texture> { data.specTex }) }
+
+    fn SetSpecTex(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.specTex = value }) }
+
+    fn SpecKey(self) String { cells.Read(self.cell, fn(data waveformViewData) String { strings.Copy(data.specKey) }) }
+
+    fn SetSpecKey(self, value String) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.specKey = strings.Copy(value) }) }
+
+    fn SpecBusy(self) bool { cells.Read(self.cell, fn(data waveformViewData) bool { data.specBusy }) }
+
+    fn SetSpecBusy(self, value bool) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.specBusy = value }) }
+
+    fn SpecTimer(self) u32 { cells.Read(self.cell, fn(data waveformViewData) u32 { data.specTimer }) }
+
+    fn SetSpecTimer(self, value u32) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.specTimer = value }) }
+
+    fn PendingFit(self) bool { cells.Read(self.cell, fn(data waveformViewData) bool { data.pendingFit }) }
+
+    fn SetPendingFit(self, value bool) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.pendingFit = value }) }
+
+    fn FitMode(self) bool { cells.Read(self.cell, fn(data waveformViewData) bool { data.fitMode }) }
+
+    fn SetFitMode(self, value bool) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.fitMode = value }) }
+
+    fn CachedSurface(self) drawing.Picture { cells.Read(self.cell, fn(data waveformViewData) drawing.Picture { data.cachedSurface.Clone() }) }
+
+    fn SetCachedSurface(self, value drawing.Picture) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.cachedSurface = value.Clone() }) }
+
+    fn CachedFor(self) Option<sit.Texture> { cells.Read(self.cell, fn(data waveformViewData) Option<sit.Texture> { data.cachedFor }) }
+
+    fn SetCachedFor(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.cachedFor = value }) }
+
+    fn Doc(self) wave.Document { cells.Read(self.cell, fn(data waveformViewData) wave.Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value wave.Document) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.doc = value.Clone() }) }
+
+    fn Fpp(self) f64 { cells.Read(self.cell, fn(data waveformViewData) f64 { data.fpp }) }
+
+    fn SetFpp(self, value f64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.fpp = value }) }
+
+    fn Scroll(self) i64 { cells.Read(self.cell, fn(data waveformViewData) i64 { data.scroll }) }
+
+    fn SetScroll(self, value i64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.scroll = value }) }
+
+    fn SelA(self) i64 { cells.Read(self.cell, fn(data waveformViewData) i64 { data.selA }) }
+
+    fn SetSelA(self, value i64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.selA = value }) }
+
+    fn SelB(self) i64 { cells.Read(self.cell, fn(data waveformViewData) i64 { data.selB }) }
+
+    fn SetSelB(self, value i64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.selB = value }) }
+
+    fn Cursor(self) i64 { cells.Read(self.cell, fn(data waveformViewData) i64 { data.cursor }) }
+
+    fn SetCursor(self, value i64) void {
+        if self.Cursor() == value return
+        self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.cursor = value })
+        self.EmitNotice("cursor")
+    }
+
+    fn Playhead(self) i64 { cells.Read(self.cell, fn(data waveformViewData) i64 { data.playhead }) }
+
+    fn SetPlayhead(self, value i64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.playhead = value }) }
+
+    fn Mode(self) ViewMode { cells.Read(self.cell, fn(data waveformViewData) ViewMode { data.mode }) }
+
+    fn SetMode(self, value ViewMode) void {
+        if self.Mode() == value return
+        self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.mode = value })
+        self.EmitNotice("mode")
+    }
+
+    fn Tool(self) SpectralTool { cells.Read(self.cell, fn(data waveformViewData) SpectralTool { data.tool }) }
+
+    fn SetTool(self, value SpectralTool) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.tool = value }) }
+
+    fn SnapZero(self) bool { cells.Read(self.cell, fn(data waveformViewData) bool { data.snapZero }) }
+
+    fn SetSnapZero(self, value bool) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.snapZero = value }) }
+
+    fn FftSize(self) i32 { cells.Read(self.cell, fn(data waveformViewData) i32 { data.fftSize }) }
+
+    fn SetFftSize(self, value i32) void {
+        if self.FftSize() == value return
+        self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.fftSize = value })
+        self.EmitNotice("fft-size")
+    }
+
+    fn FreqScale(self) i32 { cells.Read(self.cell, fn(data waveformViewData) i32 { data.freqScale }) }
+
+    fn SetFreqScale(self, value i32) void {
+        if self.FreqScale() == value return
+        self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.freqScale = value })
+        self.EmitNotice("freq-scale")
+    }
+
+    fn BrushSize(self) f64 { cells.Read(self.cell, fn(data waveformViewData) f64 { data.brushSize }) }
+
+    fn SetBrushSize(self, value f64) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.brushSize = value }) }
+
+    fn FadeCurve(self) i32 { cells.Read(self.cell, fn(data waveformViewData) i32 { data.fadeCurve }) }
+
+    fn SetFadeCurve(self, value i32) void { self.cell.Edit(fn(&data waveformViewData) void capture(value) { data.fadeCurve = value }) }
+
+    fn OnSelectionChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSelectionChanged(self) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSelectionChanged(self, id u64) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnViewChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.viewChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitViewChanged(self) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.viewChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetViewChanged(self, id u64) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.viewChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnCursorMoved(self, $handler fn(i64) void) u64 { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<i64> { data.cursorMovedEvent.Clone() }).Connect($handler) }
+
+    fn EmitCursorMoved(self, frame i64) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<i64> { data.cursorMovedEvent.Clone() }).Emit(frame) }
+
+    fn ForgetCursorMoved(self, id u64) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<i64> { data.cursorMovedEvent.Clone() }).Disconnect(id) }
+
+    fn OnFadeApplied(self, $handler fn(bool, i64, i32) void) u64 { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<waveformViewFadeApplied> { data.fadeAppliedEvent.Clone() }).Connect(fn(value waveformViewFadeApplied) void capture($handler) { handler(value.fadeIn, value.frames, value.curve) }) }
+
+    fn EmitFadeApplied(self, fadeIn bool, frames i64, curve i32) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<waveformViewFadeApplied> { data.fadeAppliedEvent.Clone() }).Emit(waveformViewFadeApplied { fadeIn = fadeIn frames = frames curve = curve }) }
+
+    fn ForgetFadeApplied(self, id u64) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<waveformViewFadeApplied> { data.fadeAppliedEvent.Clone() }).Disconnect(id) }
+
+    fn OnMarkerActivated(self, $handler fn(wave.Marker) void) u64 { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<wave.Marker> { data.markerActivatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitMarkerActivated(self, m wave.Marker) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<wave.Marker> { data.markerActivatedEvent.Clone() }).Emit(m) }
+
+    fn ForgetMarkerActivated(self, id u64) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<wave.Marker> { data.markerActivatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data waveformViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data waveformViewData) cells.Signal<bool> { data.viewChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data waveformViewData) cells.Signal<i64> { data.cursorMovedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data waveformViewData) cells.Signal<waveformViewFadeApplied> { data.fadeAppliedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data waveformViewData) cells.Signal<wave.Marker> { data.markerActivatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data waveformViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Fitted(self) bool {
+        return self.FitMode()
+    }
+
+    fn HasSelection(self) bool {
+        return self.SelB() > self.SelA()
+    }
+
+    fn SetDocument(self, d wave.Document) void {
+        if !self.Doc().IsNull() {
+            unported("waveform_view:135", "signal disconnect")
+            unported("waveform_view:136", "signal disconnect")
+        }
+        self.SetDoc(d.Clone())
+        self.SetSpectralSel(NoSpectralSelection())
+        self.SetSelB(0)
+        self.SetSelA(self.SelB())
+        self.SetCursor(0)
+        if !self.Doc().IsNull() {
+            const owner = self.Clone()
+            discard self.Doc().OnChanged(fn() void capture($owner) { discard owner.OnDocChanged() })
+            const owner2 = self.Clone()
+            discard self.Doc().OnMarkersChanged(fn() void capture($owner2) { discard owner2.OnDocChanged() })
+        }
+        self.SetSpecKey("")
+        self.SetPendingFit(true)
+        if self.base().GetWidth() > 0 {
+            const owner = self.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                if owner.PendingFit() && owner.base().GetWidth() > 0 {
+                    owner.SetPendingFit(false)
+                    owner.ZoomFit()
+                }
+                return false
+            })
+        }
+        self.base().QueueDraw()
+    }
+
+    fn OnDocChanged(self) void {
+        self.SetSpecKey("")
+        if self.SelB() > self.Doc().Length() {
+            self.SetSelB(self.Doc().Length())
+        }
+        if self.SelA() > self.SelB() {
+            self.SetSelA(self.SelB())
+        }
+        self.base().QueueDraw()
+    }
+
+    fn SetView(self, newFpp f64, newScroll i64, fit bool) void {
+        self.SetPendingFit(false)
+        if fit {
+            self.SetFitMode(true)
+            self.ZoomFit()
+            return
+        }
+        self.SetFitMode(false)
+        self.SetFpp(newFpp)
+        self.SetScroll(newScroll)
+        self.SetSpecKey("")
+        self.EmitViewChanged()
+        self.base().QueueDraw()
+    }
+
+    fn ZoomFit(self) void {
+        if self.Doc().IsNull() || self.base().GetWidth() <= 0 return
+        self.SetFitMode(true)
+        self.SetFpp(numeric.Max(0.02, values.RealOfI64(values.MaxLong(self.Doc().Length(), 1)) / f64.From(self.base().GetWidth())))
+        self.SetScroll(0)
+        self.SetSpecKey("")
+        self.EmitViewChanged()
+        self.base().QueueDraw()
+    }
+
+    fn Zoom(self, factor f64, anchorX f64) void {
+        var anchorX2 = anchorX
+        if self.Doc().IsNull() return
+        self.SetFitMode(false)
+        if anchorX2 < 0.0 {
+            anchorX2 = f64.From(self.base().GetWidth()) / 2.0
+        }
+        const anchor = self.FrameAt(anchorX2)
+        const maxFpp = numeric.Max(1.0, values.RealOfI64(self.Doc().Length()) / numeric.Max(1.0, f64.From(self.base().GetWidth())))
+        self.SetFpp(numeric.Clamp(self.Fpp() * factor, 0.02, maxFpp * 1.2))
+        self.SetScroll(values.MaxLong(0, anchor - values.LongOfF64(anchorX2 * self.Fpp())))
+        self.SetSpecKey("")
+        self.EmitViewChanged()
+        self.base().QueueDraw()
+    }
+
+    fn ZoomSelection(self) void {
+        if self.Doc().IsNull() || self.SelB() <= self.SelA() return
+        self.SetFitMode(false)
+        self.SetFpp(numeric.Max(0.02, values.RealOfI64(self.SelB() - self.SelA()) / numeric.Max(1.0, f64.From(self.base().GetWidth()))))
+        self.SetScroll(self.SelA())
+        self.SetSpecKey("")
+        self.EmitViewChanged()
+        self.base().QueueDraw()
+    }
+
+    fn ScrollTo(self, frame i64) void {
+        self.SetScroll(values.MaxLong(0, frame))
+        self.SetSpecKey("")
+        self.EmitViewChanged()
+        self.base().QueueDraw()
+    }
+
+    fn EnsureVisible(self, frame i64) void {
+        const w = self.base().GetWidth()
+        if frame < self.Scroll() || frame > self.Scroll() + values.LongOfF64(f64.From(w) * self.Fpp()) {
+            self.ScrollTo(values.MaxLong(0, frame - values.LongOfF64(f64.From(w) * self.Fpp() * 0.1)))
+        }
+    }
+
+    fn FrameAt(self, x f64) i64 {
+        return self.Scroll() + values.LongOfF64(numeric.Round(x * self.Fpp()))
+    }
+
+    fn XAt(self, frame i64) f64 {
+        return values.RealOfI64(frame - self.Scroll()) / self.Fpp()
+    }
+
+    fn SetSelection(self, a i64, b i64) void {
+        var a2 = a
+        var b2 = b
+        if self.Doc().IsNull() return
+        if a2 > b2 {
+            const t = a2
+            a2 = b2
+            b2 = t
+        }
+        self.SetSelA(values.ClampI64(a2, 0, self.Doc().Length()))
+        self.SetSelB(values.ClampI64(b2, 0, self.Doc().Length()))
+        self.SetCursor(self.SelA())
+        self.EmitSelectionChanged()
+        self.base().QueueDraw()
+    }
+
+    fn LanesTop(self) i32 {
+        return WaveformViewRuler()
+    }
+
+    fn LaneGeometry(self, &waveTop i32, &waveH i32, &specTop i32, &specH i32) void {
+        const h = self.base().GetHeight() - WaveformViewRuler()
+        const subject = self.Mode()
+        match subject {
+            Spectral: {
+                waveTop = WaveformViewRuler()
+                waveH = 0
+                specTop = WaveformViewRuler()
+                specH = h
+            }
+            Split: {
+                waveTop = WaveformViewRuler()
+                waveH = h / 2
+                specTop = WaveformViewRuler() + h / 2
+                specH = h - h / 2
+            }
+            _: {
+                waveTop = WaveformViewRuler()
+                waveH = h
+                specTop = 0
+                specH = 0
+            }
+        }
+    }
+
+    fn MarkerAt(self, x f64, y f64) wave.Marker {
+        if self.Doc().IsNull() || y > f64.From(WaveformViewRuler() + 14) return wave.NoMarker()
+        for m in self.Doc().Markers().Items() {
+            if numeric.Abs(self.XAt(m.Start) - x) < 6.0 return m
+        }
+        return wave.NoMarker()
+    }
+
+    fn OnDragBegin(self, x f64, y f64) void {
+        if self.Doc().IsNull() return
+        discard self.base().GrabFocus()
+        self.SetDragX0(x)
+        self.SetDragY0(y)
+        var waveTop = 0
+        var waveH = 0
+        var specTop = 0
+        var specH = 0
+        self.LaneGeometry(&waveTop, &waveH, &specTop, &specH)
+        const m = self.MarkerAt(x, y)
+        if !m.IsNull() {
+            self.SetDragKind(4)
+            self.SetDragMarker(m.Clone())
+            return
+        }
+        if waveH > 0 && y >= f64.From(waveTop) && y < f64.From(waveTop + 16) {
+            if x < 16.0 + self.XAt(0) && self.XAt(0) > -16.0 {
+                self.SetDragKind(2)
+                self.SetFadePreview(0)
+                return
+            }
+            if x > self.XAt(self.Doc().Length()) - 16.0 && self.XAt(self.Doc().Length()) < f64.From(self.base().GetWidth() + 16) {
+                self.SetDragKind(3)
+                self.SetFadePreview(0)
+                return
+            }
+        }
+        if specH > 0 && y >= f64.From(specTop) && self.Tool() != SpectralTool.Time {
+            self.SetDragKind(5)
+            self.BeginSpectral(x, y, specTop, specH)
+            return
+        }
+        self.SetDragKind(1)
+        self.SetSpectralSel(NoSpectralSelection())
+        const stateValue = self.DragGesture().GetCurrentEventState()
+        const f = values.ClampI64(self.FrameAt(x), 0, self.Doc().Length())
+        if (stateValue & sit.ModifierTypeShiftMask()) != 0 && self.HasSelection() {
+            self.SetDragAnchor(self.SelB() if values.AbsI64(f - self.SelA()) < values.AbsI64(f - self.SelB()) else self.SelA())
+            self.SetSelection(self.DragAnchor(), self.Snap(f))
+        } else {
+            self.SetDragAnchor(self.Snap(f))
+            self.SetSelB(self.DragAnchor())
+            self.SetSelA(self.SelB())
+            self.SetCursor(self.DragAnchor())
+            self.EmitCursorMoved(self.Cursor())
+            self.EmitSelectionChanged()
+        }
+        self.base().QueueDraw()
+    }
+
+    fn Snap(self, f i64) i64 {
+        if !self.SnapZero() || self.Doc().IsNull() || self.Fpp() > 64.0 return f
+        return self.Doc().SnapZero(f, values.LongOfF64(numeric.Max(32.0, self.Fpp() * 6.0)))
+    }
+
+    fn OnDragUpdate(self, dx f64, dy f64) void {
+        if self.Doc().IsNull() return
+        const x = self.DragX0() + dx
+        const y = self.DragY0() + dy
+        const subject = self.DragKind()
+        if subject == 1 {
+            const f = values.ClampI64(self.FrameAt(x), 0, self.Doc().Length())
+            var a = self.DragAnchor()
+            var b = f
+            if a > b {
+                const t = a
+                a = b
+                b = t
+            }
+            self.SetSelA(a)
+            self.SetSelB(b)
+            self.EmitSelectionChanged()
+        }
+        if subject == 2 {
+            self.SetFadePreview(values.ClampI64(values.MaxLong(0, self.FrameAt(x)), 0, self.Doc().Length()))
+            self.SetFadeCurve(self.CurveFor(dy))
+        }
+        if subject == 3 {
+            self.SetFadePreview(values.ClampI64(self.Doc().Length() - self.FrameAt(x), 0, self.Doc().Length()))
+            self.SetFadeCurve(self.CurveFor(dy))
+        }
+        if subject == 4 {
+            var changed = self.DragMarker()
+            changed.Start = values.ClampI64(self.FrameAt(x), 0, self.Doc().Length())
+            self.SetDragMarker(changed)
+        }
+        if subject == 5 {
+            self.ExtendSpectral(x, y)
+        }
+        self.base().QueueDraw()
+    }
+
+    fn CurveFor(self, dy f64) i32 {
+        if dy < -20.0 return 1
+        if dy > 20.0 return 3
+        if numeric.Abs(dy) < 8.0 return 2
+        return 0
+    }
+
+    fn OnDragEnd(self, dx f64, dy f64) void {
+        if self.Doc().IsNull() return
+        if self.DragKind() == 1 && self.SelB() > self.SelA() {
+            self.SetSelB(self.Snap(self.SelB()))
+        }
+        if self.DragKind() == 1 {
+            self.EmitSelectionChanged()
+        }
+        if (self.DragKind() == 2 || self.DragKind() == 3) && self.FadePreview() > 0 {
+            self.EmitFadeApplied(self.DragKind() == 2, self.FadePreview(), self.FadeCurve())
+        }
+        if self.DragKind() == 4 {
+            self.Doc().SortMarkers()
+            self.Doc().MarkerCheckpoint(i18n.Tr("Move Marker"))
+        }
+        if self.DragKind() == 5 {
+            self.FinishSpectral()
+        }
+        self.SetDragKind(0)
+        self.SetFadePreview(0)
+        self.SetDragMarker(wave.NoMarker())
+        self.base().QueueDraw()
+    }
+
+    fn BeginSpectral(self, x f64, y f64, top i32, h i32) void {
+        const s = NewSpectralSelection()
+        s.SetMask(drawing.NewPictureOf(sit.SurfaceFormat.A8, numeric.MaxInt(1, self.base().GetWidth()), numeric.MaxInt(1, self.base().GetHeight())))
+        s.SetScroll(self.Scroll())
+        s.SetFpp(self.Fpp())
+        s.SetTop(top)
+        s.SetHeight(h)
+        s.SetScale(self.FreqScale())
+        s.SetRate(self.Doc().Rate())
+        self.SetSpectralSel(s.Clone())
+        self.Lasso().Clear()
+        self.Lasso().Add(x)
+        self.Lasso().Add(y)
+        if self.Tool() == SpectralTool.Brush {
+            self.PaintBrush(x, y)
+        }
+    }
+
+    fn PaintBrush(self, x f64, y f64) void {
+        const cr = self.SpectralSel().Mask().Canvas()
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 1.0)
+        cr.Arc(x, y, self.BrushSize(), 0.0, 2.0 * numeric.Pi())
+        cr.Fill()
+        self.TrackExtent(x - self.BrushSize(), x + self.BrushSize())
+    }
+
+    fn TrackExtent(self, x0 f64, x1 f64) void {
+        const s = self.SpectralSel()
+        s.SetFirstFrame(values.MinLong(s.FirstFrame(), values.MaxLong(0, s.Scroll() + values.LongOfF64(x0 * s.Fpp()))))
+        s.SetLastFrame(values.MaxLong(s.LastFrame(), s.Scroll() + values.LongOfF64(x1 * s.Fpp())))
+    }
+
+    fn ExtendSpectral(self, x f64, y f64) void {
+        if self.SpectralSel().IsNull() return
+        if self.Tool() == SpectralTool.Brush {
+            const px = self.Lasso().At(self.Lasso().Size() - 2)
+            const py = self.Lasso().At(self.Lasso().Size() - 1)
+            const dist = numeric.Hypot(x - px, y - py)
+            const steps = numeric.MaxInt(1, values.IntOfF64(dist / (self.BrushSize() / 3.0)))
+            for i in range(1, steps + 1, 1) {
+                self.PaintBrush(px + (x - px) * f64.From(i) / f64.From(steps), py + (y - py) * f64.From(i) / f64.From(steps))
+            }
+        }
+        self.Lasso().Add(x)
+        self.Lasso().Add(y)
+    }
+
+    fn FinishSpectral(self) void {
+        if self.SpectralSel().IsNull() return
+        const cr = self.SpectralSel().Mask().Canvas()
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 1.0)
+        if self.Tool() == SpectralTool.Rectangle {
+            const x1 = self.Lasso().At(self.Lasso().Size() - 2)
+            const y1 = self.Lasso().At(self.Lasso().Size() - 1)
+            const ax = numeric.Min(self.Lasso().At(0), x1)
+            const bx = numeric.Max(self.Lasso().At(0), x1)
+            cr.Rectangle(ax, numeric.Min(self.Lasso().At(1), y1), bx - ax, numeric.Abs(y1 - self.Lasso().At(1)))
+            cr.Fill()
+            self.TrackExtent(ax, bx)
+        } else {
+            if self.Tool() == SpectralTool.Lasso {
+                var ax = numeric.MaxReal()
+                var bx = -numeric.MaxReal()
+                var i = 0
+                while i + 1 < self.Lasso().Size() {
+                    if i == 0 {
+                        cr.MoveTo(self.Lasso().At(i), self.Lasso().At(i + 1))
+                    } else {
+                        cr.LineTo(self.Lasso().At(i), self.Lasso().At(i + 1))
+                    }
+                    ax = numeric.Min(ax, self.Lasso().At(i))
+                    bx = numeric.Max(bx, self.Lasso().At(i))
+                    i += 2
+                }
+                cr.ClosePath()
+                cr.Fill()
+                self.TrackExtent(ax, bx)
+            }
+        }
+        if self.SpectralSel().LastFrame() <= self.SpectralSel().FirstFrame() {
+            self.SetSpectralSel(NoSpectralSelection())
+        } else {
+            self.SetSelA(values.ClampI64(self.SpectralSel().FirstFrame(), 0, self.Doc().Length()))
+            self.SetSelB(values.ClampI64(self.SpectralSel().LastFrame(), 0, self.Doc().Length()))
+            self.EmitSelectionChanged()
+        }
+    }
+
+    fn SelectSpectralBox(self, a i64, b i64, lowHz f64, highHz f64) void {
+        var waveTop = 0
+        var waveH = 0
+        var specTop = 0
+        var specH = 0
+        self.LaneGeometry(&waveTop, &waveH, &specTop, &specH)
+        if specH <= 0 || self.Doc().IsNull() return
+        self.BeginSpectral(self.XAt(a), f64.From(specTop), specTop, specH)
+        const cr = self.SpectralSel().Mask().Canvas()
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 1.0)
+        const y0 = self.SpectralSel().YFor(highHz)
+        const y1 = self.SpectralSel().YFor(lowHz)
+        cr.Rectangle(self.XAt(a), y0, self.XAt(b) - self.XAt(a), y1 - y0)
+        cr.Fill()
+        self.SpectralSel().SetFirstFrame(a)
+        self.SpectralSel().SetLastFrame(b)
+        self.SetSelA(a)
+        self.SetSelB(b)
+        self.EmitSelectionChanged()
+        self.base().QueueDraw()
+    }
+
+    fn SpectralMask(self, fft i32, hop i32, &start i64, &columns i32, &bins i32) samples.Singles {
+        start = 0
+        columns = 0
+        bins = fft / 2 + 1
+        if self.SpectralSel().IsNull() || self.Doc().IsNull() return samples.NoSingles()
+        const s = self.SpectralSel()
+        start = values.MaxLong(0, s.FirstFrame() - i64.From(fft))
+        columns = values.IntOfI64((s.LastFrame() + i64.From(fft) - start) / i64.From(hop)) + 1
+        const mask = samples.NewSingles(columns * bins)
+        for c in range(0, columns, 1) {
+            const frame = start + i64.From(c) * i64.From(hop)
+            for b in range(0, bins, 1) {
+                const hz = f64.From(b) * f64.From(self.Doc().Rate()) / f64.From(fft)
+                mask.Set(c * bins + b, s.Weight(frame, hz))
+            }
+        }
+        return mask.Copy()
+    }
+
+    fn OnScroll(self, c sit.EventControllerScroll, dx f64, dy f64) bool {
+        if self.Doc().IsNull() return false
+        self.SetFitMode(false)
+        const stateValue = c.GetCurrentEventState()
+        if (stateValue & sit.ModifierTypeControlMask()) != 0 {
+            const px = f64.From(self.base().GetWidth()) / 2.0
+            self.Zoom(1.25 if dy > 0.0 else 0.8, px)
+            return true
+        }
+        const delta = (dx if numeric.Abs(dx) > numeric.Abs(dy) else dy) * 40.0 * self.Fpp()
+        self.ScrollTo(values.MaxLong(0, self.Scroll() + values.LongOfF64(delta)))
+        return true
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const fg = Fg(self.base().AsWidget())
+        Set(cr, fg, 0.04)
+        cr.Rectangle(0.0, 0.0, f64.From(w), f64.From(h))
+        cr.Fill()
+        self.DrawRuler(cr, w)
+        if self.Doc().IsNull() return
+        var waveTop = 0
+        var waveH = 0
+        var specTop = 0
+        var specH = 0
+        self.LaneGeometry(&waveTop, &waveH, &specTop, &specH)
+        if waveH > 0 {
+            self.DrawWave(cr, w, waveTop, waveH)
+        }
+        if specH > 0 {
+            self.DrawSpectral(cr, w, specTop, specH)
+        }
+        const sa = self.XAt(self.SelA())
+        const sb = self.XAt(self.SelB())
+        if sb > sa {
+            Accent(cr, 0.22)
+            cr.Rectangle(sa, f64.From(WaveformViewRuler()), sb - sa, f64.From(h - WaveformViewRuler()))
+            cr.Fill()
+        }
+        if !self.SpectralSel().IsNull() && specH > 0 {
+            cr.Save()
+            cr.Translate(values.RealOfI64(self.SpectralSel().Scroll() - self.Scroll()) / self.Fpp(), 0.0)
+            cr.Scale(self.SpectralSel().Fpp() / self.Fpp(), 1.0)
+            Semantic(cr, "warning_color", 0.45)
+            cr.MaskSurface(self.SpectralSel().Mask().Surface(), 0.0, 0.0)
+            cr.Restore()
+        }
+        if self.DragKind() == 5 && self.Lasso().Size() >= 4 && self.Tool() != SpectralTool.Brush {
+            Semantic(cr, "warning_color", 0.9)
+            cr.SetLineWidth(1.5)
+            if self.Tool() == SpectralTool.Rectangle {
+                cr.Rectangle(self.Lasso().At(0), self.Lasso().At(1), self.Lasso().At(self.Lasso().Size() - 2) - self.Lasso().At(0), self.Lasso().At(self.Lasso().Size() - 1) - self.Lasso().At(1))
+            } else {
+                var i = 0
+                while i + 1 < self.Lasso().Size() {
+                    if i == 0 {
+                        cr.MoveTo(self.Lasso().At(i), self.Lasso().At(i + 1))
+                    } else {
+                        cr.LineTo(self.Lasso().At(i), self.Lasso().At(i + 1))
+                    }
+                    i += 2
+                }
+            }
+            cr.Stroke()
+        }
+        for m in self.Doc().Markers().Items() {
+            const x = self.XAt(m.Start)
+            if m.IsRange() {
+                Semantic(cr, "warning_color", 0.10)
+                cr.Rectangle(x, f64.From(WaveformViewRuler()), values.RealOfI64(m.Length) / self.Fpp(), f64.From(h - WaveformViewRuler()))
+                cr.Fill()
+            }
+            if x < -100.0 || x > f64.From(w) continue
+            Semantic(cr, "warning_color", 0.9)
+            cr.SetLineWidth(1.0)
+            cr.MoveTo(x + 0.5, f64.From(WaveformViewRuler()))
+            cr.LineTo(x + 0.5, f64.From(h))
+            cr.Stroke()
+            cr.MoveTo(x, f64.From(WaveformViewRuler()))
+            cr.LineTo(x + 8.0, f64.From(WaveformViewRuler()))
+            cr.LineTo(x, f64.From(WaveformViewRuler() + 10))
+            cr.ClosePath()
+            cr.Fill()
+            Text(cr, self.base().AsWidget(), m.Name, x + 10.0, f64.From(WaveformViewRuler() + 1), 9.0, false)
+        }
+        const cx = self.XAt(self.Cursor())
+        Set(cr, fg, 0.7)
+        cr.SetLineWidth(1.0)
+        cr.MoveTo(cx + 0.5, f64.From(WaveformViewRuler()))
+        cr.LineTo(cx + 0.5, f64.From(h))
+        cr.Stroke()
+        if self.Playhead() >= 0 {
+            const px = self.XAt(self.Playhead())
+            Semantic(cr, "error_color", 1.0)
+            cr.SetLineWidth(1.5)
+            cr.MoveTo(px, 0.0)
+            cr.LineTo(px, f64.From(h))
+            cr.Stroke()
+        }
+    }
+
+    fn DrawRuler(self, cr sit.Canvas, w i32) void {
+        const fg = Fg(self.base().AsWidget())
+        Set(cr, fg, 0.06)
+        cr.Rectangle(0.0, 0.0, f64.From(w), f64.From(WaveformViewRuler()))
+        cr.Fill()
+        if self.Doc().IsNull() return
+        const secsPerPx = self.Fpp() / f64.From(self.Doc().Rate())
+        const steps = samples.DoublesOf([0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0])
+        var step = 3600.0
+        for s in steps.Items() {
+            if s / secsPerPx >= 90.0 {
+                step = s
+                break
+            }
+        }
+        const t0 = numeric.Floor(values.RealOfI64(self.Scroll()) / f64.From(self.Doc().Rate()) / step) * step
+        Set(cr, fg, 0.55)
+        cr.SetLineWidth(1.0)
+        var t = t0
+        while true {
+            const x = self.XAt(values.LongOfF64(t * f64.From(self.Doc().Rate())))
+            if x > f64.From(w) break
+            if x < -100.0 {
+                t += step
+                continue
+            }
+            cr.MoveTo(x + 0.5, f64.From(WaveformViewRuler() - 8))
+            cr.LineTo(x + 0.5, f64.From(WaveformViewRuler()))
+            cr.Stroke()
+            const label = values.Fixed(t, 4 if step < 0.001 else (3 if step < 0.01 else (2 if step < 0.1 else 1))) if step < 1.0 else wave.FormatTime(values.LongOfF64(t * f64.From(self.Doc().Rate())), self.Doc().Rate(), false)
+            Text(cr, self.base().AsWidget(), label, x + 3.0, 2.0, 8.0, false)
+            t += step
+        }
+    }
+
+    fn DrawWave(self, cr sit.Canvas, w i32, top i32, height i32) void {
+        const fg = Fg(self.base().AsWidget())
+        const ch = self.Doc().Channels()
+        const lane = f64.From(height) / f64.From(ch)
+        const lo = samples.NewSingles(w)
+        const hi = samples.NewSingles(w)
+        for c in range(0, ch, 1) {
+            const mid = f64.From(top) + lane * f64.From(c) + lane / 2.0
+            const amp = lane / 2.0 - 4.0
+            Set(cr, fg, 0.12)
+            cr.SetLineWidth(1.0)
+            cr.MoveTo(0.0, mid + 0.5)
+            cr.LineTo(f64.From(w), mid + 0.5)
+            cr.Stroke()
+            if c > 0 {
+                Set(cr, fg, 0.1)
+                cr.MoveTo(0.0, f64.From(top) + lane * f64.From(c))
+                cr.LineTo(f64.From(w), f64.From(top) + lane * f64.From(c))
+                cr.Stroke()
+            }
+            if self.Fpp() < 1.0 {
+                const first = self.FrameAt(0.0) - 1
+                const n = values.IntOfF64(f64.From(w) * self.Fpp()) + 3
+                const buf = samples.NewSingles(n * ch)
+                self.Doc().Render(first, n, buf)
+                Accent(cr, 1.0)
+                cr.SetLineWidth(1.5)
+                for i in range(0, n, 1) {
+                    const f = first + i64.From(i)
+                    if f < 0 || f >= self.Doc().Length() continue
+                    const x = self.XAt(f)
+                    const y = mid - buf.At(i * ch + c) * amp
+                    if i == 0 || f == 0 {
+                        cr.MoveTo(x, y)
+                    } else {
+                        cr.LineTo(x, y)
+                    }
+                }
+                cr.Stroke()
+                if self.Fpp() < 0.15 {
+                    for i in range(0, n, 1) {
+                        const f = first + i64.From(i)
+                        if f < 0 || f >= self.Doc().Length() continue
+                        cr.Arc(self.XAt(f), mid - buf.At(i * ch + c) * amp, 3.0, 0.0, 2.0 * numeric.Pi())
+                        cr.Fill()
+                    }
+                }
+                continue
+            }
+            self.Doc().Peaks(self.Scroll(), self.Fpp(), w, c, lo, hi)
+            Accent(cr, 0.9)
+            const endPx = values.LongOfF64(self.XAt(self.Doc().Length()))
+            var x = 0
+            while x < w && i64.From(x) < endPx {
+                const y1 = mid - hi.At(x) * amp
+                const y2 = mid - lo.At(x) * amp
+                cr.Rectangle(f64.From(x), y1, 1.0, numeric.Max(1.0, y2 - y1))
+                x += 1
+            }
+            cr.Fill()
+        }
+        const fx0 = self.XAt(0)
+        const fx1 = self.XAt(self.Doc().Length())
+        Set(cr, fg, 0.7)
+        for fx in samples.DoublesOf([fx0 + 1.0, fx1 - 13.0]).Items() {
+            if fx < -20.0 || fx > f64.From(w + 20) continue
+            Rounded(cr, fx, f64.From(top + 2), 12.0, 12.0, 3.0)
+            cr.Fill()
+        }
+        if self.FadePreview() > 0 {
+            const fin = self.DragKind() == 2
+            const x0 = fx0 if fin else self.XAt(self.Doc().Length() - self.FadePreview())
+            const x1 = self.XAt(self.FadePreview()) if fin else fx1
+            Semantic(cr, "warning_color", 0.95)
+            cr.SetLineWidth(2.0)
+            for i in range(0, 64 + 1, 1) {
+                const t = f64.From(i) / 64.0
+                const g = unported("waveform_view:730", "function WaveDsp.fade_gain")
+                const x = x0 + (x1 - x0) * t
+                const y = f64.From(top + height) - g * f64.From(height - 4)
+                if i == 0 {
+                    cr.MoveTo(x, y)
+                } else {
+                    cr.LineTo(x, y)
+                }
+            }
+            cr.Stroke()
+            const names = cells.TextsOf([i18n.Tr("Linear"), i18n.Tr("Logarithmic"), i18n.Tr("S-Curve"), i18n.Tr("Exponential")])
+            Text(cr, self.base().AsWidget(), names.At(self.FadeCurve()) + " " + wave.FormatTime(self.FadePreview(), self.Doc().Rate(), true), numeric.Min(x0, x1) + 4.0, f64.From(top + 18), 9.0, true)
+        }
+    }
+
+    fn DrawSpectral(self, cr sit.Canvas, w i32, top i32, height i32) void {
+        const key = format.I64(self.Scroll()) + ":" + values.General(self.Fpp(), 6) + ":" + format.I32(w) + ":" + format.I32(height) + ":" + format.I32(self.FftSize()) + ":" + format.I32(self.FreqScale()) + ":" + format.I32(self.Doc().HistoryIndex())
+        if key != self.SpecKey() && !self.SpecBusy() {
+            self.ScheduleSpectral(key, w, height)
+        }
+        if !self.SpecTex().IsNone() {
+            cr.Save()
+            cr.Translate(0.0, f64.From(top))
+            const surface = self.TextureSurface(values.Must(self.SpecTex()))
+            if !surface.IsNull() {
+                cr.Scale(f64.From(w) / f64.From(values.Must(self.SpecTex()).GetWidth()), f64.From(height) / f64.From(values.Must(self.SpecTex()).GetHeight()))
+                cr.SetSourceSurface(surface.Surface(), 0.0, 0.0)
+                cr.Paint()
+            }
+            cr.Restore()
+        }
+        const fg = Fg(self.base().AsWidget())
+        Set(cr, fg, 0.85)
+        for hz in samples.DoublesOf([100.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0]).Items() {
+            if hz > f64.From(self.Doc().Rate() / 2) continue
+            const y = f64.From(top) + WaveformViewFreqToUnit(hz, self.Doc().Rate(), self.FreqScale()) * f64.From(height)
+            cr.SetSourceRgba(1.0, 1.0, 1.0, 0.75)
+            Text(cr, self.base().AsWidget(), values.General(hz / 1000.0, 6) + "k" if hz >= 1000.0 else values.General(hz, 6), 3.0, y - 6.0, 8.0, false)
+        }
+    }
+
+    fn TextureSurface(self, tex sit.Texture) drawing.Picture {
+        if self.CachedFor().Same(tex) && !self.CachedSurface().IsNull() return self.CachedSurface()
+        const surface = drawing.NewPicture(tex.GetWidth(), tex.GetHeight())
+        unported("waveform_view:772", "Download takes only format MemoryFormat")
+        self.SetCachedSurface(surface.Clone())
+        self.SetCachedFor(.Some(tex))
+        return surface
+    }
+
+    fn ScheduleSpectral(self, key String, w i32, height i32) void {
+        if self.SpecTimer() != 0 {
+            discard sit.RemoveSource(self.SpecTimer())
+        }
+        const owner = self.Clone()
+        const key2 = strings.Copy(key)
+        self.SetSpecTimer(sit.AddTimeout(0, 60, fn() bool capture($owner, $key2, w, height) {
+            owner.SetSpecTimer(0)
+            const owner = owner.Clone()
+            const key2 = strings.Copy(key2)
+            fibers.Start(fn() void capture($owner, $key2, w, height) {
+                owner.ComputeSpectral(key2, w, height)
+            })
+            return false
+        }))
+    }
+
+    fn ComputeSpectral(self, key String, w i32, height i32) void {
+        if self.Doc().IsNull() || w <= 0 || height <= 0 return
+        self.SetSpecBusy(true)
+        const d = self.Doc()
+        const fft = self.FftSize()
+        const viewFpp = self.Fpp()
+        const first = self.Scroll()
+        const scale = self.FreqScale()
+        const rate = d.Rate()
+        const cols = numeric.MinInt(w, 2400)
+        const rows = numeric.MinInt(height, 1024)
+        const colFrames = viewFpp * f64.From(w) / f64.From(cols)
+        const pixels = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
+        var failure Option<values.Fault> = .None
+        while true {
+            wave.Run(unported("waveform_view:802", "lambda for float[]"), sinty.Qos.User)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        self.SetSpecBusy(false)
+        if !pixels.Get().IsNull() {
+            const bytes = pixels.Get()
+            self.SetSpecTex(.Some(unported("waveform_view:812", "new Sit.MemoryTexture (Sit.MemoryTexture)")))
+            self.SetSpecKey(strings.Copy(key))
+        }
+        self.base().QueueDraw()
+    }
+}
+
+fn NoWaveformView() WaveformView { WaveformView { native = .None cell = cells.NullCell<waveformViewData>() } }
+
+fn waveformViewFields() waveformViewData {
+
+    waveformViewData {
+        spectralSel = NoSpectralSelection()
+        dragGesture = .None
+        dragX0 = 0.0
+        dragY0 = 0.0
+        dragAnchor = 0
+        dragKind = 0
+        dragMarker = wave.NoMarker()
+        fadePreview = 0
+        lasso = cells.Reals()
+        specTex = .None
+        specKey = ""
+        specBusy = false
+        specTimer = 0
+        pendingFit = false
+        fitMode = false
+        cachedSurface = drawing.NoPicture()
+        cachedFor = .None
+        doc = wave.NoDocument()
+        fpp = 256.0
+        scroll = 0
+        selA = 0
+        selB = 0
+        cursor = 0
+        playhead = -1
+        mode = ViewMode.Waveform
+        tool = SpectralTool.Time
+        snapZero = true
+        fftSize = 2048
+        freqScale = 0
+        brushSize = 18.0
+        fadeCurve = 2
+        selectionChangedEvent = cells.NewSignal<bool>()
+        viewChangedEvent = cells.NewSignal<bool>()
+        cursorMovedEvent = cells.NewSignal<i64>()
+        fadeAppliedEvent = cells.NewSignal<waveformViewFadeApplied>()
+        markerActivatedEvent = cells.NewSignal<wave.Marker>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshWaveformView() WaveformView {
+    const base = sit.NewDrawingArea()
+    WaveformView { native = .Some(base) cell = cells.NewCell(waveformViewFields()) }
+}
+
+fn NewWaveformView() WaveformView {
+    const made = freshWaveformView()
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().SetHexpand(true)
+    made.base().SetVexpand(true)
+    made.base().SetFocusable(true)
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Waveform editor")))
+    const drag = sit.NewGestureDrag()
+    made.SetDragGesture(drag)
+    const owner2 = made.Clone()
+    discard drag.OnDragBegin(fn(value1 f64, value2 f64) void capture($owner2) { discard owner2.OnDragBegin(value1, value2) })
+    const owner3 = made.Clone()
+    discard drag.OnDragUpdate(fn(value1 f64, value2 f64) void capture($owner3) { discard owner3.OnDragUpdate(value1, value2) })
+    const owner4 = made.Clone()
+    discard drag.OnDragEnd(fn(value1 f64, value2 f64) void capture($owner4) { discard owner4.OnDragEnd(value1, value2) })
+    made.base().AddController(drag)
+    const scrollCtl = sit.NewEventControllerScroll(sit.EventControllerScrollFlagsBothAxes())
+    const sender = scrollCtl
+    const owner5 = made.Clone()
+    discard scrollCtl.OnScroll(fn(part0 f64, part1 f64) bool capture($owner5, sender) {
+        owner5.OnScroll(sender, part0, part1)
+    })
+    made.base().AddController(scrollCtl)
+    const dbl = sit.NewGestureClick()
+    const owner6 = made.Clone()
+    discard dbl.OnPressed(fn(n i32, x f64, y f64) void capture($owner6) {
+        discard owner6.base().GrabFocus()
+        if n == 2 && !owner6.Doc().IsNull() {
+            const m = owner6.MarkerAt(x, y)
+            if !m.IsNull() {
+                owner6.SetSelection(m.Start, m.End() if m.IsRange() else m.Start)
+                owner6.EmitMarkerActivated(m)
+            } else {
+                owner6.SetSelection(0, owner6.Doc().Length())
+            }
+        }
+    })
+    made.base().AddController(dbl)
+    unported("waveform_view:110", "signal Sit.DrawingArea.resize")
+    const owner7 = made.Clone()
+    discard made.OnNotify("mode", fn() void capture($owner7) {
+        owner7.SetSpecKey("")
+        owner7.base().QueueDraw()
+    })
+    const owner8 = made.Clone()
+    discard made.OnNotify("fft-size", fn() void capture($owner8) {
+        owner8.SetSpecKey("")
+        owner8.base().QueueDraw()
+    })
+    const owner9 = made.Clone()
+    discard made.OnNotify("freq-scale", fn() void capture($owner9) {
+        owner9.SetSpecKey("")
+        owner9.base().QueueDraw()
+    })
+    made
+}
+
+fn WaveformViewRuler() i32 { 24 }
+
+fn WaveformViewFreqToUnit(hz f64, rate i32, scale i32) f64 {
+    const nyq = f64.From(rate) / 2.0
+    var t = 0.0
+    if scale == 1 {
+        t = hz / nyq
+    } else {
+        if scale == 2 {
+            t = 2595.0 * numeric.Log10(1.0 + hz / 700.0) / (2595.0 * numeric.Log10(1.0 + nyq / 700.0))
+        } else {
+            t = numeric.Log(numeric.Max(hz, 20.0) / 20.0) / numeric.Log(nyq / 20.0)
+        }
+    }
+    return 1.0 - numeric.Clamp(t, 0.0, 1.0)
+}
+
+fn WaveformViewUnitToFreq(u f64, rate i32, scale i32) f64 {
+    const nyq = f64.From(rate) / 2.0
+    const t = 1.0 - numeric.Clamp(u, 0.0, 1.0)
+    if scale == 1 return t * nyq
+    if scale == 2 return 700.0 * (numeric.Pow(10.0, t * numeric.Log10(1.0 + nyq / 700.0)) - 1.0)
+    return 20.0 * numeric.Pow(nyq / 20.0, t)
+}
+
+struct overviewBarData {
+    viewValue weakWaveformView
+}
+
+struct OverviewBar implements cells.Handle<OverviewBar> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<overviewBarData>
+
+    fn Clone(self) OverviewBar { OverviewBar { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other OverviewBar) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn View(self) WaveformView { cells.Read(self.cell, fn(data overviewBarData) WaveformView { data.viewValue.Get() }) }
+
+    fn SetView(self, value WaveformView) void { self.cell.Edit(fn(&data overviewBarData) void capture(value) { data.viewValue = value.Weak() }) }
+
+    fn Jump(self, x f64) void {
+        const d = self.View().Doc()
+        if d.IsNull() || self.base().GetWidth() <= 0 return
+        const center = values.LongOfF64(x / f64.From(self.base().GetWidth()) * values.RealOfI64(d.Length()))
+        const visible = values.LongOfF64(f64.From(self.View().base().GetWidth()) * self.View().Fpp())
+        self.View().ScrollTo(values.MaxLong(0, center - visible / 2))
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const fg = Fg(self.base().AsWidget())
+        Set(cr, fg, 0.05)
+        Rounded(cr, 0.0, 0.0, f64.From(w), f64.From(h), 6.0)
+        cr.Fill()
+        const d = self.View().Doc()
+        if d.IsNull() || d.Length() <= 0 return
+        const fpp = values.RealOfI64(d.Length()) / f64.From(w)
+        const lo = samples.NewSingles(w)
+        const hi = samples.NewSingles(w)
+        d.Peaks(0, fpp, w, 0, lo, hi)
+        Accent(cr, 0.6)
+        for x in range(0, w, 1) {
+            cr.Rectangle(f64.From(x), f64.From(h) / 2.0 - values.Single(values.Single(hi.At(x) * f64.From(h)) / 2.0), 1.0, numeric.Max(1.0, values.Single(values.Single(values.Single(hi.At(x) - lo.At(x)) * f64.From(h)) / 2.0)))
+        }
+        cr.Fill()
+        const vx = values.RealOfI64(self.View().Scroll()) / fpp
+        const vw = f64.From(self.View().base().GetWidth()) * self.View().Fpp() / fpp
+        Set(cr, fg, 0.6)
+        cr.SetLineWidth(1.5)
+        Rounded(cr, vx, 1.0, numeric.Max(4.0, vw), f64.From(h - 2), 4.0)
+        cr.Stroke()
+        if self.View().HasSelection() {
+            Accent(cr, 0.25)
+            cr.Rectangle(values.RealOfI64(self.View().SelA()) / fpp, 0.0, values.RealOfI64(self.View().SelB() - self.View().SelA()) / fpp, f64.From(h))
+            cr.Fill()
+        }
+    }
+}
+
+fn NoOverviewBar() OverviewBar { OverviewBar { native = .None cell = cells.NullCell<overviewBarData>() } }
+
+fn overviewBarFields() overviewBarData {
+
+    overviewBarData {
+        viewValue = NoWaveformView().Weak()
+    }
+}
+
+fn freshOverviewBar() OverviewBar {
+    const base = sit.NewDrawingArea()
+    OverviewBar { native = .Some(base) cell = cells.NewCell(overviewBarFields()) }
+}
+
+fn NewOverviewBar(viewValue WaveformView) OverviewBar {
+    const made = freshOverviewBar()
+    made.SetView(viewValue.Clone())
+    made.base().SetSizeRequest(-1, 36)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Overview of the whole file")))
+    const owner2 = made.Clone()
+    discard viewValue.OnViewChanged(fn() void capture($owner2) {
+        owner2.base().QueueDraw()
+    })
+    const owner3 = made.Clone()
+    discard viewValue.OnSelectionChanged(fn() void capture($owner3) {
+        owner3.base().QueueDraw()
+    })
+    const click = sit.NewGestureDrag()
+    const owner4 = made.Clone()
+    discard click.OnDragBegin(fn(x f64, y f64) void capture($owner4) {
+        owner4.Jump(x)
+    })
+    const owner5 = made.Clone()
+    discard click.OnDragUpdate(fn(dx f64, dy f64) void capture(click, $owner5) {
+        var sx = 0.0
+        var sy = 0.0
+        const found = click.GetStartPoint()
+        match found {
+            Some(place): {
+                sx = place[0]
+                sy = place[1]
+            }
+            None: {}
+        }
+        discard (!found.IsNone())
+        owner5.Jump(sx + dx)
+    })
+    made.base().AddController(click)
+    made
+}
+
+fn Render(d wave.Document, first i64, colFrames f64, cols i32, rows i32, fft i32, scale i32, rate i32) values.Octets {
+    const bins = fft / 2 + 1
+    const pixels = values.NewOctets(cols * rows * 4)
+    const span = values.LongOfF64(colFrames * f64.From(cols)) + i64.From(fft)
+    const start = first - i64.From(fft / 2)
+    const buf = samples.NewSingles(values.IntOfI64(span * i64.From(d.Channels())))
+    d.Render(start, values.IntOfI64(span), buf)
+    const mono = samples.NewSingles(values.IntOfI64(span))
+    var f i64 = 0
+    while f < span {
+        var s = 0.0
+        var c = 0
+        while c < d.Channels() {
+            s = values.Single(s + buf.At(values.IntOfI64(f * i64.From(d.Channels()) + i64.From(c))))
+            c += 1
+        }
+        mono.Set(values.IntOfI64(f), values.Single(s / f64.From(d.Channels())))
+        f = f + 1
+    }
+    const hop = numeric.MaxInt(1, values.IntOfF64(colFrames))
+    const ncol = values.IntOfI64(span / i64.From(hop)) + 1
+    const spec = samples.NewSingles(ncol * bins)
+    const got = unported("waveform_view:836", "function WaveDsp.spectrogram")
+    const rowBin = values.IntsFilled(rows, 0)
+    for y in range(0, rows, 1) {
+        const hz = WaveformViewUnitToFreq((f64.From(y) + 0.5) / f64.From(rows), rate, scale)
+        rowBin.Set(y, numeric.ClampInt(values.IntOfF64(numeric.Round(hz * f64.From(fft) / f64.From(rate))), 0, bins - 1))
+    }
+    for x in range(0, cols, 1) {
+        const center = values.LongOfF64(f64.From(x) * colFrames) + i64.From(fft / 2)
+        const colValue = values.IntOfI64(center / i64.From(hop))
+        if colValue >= got || first + values.LongOfF64(f64.From(x) * colFrames) >= d.Length() continue
+        for y in range(0, rows, 1) {
+            const v = spec.At(colValue * bins + rowBin.At(y))
+            const t = numeric.Clamp(values.Single(values.Single(v + 110.0) / 110.0), 0.0, 1.0)
+            var r u8 = 0
+            var g u8 = 0
+            var b u8 = 0
+            Colormap(t, &r, &g, &b)
+            const o = (y * cols + x) * 4
+            pixels.Set(o, b)
+            pixels.Set(o + 1, g)
+            pixels.Set(o + 2, r)
+            pixels.Set(o + 3, 255)
+        }
+    }
+    return pixels.Copy()
+}
+
+fn Colormap(t f64, &r u8, &g u8, &b u8) void {
+    const stops = values.GridOf<f64>(cells.RealsOf([0.0, 0.0, 0.0, 4.0, 0.15, 28.0, 16.0, 68.0, 0.35, 114.0, 31.0, 129.0, 0.55, 183.0, 55.0, 121.0, 0.75, 241.0, 96.0, 93.0, 0.9, 254.0, 175.0, 119.0, 1.0, 252.0, 253.0, 191.0]), 4)
+    var i = 0
+    while i < stops.Rows() - 2 && t > stops.At(i + 1, 0) {
+        i += 1
+    }
+    const u = numeric.Clamp((t - stops.At(i, 0)) / (stops.At(i + 1, 0) - stops.At(i, 0)), 0.0, 1.0)
+    r = values.ByteOfF64(stops.At(i, 1) + (stops.At(i + 1, 1) - stops.At(i, 1)) * u)
+    g = values.ByteOfF64(stops.At(i, 2) + (stops.At(i + 1, 2) - stops.At(i, 2)) * u)
+    b = values.ByteOfF64(stops.At(i, 3) + (stops.At(i + 1, 3) - stops.At(i, 3)) * u)
+}

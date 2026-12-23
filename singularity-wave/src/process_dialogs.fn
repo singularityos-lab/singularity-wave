@@ -1,0 +1,686 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.samples
+import sinty.streams
+import sinty.values
+import sinty.wave
+import sit
+import std.format
+import std.text as strings
+
+fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
+    var body Option<sit.Box> = .None
+    const g = sinty.NewPreferencesGroup("")
+    var title = ""
+    var done = NoConfirmedFunc()
+    if what == "amplify" {
+        title = i18n.Tr("Amplify")
+        g.SetTitle(i18n.Tr("Level"))
+        const gain = DialogsSpinRow(g, i18n.Tr("Gain"), -48.0, 48.0, 0.5, 3.0, 1, .Some("dB"), .None)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, gain) {
+            const doc2 = doc2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, a, b, gain) {
+                const done2 = wave.Amplify(doc2, a, b, gain.GetValue()) else fault { panic(fault.Message) }
+                discard done2
+            }))
+        })
+    }
+    if what == "normalize" {
+        title = i18n.Tr("Normalize")
+        g.SetTitle(i18n.Tr("Peak"))
+        const target = DialogsSpinRow(g, i18n.Tr("Peak Level"), -24.0, 0.0, 0.1, -1.0, 1, .Some("dBFS"), .None)
+        const per = DialogsSwitchRow(g, i18n.Tr("Each Channel Separately"), false, .None)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, target, per) {
+            const doc2 = doc2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, a, b, target, per) {
+                const done2 = wave.NormalizePeakOf(doc2, a, b, target.GetValue(), per.GetActive()) else fault { panic(fault.Message) }
+                discard done2
+            }))
+        })
+    }
+    if what == "loudness" {
+        title = i18n.Tr("Match Loudness")
+        g.SetTitle(i18n.Tr("Target"))
+        var labels = cells.Texts()
+        for lt in wave.LoudnessTargetAll().Items() {
+            labels.Add(strings.Copy(lt.Label))
+        }
+        const target = DialogsChoiceRow(g, i18n.Tr("Target"), labels, 0, .None)
+        const ceiling = DialogsSpinRow(g, i18n.Tr("True Peak Ceiling"), -6.0, 0.0, 0.5, f64.From(win.App().Num("true-peak-ceiling", -1)), 1, .Some("dBTP"), .None)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        const target2 = target.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, $target2, ceiling) {
+            const doc2 = doc2.Clone()
+            const target2 = target2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, a, b, $target2, ceiling) {
+                const done2 = wave.NormalizeLoudness(doc2, a, b, wave.LoudnessTargetAll().At(values.IntOfU32(target2.Index())).Lufs, ceiling.GetValue()) else fault { panic(fault.Message) }
+                discard done2
+            }))
+        })
+    }
+    if what == "denoise" {
+        title = i18n.Tr("Noise Reduction")
+        g.SetTitle(i18n.Tr("Reduction"))
+        if !doc.Noise.Ready() {
+            win.Toast(i18n.Tr("Select a part with only noise and choose Capture Noise Print first"))
+            return
+        }
+        const red = DialogsSpinRow(g, i18n.Tr("Reduction"), 0.0, 48.0, 1.0, 18.0, 0, .Some("dB"), .None)
+        const sens = DialogsSpinRow(g, i18n.Tr("Sensitivity"), 0.0, 24.0, 0.5, 6.0, 1, .Some("dB"), .None)
+        const smooth = DialogsSpinRow(g, i18n.Tr("Smoothing"), 0.0, 1.0, 0.05, 0.5, 2, .None, .None)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, red, sens, smooth) {
+            const doc2 = doc2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, a, b, red, sens, smooth) {
+                const done2 = wave.ReduceNoise(doc2, a, b, red.GetValue(), sens.GetValue(), smooth.GetValue()) else fault { panic(fault.Message) }
+                discard done2
+            }))
+        })
+    }
+    if what == "adaptive_denoise" || what == "declick" || what == "dehum" || what == "declip" || what == "dereverb" {
+        const fx = wave.CreateEffect(what, true).Aswave.RestoreEffect()
+        title = fx.Title()
+        const editor = NewEffectEditor(fx.base)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        const fx2 = fx.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, $fx2) {
+            const doc2 = doc2.Clone()
+            const fx2 = fx2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, a, b, $fx2) {
+                const done2 = wave.ApplyEffect(doc2, a, b, fx2.base) else fault { panic(fault.Message) }
+                discard done2
+            }))
+        })
+        var result sit.Box = unported("", "no empty value for Sit.Box")
+        const outcome = DialogsForm(win.base().Window, title, i18n.Tr("Apply"), &result, done, 460)
+        body = .Some(result)
+        const dlg = outcome
+        g.SetTitle(i18n.Tr("Parameters"))
+        editor.base().SetMarginTop(12)
+        g.AddRow(editor.base())
+        values.Must(body).Append(g.AsWidget())
+        dlg.OpenDialog()
+        return
+    }
+    if what == "stretch" {
+        title = i18n.Tr("Stretch and Pitch")
+        g.SetTitle(i18n.Tr("Time and Pitch"))
+        const len = DialogsSpinRow(g, i18n.Tr("Length"), 25.0, 400.0, 1.0, 100.0, 0, .Some("%"), .None)
+        const pitch = DialogsSpinRow(g, i18n.Tr("Pitch"), -24.0, 24.0, 0.5, 0.0, 1, .Some(i18n.Tr("st")), .None)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, a, b, len, pitch) {
+            const doc2 = doc2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, a, b, len, pitch) {
+                const done2 = wave.TimeStretch(doc2, a, b, len.GetValue() / 100.0, pitch.GetValue()) else fault { panic(fault.Message) }
+                discard done2
+            }))
+        })
+    }
+    if what == "convert" {
+        title = i18n.Tr("Convert Sample Type")
+        g.SetTitle(i18n.Tr("Sample Type"))
+        const rates = cells.IntsOf([22050, 32000, 44100, 48000, 88200, 96000])
+        var ri = 3
+        for i in range(0, rates.Size(), 1) {
+            if rates.At(i) == doc.Rate() {
+                ri = i
+            }
+        }
+        const rate = DialogsChoiceRow(g, i18n.Tr("Sample Rate"), cells.TextsOf(["22050 Hz", "32000 Hz", "44100 Hz", "48000 Hz", "88200 Hz", "96000 Hz"]), ri, .None)
+        const ch = DialogsChoiceRow(g, i18n.Tr("Channels"), cells.TextsOf([i18n.Tr("Mono"), i18n.Tr("Stereo"), "5.1"]), 0 if doc.Channels() == 1 else (2 if doc.Channels() == 6 else 1), .None)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        const rates2 = rates.Clone()
+        const rate2 = rate.Clone()
+        const ch2 = ch.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, $rates2, $rate2, $ch2) {
+            const counts = cells.IntsOf([1, 2, 6])
+            const doc2 = doc2.Clone()
+            const rates2 = rates2.Clone()
+            const rate2 = rate2.Clone()
+            const counts2 = counts.Clone()
+            const ch2 = ch2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, $rates2, $rate2, $counts2, $ch2) {
+                const done2 = doc2.Convert(rates2.At(values.IntOfU32(rate2.Index())), counts2.At(values.IntOfU32(ch2.Index())), i18n.Tr("Convert")) else fault { panic(fault.Message) }
+                discard done2
+            }))
+            win2.Wave().ZoomFit()
+        })
+    }
+    if what == "tone" {
+        title = i18n.Tr("Generate Tone")
+        g.SetTitle(i18n.Tr("Tone"))
+        const freq = DialogsSpinRow(g, i18n.Tr("Frequency"), 20.0, 20000.0, 1.0, 1000.0, 0, .Some("Hz"), .None)
+        const lvl = DialogsSpinRow(g, i18n.Tr("Level"), -60.0, 0.0, 1.0, -18.0, 0, .Some("dBFS"), .None)
+        const dur = DialogsSpinRow(g, i18n.Tr("Duration"), 0.1, 600.0, 0.5, 5.0, 1, .Some("s"), .None)
+        const win2 = win.Clone()
+        const doc2 = doc.Clone()
+        done = NewConfirmedFunc(fn() void capture($win2, $doc2, dur, freq, lvl) {
+            const doc2 = doc2.Clone()
+            const win2 = win2.Clone()
+            win2.RunDoc(NewDocOp(fn() void capture($doc2, $win2, dur, freq, lvl) {
+                const done2 = wave.GenerateTone(doc2, win2.Wave().Cursor(), dur.GetValue(), freq.GetValue(), lvl.GetValue()) else fault { panic(fault.Message) }
+                discard done2
+            }))
+        })
+    }
+    if what != "amplify" && what != "normalize" && what != "loudness" && what != "denoise" && what != "adaptive_denoise" && what != "declick" && what != "dehum" && what != "declip" && what != "dereverb" && what != "stretch" && what != "convert" && what != "tone" {
+        return
+    }
+    var result sit.Box = unported("", "no empty value for Sit.Box")
+    const outcome = DialogsForm(win.base().Window, title, i18n.Tr("Apply"), &result, done, 460)
+    body = .Some(result)
+    const d = outcome
+    values.Must(body).Append(g.AsWidget())
+    d.OpenDialog()
+}
+
+fn SeparateVoice(win WaveWindow, doc wave.Document, a i64, b i64) void {
+    RunModel(win, doc, a, b, "VoiceSeparation", i18n.Tr("Separate Voice"), "enhance", i18n.Tr("Enhance Speech"))
+}
+
+fn ModelDenoise(win WaveWindow, doc wave.Document, a i64, b i64) void {
+    RunModel(win, doc, a, b, "Denoise", i18n.Tr("Denoise with a Local Model"), "adaptive_denoise", i18n.Tr("Adaptive Noise Reduction"))
+}
+
+fn RunModel(win WaveWindow, doc wave.Document, a i64, b i64, group String, title String, fallback String, fallbackLabel String) void {
+    const cmd = wave.ConfigValue(group, "Command")
+    if cmd.IsNone() {
+        const win2 = win.Clone()
+        const fallback2 = strings.Copy(fallback)
+        DialogsConfirm(win.base().Window, title, i18n.Fill1(i18n.Tr("This runs a local model that your distribution can provide, configured in the [%s] section of singularity/wave.conf with %%i for the input and %%o for the output file. Until then the built-in processing is used."), group), fallbackLabel, NewConfirmedFunc(fn() void capture($win2, $fallback2) {
+            win2.Process(fallback2)
+        }), false)
+        return
+    }
+    const doc2 = doc.Clone()
+    const title2 = strings.Copy(title)
+    win.RunDoc(NewDocOp(fn() void capture(a, b, $doc2, $title2) {
+        const dir = unported("process_dialogs:117", "function GLib.DirUtils.make_tmp")
+        const input = values.JoinPath([strings.Copy(dir), "in.wav"])
+        const output = values.JoinPath([strings.Copy(dir), "voice.wav"])
+        const o = wave.NewExportOptions()
+        o.Format = wave.ExportFormat.Wav
+        o.IsFloat = true
+        o.Start = a
+        o.End = b
+        const done = wave.ExporterExportSync(doc2.base, input, o, wave.NewCancel(), wave.NoProgress()) else fault { panic(fault.Message) }
+        discard done
+        var argv = cells.NullList<String>()
+        unported("process_dialogs:127", "function GLib.Shell.parse_argv")
+        var status = 0
+        unported("process_dialogs:129", "function GLib.Process.spawn_sync")
+        if !values.FileExists(output) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(i18n.Tr("The voice separation command did not write %s"), output)))
+        }
+        const got = wave.DecoderDecodeSync(output, wave.NewCancel(), wave.NoProgress()) else fault { panic(fault.Message) }
+        const media = got.Clone()
+        const buf = samples.NewSingles(values.IntOfI64(media.Source.Frames * i64.From(doc2.Channels())))
+        media.Source.Read(0, media.Source.Frames, buf, 0, doc2.Channels())
+        const done2 = doc2.ProcessReplace(a, b, title2, buf, media.Source.Frames) else fault { panic(fault.Message) }
+        discard done2
+        discard values.RemoveFile(input)
+        discard values.RemoveFile(output)
+        discard values.RemoveFile(dir)
+    }))
+}
+
+fn ShowFor(win WaveWindow, src wave.Renderable, title String, meta wave.Metadata, markers cells.List<wave.Marker>, start i64, end i64, asSave bool) void {
+    var body Option<sit.Box> = .None
+    const fmt = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const depth = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const rate = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const channels = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const bitrate = values.NewVar<Option<sit.SpinButton>>(.None, fn(value Option<sit.SpinButton>) Option<sit.SpinButton> { value })
+    const chapters = values.NewVar<Option<sit.Switch>>(.None, fn(value Option<sit.Switch>) Option<sit.Switch> { value })
+    const cue = values.NewVar<Option<sit.Switch>>(.None, fn(value Option<sit.Switch>) Option<sit.Switch> { value })
+    const jsonValue = values.NewVar<Option<sit.Switch>>(.None, fn(value Option<sit.Switch>) Option<sit.Switch> { value })
+    const onlySel = values.NewVar<Option<sit.Switch>>(.None, fn(value Option<sit.Switch>) Option<sit.Switch> { value })
+    const dither = values.NewVar<Option<sit.Switch>>(.None, fn(value Option<sit.Switch>) Option<sit.Switch> { value })
+    const formats = cells.NewList<wave.ExportFormat>(fn(value wave.ExportFormat) wave.ExportFormat { value }, fn(left wave.ExportFormat, right wave.ExportFormat) bool { left == right })
+    for f in wave.ExportFormatAll().Items() {
+        if f.Available() {
+            formats.Add(f)
+        }
+    }
+    var names = cells.Texts()
+    for f2 in formats.Items() {
+        names.Add(f2.Label())
+    }
+    const rates = cells.IntsOf([0, 22050, 44100, 48000, 96000])
+    var result sit.Box = unported("", "no empty value for Sit.Box")
+    const win2 = win.Clone()
+    const formats2 = formats.Clone()
+    const fmt2 = fmt.Clone()
+    const depth2 = depth.Clone()
+    const dither2 = dither.Clone()
+    const rates2 = rates.Clone()
+    const rate2 = rate.Clone()
+    const channels2 = channels.Clone()
+    const bitrate2 = bitrate.Clone()
+    const chapters2 = chapters.Clone()
+    const cue2 = cue.Clone()
+    const jsonValue2 = jsonValue.Clone()
+    const meta2 = meta.Clone()
+    const markers2 = markers.Clone()
+    const onlySel2 = onlySel.Clone()
+    const title2 = strings.Copy(title)
+    const src2 = src.Clone()
+    const outcome = DialogsForm(win.base().Window, i18n.Tr("Save Audio") if asSave else i18n.Tr("Export Audio"), i18n.Tr("Save") if asSave else i18n.Tr("Export"), &result, NewConfirmedFunc(fn() void capture($win2, $formats2, $fmt2, $depth2, $dither2, $rates2, $rate2, $channels2, $bitrate2, $chapters2, $cue2, $jsonValue2, $meta2, $markers2, $onlySel2, end, start, $title2, asSave, $src2) {
+        const o = win2.ExportDefaults(formats2.At(values.IntOfU32(fmt2.Get().Index())))
+        const depths = cells.TextsOf(["16", "24", "32f"])
+        const d = depths.At(values.IntOfU32(depth2.Get().Index()))
+        o.Bits = 16 if d == "16" else 24
+        o.IsFloat = d == "32f"
+        o.Dither = values.Must(dither2.Get()).GetActive()
+        o.Rate = rates2.At(values.IntOfU32(rate2.Get().Index()))
+        o.Channels = 0 if channels2.Get().Index() == 0 else (1 if channels2.Get().Index() == 1 else 2)
+        o.Bitrate = values.IntOfF64(values.Must(bitrate2.Get()).GetValue())
+        o.Chapters = values.Must(chapters2.Get()).GetActive()
+        o.CueSheet = values.Must(cue2.Get()).GetActive()
+        o.ChaptersJson = values.Must(jsonValue2.Get()).GetActive()
+        o.Metadata = meta2.Clone()
+        o.Markers = markers2.Clone()
+        if values.Must(onlySel2.Get()).GetActive() && end > start {
+            o.Start = start
+            o.End = end
+        }
+        const f3 = o.Format
+        const baseName = values.NewTextVar(strings.Copy(title2))
+        const dot = values.LastIndexOf(baseName.Get(), ".", 0)
+        if dot > 0 {
+            baseName.Set(cells.Substring(baseName.Get(), 0, dot))
+        }
+        const win2 = win2.Clone()
+        const baseName2 = baseName.Clone()
+        const src2 = src2.Clone()
+        const o2 = o.Clone()
+        fibers.Start(fn() void capture($win2, $baseName2, f3, asSave, $src2, $o2) {
+            const outcome = DialogsSave(win2.base().Window, i18n.Tr("Export"), baseName2.Get() + "." + f3.Extension(), f3.Label(), cells.TextsOf([f3.Extension()]))
+            const file = outcome.Clone()
+            if file.IsNull() return
+            const path = DialogsEnsureSuffix(cells.OrEmpty(file.GetPath()), f3.Extension())
+            if asSave && src2.Same(win2.Doc().base) {
+                const win2 = win2.Clone()
+                const path2 = strings.Copy(path)
+                const o2 = o2.Clone()
+                fibers.Start(fn() void capture($win2, $path2, $o2) {
+                    win2.WriteDocument(path2, o2)
+                })
+                return
+            }
+            const win2 = win2.Clone()
+            const src2 = src2.Clone()
+            const path2 = strings.Copy(path)
+            const o2 = o2.Clone()
+            fibers.Start(fn() void capture($win2, $src2, $path2, $o2) {
+                RunExport(win2, src2, path2, o2)
+            })
+        })
+    }), 460)
+    body = .Some(result)
+    const dlg = outcome
+    const g = sinty.NewPreferencesGroup(i18n.Tr("Encoding"))
+    fmt.Set(DialogsChoiceRow(g, i18n.Tr("Format"), names, 0, .None))
+    depth.Set(DialogsChoiceRow(g, i18n.Tr("Bit Depth"), cells.TextsOf([i18n.Tr("16 bit"), i18n.Tr("24 bit"), i18n.Tr("32 bit float")]), 0 if win.App().Str("bit-depth", "24") == "16" else (2 if win.App().Str("bit-depth", "24") == "32f" else 1), .Some(i18n.Tr("WAV, BWF, AIFF, CAF and FLAC"))))
+    dither.Set(.Some(DialogsSwitchRow(g, i18n.Tr("Dither"), win.App().Flag("dither", true), .Some(i18n.Tr("Noise shaped dither when reducing to 16 bit")))))
+    rate.Set(DialogsChoiceRow(g, i18n.Tr("Sample Rate"), cells.TextsOf([i18n.Tr("Same as Source"), "22050 Hz", "44100 Hz", "48000 Hz", "96000 Hz"]), 0, .None))
+    channels.Set(DialogsChoiceRow(g, i18n.Tr("Channels"), cells.TextsOf([i18n.Tr("Same as Source"), i18n.Tr("Mono"), i18n.Tr("Stereo")]), 0, .None))
+    bitrate.Set(.Some(DialogsSpinRow(g, i18n.Tr("Bitrate"), 32.0, 320.0, 8.0, 192.0, 0, .Some("kbit/s"), .Some(i18n.Tr("MP3, Ogg, Opus and AAC")))))
+    values.Must(body).Append(g.AsWidget())
+    const m = sinty.NewPreferencesGroup(i18n.Tr("Chapters and Selection"))
+    chapters.Set(.Some(DialogsSwitchRow(m, i18n.Tr("Markers as Chapters"), true, .Some(i18n.Tr("ID3 chapters, Vorbis chapters, WAV cue points")))))
+    cue.Set(.Some(DialogsSwitchRow(m, i18n.Tr("CUE Sheet"), false, .None)))
+    jsonValue.Set(.Some(DialogsSwitchRow(m, i18n.Tr("Podcast Chapters File"), false, .Some(i18n.Tr("JSON chapters for podcast hosts")))))
+    onlySel.Set(.Some(DialogsSwitchRow(m, i18n.Tr("Only the Selection"), end > start && !asSave, .None)))
+    values.Must(onlySel.Get()).SetSensitive(end > start)
+    values.Must(body).Append(m.AsWidget())
+    dlg.OpenDialog()
+}
+
+fn RunExport(win WaveWindow, src wave.Renderable, path String, o wave.ExportOptions) void {
+    win.ApplyBusy(true)
+    const ex = wave.NewExporter()
+    var failure Option<values.Fault> = .None
+    while true {
+        if src.Iswave.Session() {
+            const done = src.Aswave.Session().Mixer.PrepareClips() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        const done = ex.Export(src, path, o) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        win.Toast(i18n.Fill1(i18n.Tr("Exported %s"), values.BaseName(path)))
+        break
+    }
+    match failure {
+        Some(e): {
+            win.ShowError(i18n.Tr("Can't Export"), e.Message)
+        }
+        None: {}
+    }
+    win.ApplyBusy(false)
+}
+
+fn Stems(win WaveWindow, s wave.Session) void {
+    const win2 = win.Clone()
+    const s2 = s.Clone()
+    fibers.Start(fn() void capture($win2, $s2) {
+        const outcome = DialogsFolder(win2.base().Window, i18n.Tr("Choose a Folder for the Stems"))
+        const dir = outcome.Clone()
+        if dir.IsNull() return
+        const win2 = win2.Clone()
+        const s2 = s2.Clone()
+        const dir2 = dir.Clone()
+        fibers.Start(fn() void capture($win2, $s2, $dir2) {
+            ExportStems(win2, s2, cells.OrEmpty(dir2.GetPath()))
+        })
+    })
+}
+
+fn ExportStems(win WaveWindow, s wave.Session, dir String) void {
+    win.ApplyBusy(true)
+    var n = 0
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = s.Mixer.PrepareClips() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        for t in s.Tracks().Items() {
+            if t.Kind() != wave.TrackKind.Audio || t.Clips().Size() == 0 continue
+            s.Mixer.SetOnlyTrack(.Some(t.Id()))
+            s.Mixer.SetSkipMasterRack(true)
+            s.Mixer.Reset()
+            const o = win.ExportDefaults(wave.ExportFormat.Wav)
+            n += 1
+            const done2 = wave.NewExporter().Export(s.base, values.JoinPath([strings.Copy(dir), values.PadZero(format.I32(n), 2) + " " + values.Replaced(t.Name(), "/", "-") + ".wav"]), o) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+        }
+        if !failure.IsNone() break
+        break
+    }
+    match failure {
+        Some(e): {
+            win.ShowError(i18n.Tr("Can't Export"), e.Message)
+        }
+        None: {}
+    }
+    s.Mixer.SetOnlyTrack(.None)
+    s.Mixer.SetSkipMasterRack(false)
+    s.Mixer.Reset()
+    win.ApplyBusy(false)
+    win.Toast(i18n.Fill1(i18n.TrN("%d stem written", "%d stems written", n), format.I32(n)))
+}
+
+fn ShowBatch(win WaveWindow) void {
+    const job = wave.NewBatchJob()
+    var body Option<sit.Box> = .None
+    const filesLabel = values.NewVar<Option<sit.Label>>(.None, fn(value Option<sit.Label>) Option<sit.Label> { value })
+    const fmt = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const chain = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const norm = values.NewVar<Option<sit.Switch>>(.None, fn(value Option<sit.Switch>) Option<sit.Switch> { value })
+    const target = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const outLabel = values.NewVar<Option<sit.Label>>(.None, fn(value Option<sit.Label>) Option<sit.Label> { value })
+    const formats = cells.NewList<wave.ExportFormat>(fn(value wave.ExportFormat) wave.ExportFormat { value }, fn(left wave.ExportFormat, right wave.ExportFormat) bool { left == right })
+    for f in wave.ExportFormatAll().Items() {
+        if f.Available() {
+            formats.Add(f)
+        }
+    }
+    var names = cells.Texts()
+    for f2 in formats.Items() {
+        names.Add(f2.Label())
+    }
+    const chainIds = values.NewVar<cells.List<String>>(cells.TextsOf(["", "voice", "podcast-master", "telephone", "music-bed"]), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    var chainNames = cells.TextsOf([i18n.Tr("None"), i18n.Tr("Voice Clarity"), i18n.Tr("Podcast Master"), i18n.Tr("Telephone"), i18n.Tr("Music Bed")])
+    for p in wave.List("rack").Items() {
+        chainIds.Get().Add("user:" + p)
+        chainNames.Add(strings.Copy(p))
+    }
+    var result sit.Box = unported("", "no empty value for Sit.Box")
+    const job2 = job.Clone()
+    const chainIds2 = chainIds.Clone()
+    const chain2 = chain.Clone()
+    const norm2 = norm.Clone()
+    const target2 = target.Clone()
+    const win2 = win.Clone()
+    const formats2 = formats.Clone()
+    const fmt2 = fmt.Clone()
+    const outcome = DialogsForm(win.base().Window, i18n.Tr("Batch Process"), i18n.Tr("Process"), &result, NewConfirmedFunc(fn() void capture($job2, $chainIds2, $chain2, $norm2, $target2, $win2, $formats2, $fmt2) {
+        if job2.Files.Size() == 0 return
+        const id = chainIds2.Get().At(values.IntOfU32(chain2.Get().Index()))
+        if strings.StartsWith(id, "user:") {
+            job2.Rack = wave.PresetsLoad("rack", cells.Substring(id, 5, -1))
+        } else {
+            if id != "" {
+                job2.Rack = wave.FactoryRack(id)
+            }
+        }
+        job2.Normalize = values.Must(norm2.Get()).GetActive()
+        job2.TargetLufs = wave.LoudnessTargetAll().At(values.IntOfU32(target2.Get().Index())).Lufs
+        job2.Ceiling = wave.LoudnessTargetAll().At(values.IntOfU32(target2.Get().Index())).TruePeak
+        job2.Options = win2.ExportDefaults(formats2.At(values.IntOfU32(fmt2.Get().Index())))
+        win2.ApplyBusy(true)
+        const done = values.NewIntVar(0)
+        const done2 = done.Clone()
+        const win2 = win2.Clone()
+        discard job2.OnFileDone(fn(i String, o Option<String>, e Option<String>) void capture($done2, $win2) {
+            done2.Set(done2.Get() + 1)
+            if !e.IsNone() {
+                win2.Toast(values.BaseName(i) + ": " + cells.OrEmpty(e))
+            }
+        })
+        const job2 = job2.Clone()
+        const win3 = win2.Clone()
+        fibers.Start(fn() void capture($job2, $win3) {
+            const outcome = job2.Run()
+            const ok = outcome
+            win3.ApplyBusy(false)
+            win3.Toast(i18n.Fill2(i18n.Tr("%d of %d files processed"), format.I32(ok), format.I32(job2.Files.Size())))
+        })
+    }), 520)
+    body = .Some(result)
+    const dlg = outcome
+    const g = sinty.NewPreferencesGroup(i18n.Tr("Files"))
+    const pick = DialogsHeaderButton(g, "document-open-symbolic", i18n.Tr("Add Files…"))
+    const folder = DialogsHeaderButton(g, "folder-open-symbolic", i18n.Tr("Add Folder…"))
+    const frow = sinty.NewActionRow(i18n.Tr("Input"), "")
+    filesLabel.Set(.Some(sit.NewLabel(i18n.Tr("No files yet"))))
+    values.Must(filesLabel.Get()).AddCssClass("dim-label")
+    frow.AddSuffix(values.Must(filesLabel.Get()))
+    g.AddRow(frow.AsWidget())
+    const win3 = win.Clone()
+    const job3 = job.Clone()
+    const filesLabel2 = filesLabel.Clone()
+    discard pick.OnClicked(fn() void capture($win3, $job3, $filesLabel2) {
+        const win3 = win3.Clone()
+        const job3 = job3.Clone()
+        const filesLabel2 = filesLabel2.Clone()
+        fibers.Start(fn() void capture($win3, $job3, $filesLabel2) {
+            const outcome2 = DialogsOpenMany(win3.base().Window, i18n.Tr("Add Files"))
+            const list = outcome2
+            if list.IsNone() return
+            var i u32 = 0
+            while i < values.Must(list).GetNItems() {
+                job3.Files.Add(cells.OrEmpty(unported("process_dialogs:314", "cast from #sit.ModelItem? to GLib.File").GetPath()))
+                i = values.AddU32(i, 1)
+            }
+            values.Must(filesLabel2.Get()).SetLabel(i18n.Fill1(i18n.TrN("%d file", "%d files", job3.Files.Size()), format.I32(job3.Files.Size())))
+        })
+    })
+    const win4 = win.Clone()
+    const job4 = job.Clone()
+    const filesLabel3 = filesLabel.Clone()
+    discard folder.OnClicked(fn() void capture($win4, $job4, $filesLabel3) {
+        const win4 = win4.Clone()
+        const job4 = job4.Clone()
+        const filesLabel3 = filesLabel3.Clone()
+        fibers.Start(fn() void capture($win4, $job4, $filesLabel3) {
+            const outcome2 = DialogsFolder(win4.base().Window, i18n.Tr("Add Folder"))
+            const d = outcome2.Clone()
+            if d.IsNull() return
+            job4.Files.AddAll(wave.BatchJobCollect(cells.OrEmpty(d.GetPath()), true))
+            values.Must(filesLabel3.Get()).SetLabel(i18n.Fill1(i18n.TrN("%d file", "%d files", job4.Files.Size()), format.I32(job4.Files.Size())))
+        })
+    })
+    values.Must(body).Append(g.AsWidget())
+    const p2 = sinty.NewPreferencesGroup(i18n.Tr("Processing"))
+    chain.Set(DialogsChoiceRow(p2, i18n.Tr("Effects Chain"), chainNames, 0, .Some(i18n.Tr("No rack presets"))))
+    norm.Set(.Some(DialogsSwitchRow(p2, i18n.Tr("Match Loudness"), true, .None)))
+    var tl = cells.Texts()
+    for lt in wave.LoudnessTargetAll().Items() {
+        tl.Add(strings.Copy(lt.Label))
+    }
+    target.Set(DialogsChoiceRow(p2, i18n.Tr("Target"), tl, 0, .None))
+    values.Must(body).Append(p2.AsWidget())
+    const o = sinty.NewPreferencesGroup(i18n.Tr("Output"))
+    fmt.Set(DialogsChoiceRow(o, i18n.Tr("Format"), names, 0, .None))
+    const orow = sinty.NewActionRow(i18n.Tr("Folder"), "")
+    outLabel.Set(.Some(sit.NewLabel(i18n.Tr("Next to each file"))))
+    values.Must(outLabel.Get()).AddCssClass("dim-label")
+    const choose = sit.NewButtonWithLabel(i18n.Tr("Choose…"))
+    choose.SetValign(sit.Align.Center)
+    const win5 = win.Clone()
+    const job5 = job.Clone()
+    const outLabel2 = outLabel.Clone()
+    discard choose.OnClicked(fn() void capture($win5, $job5, $outLabel2) {
+        const win5 = win5.Clone()
+        const job5 = job5.Clone()
+        const outLabel2 = outLabel2.Clone()
+        fibers.Start(fn() void capture($win5, $job5, $outLabel2) {
+            const outcome2 = DialogsFolder(win5.base().Window, i18n.Tr("Output Folder"))
+            const d = outcome2.Clone()
+            if d.IsNull() return
+            job5.SetOutputDir(cells.OrEmpty(d.GetPath()))
+            values.Must(outLabel2.Get()).SetLabel(cells.OrEmpty(d.GetBasename()))
+        })
+    })
+    orow.AddSuffix(values.Must(outLabel.Get()))
+    orow.AddSuffix(choose)
+    o.AddRow(orow.AsWidget())
+    const suffix = DialogsEntryRow(o, i18n.Tr("Name Suffix"), "-processed")
+    const job6 = job.Clone()
+    discard suffix.OnChanged(fn() void capture($job6, suffix) {
+        job6.Suffix = suffix.Text()
+    })
+    job.Suffix = "-processed"
+    values.Must(body).Append(o.AsWidget())
+    dlg.OpenDialog()
+}
+
+fn ShowMatch(win WaveWindow) void {
+    const files = cells.Texts()
+    var body Option<sit.Box> = .None
+    const target = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+    const entries = values.NewVar<cells.List<wave.MatchEntry>>(cells.NullList<wave.MatchEntry>(), fn(value cells.List<wave.MatchEntry>) cells.List<wave.MatchEntry> { value.Clone() })
+    const outDir = values.NewVar<Option<String>>(.Some(""), fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+    var result sit.Box = unported("", "no empty value for Sit.Box")
+    const files2 = files.Clone()
+    const target2 = target.Clone()
+    const win2 = win.Clone()
+    const outDir2 = outDir.Clone()
+    const outcome = DialogsForm(win.base().Window, i18n.Tr("Match Loudness"), i18n.Tr("Match"), &result, NewConfirmedFunc(fn() void capture($files2, $target2, $win2, $outDir2) {
+        if files2.Size() == 0 return
+        const t = wave.LoudnessTargetAll().At(values.IntOfU32(target2.Get().Index()))
+        win2.ApplyBusy(true)
+        const files2 = files2.Clone()
+        const t2 = t.Clone()
+        const outDir2 = outDir2.Clone()
+        const win2 = win2.Clone()
+        fibers.Start(fn() void capture($files2, $t2, $outDir2, $win2) {
+            const list = wave.Analyze(files2)
+            wave.LoudnessMatchApply(list, t2.Lufs, t2.TruePeak, cells.OrEmpty(outDir2.Get()), wave.ExportFormat.Wav)
+            if true {
+                win2.ApplyBusy(false)
+                var ok = 0
+                for e in list.Items() {
+                    if e.Error().IsNone() {
+                        ok += 1
+                    }
+                }
+                win2.Toast(i18n.Fill2(i18n.Tr("%d files matched to %.0f LUFS"), format.I32(ok), values.Fixed(t2.Lufs, 0)))
+            }
+            return
+        })
+    }), 560)
+    body = .Some(result)
+    const dlg = outcome
+    const g = sinty.NewDescribedPreferencesGroup(i18n.Tr("Files"), i18n.Tr("Every file is measured and written again at the same loudness"))
+    const add = DialogsHeaderButton(g, "document-open-symbolic", i18n.Tr("Add Files…"))
+    const none = sinty.NewActionRow(i18n.Tr("No files yet"), "")
+    none.Row.AddCssClass("dim-label")
+    g.AddRow(none.AsWidget())
+    values.Must(body).Append(g.AsWidget())
+    const win3 = win.Clone()
+    const files3 = files.Clone()
+    const entries2 = entries.Clone()
+    discard add.OnClicked(fn() void capture($win3, $files3, $entries2, g) {
+        const win3 = win3.Clone()
+        const files3 = files3.Clone()
+        const entries2 = entries2.Clone()
+        fibers.Start(fn() void capture($win3, $files3, $entries2, g) {
+            const outcome2 = DialogsOpenMany(win3.base().Window, i18n.Tr("Add Files"))
+            const list = outcome2
+            if list.IsNone() return
+            var i u32 = 0
+            while i < values.Must(list).GetNItems() {
+                files3.Add(cells.OrEmpty(unported("process_dialogs:392", "cast from #sit.ModelItem? to GLib.File").GetPath()))
+                i = values.AddU32(i, 1)
+            }
+            entries2.Set(wave.Analyze(files3))
+            g.Clear()
+            for e in entries2.Get().Items() {
+                g.AddRow(sinty.NewActionRow(values.BaseName(e.Path), cells.Or(e.Error(), wave.FormatLufs(e.Before.Integrated) + ", " + wave.FormatDb(e.Before.TruePeak, "dBTP"))).AsWidget())
+            }
+        })
+    })
+    const p = sinty.NewPreferencesGroup(i18n.Tr("Target"))
+    var tl = cells.Texts()
+    for lt in wave.LoudnessTargetAll().Items() {
+        tl.Add(strings.Copy(lt.Label))
+    }
+    target.Set(DialogsChoiceRow(p, i18n.Tr("Loudness"), tl, 0, .None))
+    const orow = sinty.NewActionRow(i18n.Tr("Output Folder"), i18n.Tr("Matched files get a -matched suffix next to the originals"))
+    const choose = sit.NewButtonWithLabel(i18n.Tr("Choose…"))
+    choose.SetValign(sit.Align.Center)
+    const win4 = win.Clone()
+    const outDir3 = outDir.Clone()
+    discard choose.OnClicked(fn() void capture($win4, $outDir3, orow) {
+        const win4 = win4.Clone()
+        const outDir3 = outDir3.Clone()
+        fibers.Start(fn() void capture($win4, $outDir3, orow) {
+            const outcome2 = DialogsFolder(win4.base().Window, i18n.Tr("Output Folder"))
+            const d = outcome2.Clone()
+            if !d.IsNull() {
+                outDir3.Set(d.GetPath())
+                orow.SetSubtitle(cells.OrEmpty(outDir3.Get()))
+            }
+        })
+    })
+    orow.AddSuffix(choose)
+    p.AddRow(orow.AsWidget())
+    values.Must(body).Append(p.AsWidget())
+    dlg.OpenDialog()
+}

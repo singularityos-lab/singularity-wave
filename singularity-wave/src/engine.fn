@@ -1,0 +1,136 @@
+package main
+
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.values
+import sinty.wave
+import std.text as strings
+
+/// Calls the handler each time the engine tells something.
+fn Watch(signal wave.Signal, $handler fn() void) i32 {
+    signal.Connect(fn(event wave.Event) void capture($handler) {
+        discard event
+        handler()
+    })
+}
+
+/// The names of the engine as a list of the interface.
+fn TextList(names col.Vec<String>) cells.List<String> {
+    const list = cells.Texts()
+    names.Each(fn(index i32, name String) void capture(list) {
+        discard index
+        list.Add(strings.Copy(name))
+    })
+    list
+}
+
+fn TextVec(names cells.List<String>) col.Vec<String> {
+    var list = col.NewVec<String>()
+    for name in names.Items() { list.Push(strings.Copy(name)) }
+    list
+}
+
+/// One control of an effect.
+struct Knob {
+    Effect wave.Effect
+    Id String
+
+    fn Clone(self) Knob { Knob { Effect = self.Effect.Clone() Id = strings.Copy(self.Id) } }
+
+    fn IsNull(self) bool { self.Effect.IsNull() }
+
+    /// The control with its current value.
+    fn Param(self) wave.EffectParam { self.Effect.Param(self.Effect.Find(self.Id)) }
+
+    fn Value(self) f64 { self.Effect.Value(self.Id) }
+
+    fn SetValue(self, value f64) void { self.Effect.SetValue(self.Id, value) }
+}
+
+fn NoKnob() Knob { Knob { Effect = wave.NoEffect() Id = "" } }
+
+fn EffectOf(kind String, isolated bool) wave.Effect { wave.OrNoEffect(wave.CreateEffect(kind, isolated)) }
+
+/// The items of the engine as a list of the interface.
+fn Listed<T col.Cloner<T>>(source col.Vec<T>) cells.List<T> {
+    const list = cells.NewList<T>(fn(value T) T { value.Clone() }, fn(left T, right T) bool {
+        discard left
+        discard right
+        false
+    })
+    source.Each(fn(index i32, item T) void capture(list) {
+        discard index
+        list.Add(item.Clone())
+    })
+    list
+}
+
+/// The automation modes in the order of the menus.
+fn AutomationAt(position i32) wave.AutomationMode {
+    match position {
+        1: .Read
+        2: .Write
+        3: .Touch
+        4: .Latch
+        _: .Off
+    }
+}
+
+fn AutomationPosition(mode wave.AutomationMode) i32 {
+    match mode {
+        Off: 0
+        Read: 1
+        Write: 2
+        Touch: 3
+        Latch: 4
+    }
+}
+
+/// Reads a media file while the interface goes on.
+fn DecodeWith(decoder wave.Decoder, path String) Result<wave.DecodedMedia, values.Fault> {
+    const outcome = fibers.Await<Result<wave.DecodedMedia, wave.Fault>>(fn(answer fibers.Answer<Result<wave.DecodedMedia, wave.Fault>>) void capture(decoder, path) {
+        const kept = answer.Clone()
+        decoder.Decode(path, fn($done Result<wave.DecodedMedia, wave.Fault>) void capture($kept) { kept.Give(done) })
+    })
+    match outcome {
+        Ok(media): .Ok(media)
+        Err(problem): .Err(FaultFrom(problem))
+    }
+}
+
+fn Decoded(path String) Result<wave.DecodedMedia, values.Fault> { DecodeWith(wave.NewDecoder(), path) }
+
+/// Writes a sound file while the interface goes on.
+fn ExportWith(exporter wave.Exporter, source wave.Renderable, path String, options wave.ExportOptions) Result<bool, values.Fault> {
+    const outcome = fibers.Await<Result<void, wave.Fault>>(fn(answer fibers.Answer<Result<void, wave.Fault>>) void capture(exporter, source, path, options) {
+        const kept = answer.Clone()
+        exporter.Export(source, path, options, fn($done Result<void, wave.Fault>) void capture($kept) { kept.Give(done) })
+    })
+    match outcome {
+        Ok: .Ok(true)
+        Err(problem): .Err(FaultFrom(problem))
+    }
+}
+
+/// Finds the words of a recording while the interface goes on.
+fn TranscribeWith(transcriber wave.Transcriber, source wave.Renderable, language String, cancel wave.Cancel) Result<wave.Transcript, values.Fault> {
+    const outcome = fibers.Await<Result<wave.Transcript, wave.Fault>>(fn(answer fibers.Answer<Result<wave.Transcript, wave.Fault>>) void capture(transcriber, source, language, cancel) {
+        const kept = answer.Clone()
+        transcriber.Transcribe(source, language, cancel, fn($done Result<wave.Transcript, wave.Fault>) void capture($kept) { kept.Give(done) })
+    })
+    match outcome {
+        Ok(words): .Ok(words)
+        Err(problem): .Err(FaultFrom(problem))
+    }
+}
+
+/// Every format the program writes.
+fn AllFormats() cells.List<wave.ExportFormat> {
+    const list = cells.NewList<wave.ExportFormat>(fn(value wave.ExportFormat) wave.ExportFormat { value }, fn(left wave.ExportFormat, right wave.ExportFormat) bool { left == right })
+    wave.ExportFormats().Each(fn(index i32, format wave.ExportFormat) void capture(list) {
+        discard index
+        list.Add(format)
+    })
+    list
+}

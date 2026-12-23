@@ -1,0 +1,455 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.values
+import sinty.wave
+import std.format
+import std.text as strings
+
+@threadlocal
+var waveIntentsEditsKept cells.List<String> = cells.TextsOf(["silence", "crop", "delete", "invert", "reverse", "dc", "fade-in", "fade-out", "enhance", "heal", "amplify", "normalize-peak", "normalize-loudness", "insert-silence", "tone"])
+
+fn WaveIntentsEdits() cells.List<String> { waveIntentsEditsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var waveIntentsFormatsKept cells.List<String> = cells.TextsOf(["wav", "bwf", "aiff", "caf", "flac", "mp3", "ogg", "opus", "m4a"])
+
+fn WaveIntentsFormats() cells.List<String> { waveIntentsFormatsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn WaveIntentsText(args jsondoc.Object, key String) String {
+    return args.GetStringMember(key) if args.HasMember(key) else ""
+}
+
+fn WaveIntentsNum(args jsondoc.Object, key String, fallback f64) f64 {
+    return args.GetDoubleMember(key) if args.HasMember(key) else fallback
+}
+
+fn WaveIntentsObj(o jsondoc.Object) jsondoc.Node {
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(o)
+    return node
+}
+
+fn WaveIntentsList(valuesValue cells.List<String>) String {
+    const b = cells.NewWriterWith("[")
+    for i in range(0, valuesValue.Size(), 1) {
+        if i > 0 {
+            b.Append(",")
+        }
+        b.Append("\"")
+        b.Append(valuesValue.At(i))
+        b.Append("\"")
+    }
+    b.Append("]")
+    return b.Text()
+}
+
+fn WaveIntentsSeconds(frames i64, rate i32) f64 {
+    return 0.0 if rate <= 0 else numeric.Round(values.RealOfI64(frames) * 1000.0 / f64.From(rate)) / 1000.0
+}
+
+fn WaveIntentsFrames(secs f64, rate i32) i64 {
+    return values.LongOfF64(numeric.Round(secs * f64.From(rate)))
+}
+
+fn WaveIntentsNeedDoc(w WaveWindow) Result<wave.Document, values.Fault> {
+    if w.Doc().IsNull() || w.ViewName() != "waveform" {
+        return .Err(values.NewFault("GLib.IOError.FAILED", "no audio file is open in the waveform editor"))
+    }
+    return .Ok(w.Doc())
+}
+
+fn WaveIntentsOutline(w WaveWindow, loudness bool) jsondoc.Node {
+    const o = jsondoc.NewObject()
+    o.SetStringMember("view", w.ViewName())
+    const d = w.Doc()
+    if !d.IsNull() && w.ViewName() == "waveform" {
+        o.SetStringMember("title", d.Title())
+        o.SetStringMember("path", d.Path())
+        o.SetIntMember("sample_rate", i64.From(d.Rate()))
+        o.SetIntMember("channels", i64.From(d.Channels()))
+        o.SetDoubleMember("duration", WaveIntentsSeconds(d.Length(), d.Rate()))
+        o.SetBooleanMember("modified", d.Modified())
+        o.SetBooleanMember("can_undo", d.CanUndo())
+        o.SetBooleanMember("can_redo", d.CanRedo())
+        if w.Wave().HasSelection() {
+            const s = jsondoc.NewObject()
+            s.SetDoubleMember("start", WaveIntentsSeconds(w.Wave().SelA(), d.Rate()))
+            s.SetDoubleMember("end", WaveIntentsSeconds(w.Wave().SelB(), d.Rate()))
+            o.SetObjectMember("selection", s)
+        }
+        const marks = jsondoc.NewArray()
+        for m in d.Markers().Items() {
+            const mo = jsondoc.NewObject()
+            mo.SetStringMember("name", m.Name)
+            mo.SetDoubleMember("start", WaveIntentsSeconds(m.Start, d.Rate()))
+            if m.Length > 0 {
+                mo.SetDoubleMember("length", WaveIntentsSeconds(m.Length, d.Rate()))
+            }
+            mo.SetStringMember("kind", m.Kind)
+            marks.AddObjectElement(mo)
+        }
+        o.SetArrayMember("markers", marks)
+        if loudness && d.Length() > 0 {
+            const r = wave.MeasureRenderable(.Wave(d), wave.NewCancel(), wave.NoProgress())
+            const lo = jsondoc.NewObject()
+            if numeric.IsFinite(r.Integrated) {
+                lo.SetDoubleMember("integrated_lufs", numeric.Round(r.Integrated * 10.0) / 10.0)
+            }
+            if numeric.IsFinite(r.TruePeak) {
+                lo.SetDoubleMember("true_peak_db", numeric.Round(r.TruePeak * 10.0) / 10.0)
+            }
+            if numeric.IsFinite(r.SamplePeak) {
+                lo.SetDoubleMember("sample_peak_db", numeric.Round(r.SamplePeak * 10.0) / 10.0)
+            }
+            lo.SetDoubleMember("range_lu", numeric.Round(r.Range * 10.0) / 10.0)
+            o.SetObjectMember("loudness", lo)
+        }
+    } else {
+        if !w.Session().IsNull() {
+            const s = w.Session()
+            o.SetStringMember("title", s.Title())
+            o.SetStringMember("path", s.Path())
+            o.SetDoubleMember("duration", WaveIntentsSeconds(s.Length(), s.Rate()))
+            const tracks = jsondoc.NewArray()
+            for t in s.Tracks().Items() {
+                tracks.AddStringElement(t.Name())
+            }
+            o.SetArrayMember("tracks", tracks)
+        }
+    }
+    return WaveIntentsObj(o)
+}
+
+fn WaveIntentsRange(w WaveWindow, d wave.Document, args jsondoc.Object, &a i64, &b i64) void {
+    if args.HasMember("start") || args.HasMember("end") {
+        a = values.ClampI64(WaveIntentsFrames(WaveIntentsNum(args, "start", 0.0), d.Rate()), 0, d.Length())
+        b = values.ClampI64(WaveIntentsFrames(WaveIntentsNum(args, "end", 0.0), d.Rate()), 0, d.Length()) if args.HasMember("end") else d.Length()
+    } else {
+        if w.Wave().HasSelection() {
+            a = w.Wave().SelA()
+            b = w.Wave().SelB()
+        } else {
+            a = 0
+            b = d.Length()
+        }
+    }
+}
+
+fn WaveIntentsEdit(w WaveWindow, args jsondoc.Object) Result<bool, values.Fault> {
+    const got = WaveIntentsNeedDoc(w) else fault { return .Err(fault) }
+    const d = got.Clone()
+    const op = WaveIntentsText(args, "operation")
+    if !WaveIntentsEdits().Contains(op) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "unknown operation " + op))
+    }
+    var a i64 = 0
+    var b i64 = 0
+    WaveIntentsRange(w, d, args, &a, &b)
+    const ranged = op != "insert-silence" && op != "tone"
+    if ranged && b <= a {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "the range is empty"))
+    }
+    w.StopAll()
+    if op == "silence" {
+        d.Silence(a, b)
+    }
+    if op == "crop" {
+        d.TrimTo(a, b)
+    }
+    if op == "delete" {
+        d.DeleteRange(a, b)
+    }
+    if op == "invert" {
+        const done = wave.Invert(d, a, b) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "reverse" {
+        const done = wave.Reverse(d, a, b) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "dc" {
+        const done = wave.RemoveDc(d, a, b) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "fade-in" {
+        const done = wave.Fade(d, a, b, true, w.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "fade-out" {
+        const done = wave.Fade(d, a, b, false, w.Wave().FadeCurve()) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "enhance" {
+        const done = wave.EnhanceSpeech(d, a, b, numeric.Clamp(WaveIntentsNum(args, "amount", 0.6), 0.0, 1.0)) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "heal" {
+        const healed = wave.SpotHeal(d, a, b, 20.0, f64.From(d.Rate() / 2)) else fault { return .Err(FaultFrom(fault)) }
+        discard healed
+    }
+    if op == "amplify" {
+        if !args.HasMember("db") {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "amplify needs db"))
+        }
+        const done = wave.Amplify(d, a, b, numeric.Clamp(WaveIntentsNum(args, "db", 0.0), -60.0, 40.0)) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "normalize-peak" {
+        const done = wave.NormalizePeakOf(d, a, b, numeric.Clamp(WaveIntentsNum(args, "db", -1.0), -60.0, 0.0), false) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "normalize-loudness" {
+        const done = wave.MatchLoudness(d, a, b, numeric.Clamp(WaveIntentsNum(args, "lufs", -16.0), -70.0, 0.0), numeric.Clamp(WaveIntentsNum(args, "db", -1.0), -20.0, 0.0)) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "insert-silence" {
+        const len = WaveIntentsNum(args, "seconds", 0.0)
+        if len <= 0.0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "insert-silence needs seconds"))
+        }
+        const at = a if args.HasMember("start") else values.ClampI64(w.Wave().Cursor(), 0, d.Length())
+        d.InsertSilence(at, WaveIntentsFrames(len, d.Rate()))
+    }
+    if op != "silence" && op != "crop" && op != "delete" && op != "invert" && op != "reverse" && op != "dc" && op != "fade-in" && op != "fade-out" && op != "enhance" && op != "heal" && op != "amplify" && op != "normalize-peak" && op != "normalize-loudness" && op != "insert-silence" {
+        const len = WaveIntentsNum(args, "seconds", 0.0)
+        if len <= 0.0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "tone needs seconds"))
+        }
+        const at = a if args.HasMember("start") else values.ClampI64(w.Wave().Cursor(), 0, d.Length())
+        const done = wave.GenerateTone(d, at, len, numeric.Clamp(WaveIntentsNum(args, "frequency", 440.0), 10.0, f64.From(d.Rate()) / 2.0), numeric.Clamp(WaveIntentsNum(args, "db", -12.0), -60.0, 0.0)) else fault { return .Err(FaultFrom(fault)) }
+        discard done
+    }
+    if op == "crop" || op == "delete" {
+        w.Wave().SetSelection(0, 0)
+    }
+    w.AfterEdit()
+    if op == "crop" {
+        w.Wave().ZoomFit()
+    }
+    .Ok(true)
+}
+
+fn WaveIntentsFormatFor(path String, id String) Result<wave.ExportFormat, values.Fault> {
+    if id != "" {
+        if !WaveIntentsFormats().Contains(id) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "unknown format " + id))
+        }
+        return .Ok(wave.ExportFormatFrom(id))
+    }
+    const lower = values.Down(path)
+    for f in AllFormats().Items() {
+        if strings.EndsWith(lower, "." + f.Extension()) return .Ok(f)
+    }
+    return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give a format or a path ending in a known extension"))
+}
+
+fn WaveIntentsWithExtension(path String, f wave.ExportFormat) String {
+    return strings.Copy(path) if strings.EndsWith(values.Down(path), "." + f.Extension()) else path + "." + f.Extension()
+}
+
+fn WaveIntentsHandle(app WaveApp, name String, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const w = app.TargetWindow()
+    if name == "wave_outline" {
+        return .Ok(WaveIntentsOutline(w, args.HasMember("loudness") && args.GetBooleanMember("loudness")))
+    }
+    if name == "wave_open" {
+        const path = WaveIntentsText(args, "path")
+        if !values.IsRegularFile(path) {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", path + " does not exist"))
+        }
+        const media = Decoded(path) else fault { return .Err(fault) }
+        w.SetDocument(wave.DocumentFromMedia(media))
+        return .Ok(WaveIntentsOutline(w, false))
+    }
+    if name == "wave_select" {
+        const got = WaveIntentsNeedDoc(w) else fault { return .Err(fault) }
+        const d = got.Clone()
+        if args.HasMember("clear") && args.GetBooleanMember("clear") {
+            w.Wave().SetSelection(0, 0)
+        } else {
+            var a i64 = 0
+            var b i64 = 0
+            if !args.HasMember("start") && !args.HasMember("end") {
+                a = 0
+                b = d.Length()
+            } else {
+                WaveIntentsRange(w, d, args, &a, &b)
+            }
+            if b <= a {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "the end must come after the start"))
+            }
+            w.Wave().SetSelection(a, b)
+        }
+        return .Ok(WaveIntentsOutline(w, false))
+    }
+    if name == "wave_edit" {
+        const done = WaveIntentsEdit(w, args) else fault { return .Err(fault) }
+        discard done
+        return .Ok(WaveIntentsOutline(w, false))
+    }
+    if name == "wave_history" {
+        const got = WaveIntentsNeedDoc(w) else fault { return .Err(fault) }
+        const d = got.Clone()
+        const step = WaveIntentsText(args, "step")
+        if step == "undo" {
+            if !d.CanUndo() {
+                return .Err(values.NewFault("GLib.IOError.FAILED", "there is nothing to undo"))
+            }
+            d.Undo()
+        } else {
+            if step == "redo" {
+                if !d.CanRedo() {
+                    return .Err(values.NewFault("GLib.IOError.FAILED", "there is nothing to redo"))
+                }
+                d.Redo()
+            } else {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "step must be undo or redo"))
+            }
+        }
+        w.AfterEdit()
+        return .Ok(WaveIntentsOutline(w, false))
+    }
+    if name == "wave_marker" {
+        const got = WaveIntentsNeedDoc(w) else fault { return .Err(fault) }
+        const d = got.Clone()
+        var label = cells.Strip(WaveIntentsText(args, "name"))
+        if args.HasMember("remove") && args.GetBooleanMember("remove") {
+            var found = wave.NoMarker()
+            for m in d.Markers().Items() {
+                if m.Name == label {
+                    found = m.Clone()
+                    break
+                }
+            }
+            if found.IsNull() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "there is no marker named " + label))
+            }
+            d.DropMarker(found)
+        } else {
+            if !args.HasMember("at") {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "a marker needs at, in seconds"))
+            }
+            const at = values.ClampI64(WaveIntentsFrames(WaveIntentsNum(args, "at", 0.0), d.Rate()), 0, d.Length())
+            const len = values.ClampI64(WaveIntentsFrames(WaveIntentsNum(args, "length", 0.0), d.Rate()), 0, d.Length() - at)
+            if label == "" {
+                label = i18n.Fill1(i18n.Tr("Marker %d"), format.I32(d.Markers().Size() + 1))
+            }
+            d.AddMarker(wave.MarkerOf(label, at, len, "chapter" if len > 0 else "cue"))
+        }
+        w.AfterEdit()
+        return .Ok(WaveIntentsOutline(w, false))
+    }
+    if name == "wave_save" {
+        const got = WaveIntentsNeedDoc(w) else fault { return .Err(fault) }
+        const d = got.Clone()
+        var path = WaveIntentsText(args, "path")
+        if path == "" {
+            path = d.Path()
+        }
+        if path == "" {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "the file has no path yet; give one"))
+        }
+        const got2 = WaveIntentsFormatFor(path, WaveIntentsText(args, "format")) else fault { return .Err(fault) }
+        const f = got2
+        path = WaveIntentsWithExtension(path, f)
+        var o = w.ExportDefaults(f)
+        o.Metadata = d.Metadata()
+        o.Markers = d.MarkerVec()
+        const tmp = path + ".saving"
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = ExportWith(wave.NewExporter(), .Wave(d), tmp, o) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard values.RenameFile(tmp, path)
+            break
+        }
+        match failure {
+            Some(e): {
+                discard values.RemoveFile(tmp)
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        d.SetModified(false)
+        d.SetPath(strings.Copy(path))
+        d.SetTitle(values.BaseName(path))
+        w.UpdateTitle()
+        return .Ok(WaveIntentsOutline(w, false))
+    }
+    const got = WaveIntentsNeedDoc(w) else fault { return .Err(fault) }
+    const d = got.Clone()
+    var path = WaveIntentsText(args, "path")
+    if path == "" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "a path is required"))
+    }
+    const got2 = WaveIntentsFormatFor(path, WaveIntentsText(args, "format")) else fault { return .Err(fault) }
+    const f = got2
+    if !f.Available() {
+        return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", f.Label() + " export is not available on this system"))
+    }
+    path = WaveIntentsWithExtension(path, f)
+    var o = w.ExportDefaults(f)
+    o.Metadata = d.Metadata()
+    o.Markers = d.MarkerVec()
+    const done = ExportWith(wave.NewExporter(), .Wave(d), path, o) else fault { return .Err(fault) }
+    discard done
+    const r = jsondoc.NewObject()
+    r.SetStringMember("path", path)
+    r.SetStringMember("format", f.Id())
+    return .Ok(WaveIntentsObj(r))
+}
+
+fn waveIntentsArguments(call sinty.AgentCall) jsondoc.Object {
+    const node = jsondoc.Parse(call.Arguments) else problem {
+        discard problem
+        return jsondoc.NewObject()
+    }
+    const found = node.GetObject()
+    if found.IsNull() return jsondoc.NewObject()
+    found
+}
+
+fn waveIntentsFailure(fault values.Fault) sinty.IntentFailure {
+    if fault.Matches("GLib.IOError.NOT_FOUND") return .NotFound
+    if fault.Matches("GLib.IOError.INVALID_ARGUMENT") return .InvalidArgument
+    if fault.Matches("GLib.IOError.NOT_SUPPORTED") return .NotSupported
+    .Failed
+}
+
+fn WaveIntentsAdd(app WaveApp, name String, description String, schema String, $risk sinty.IntentRisk) void {
+    const owner = app.Clone()
+    const wanted = strings.Copy(name)
+    app.host.AddIntent(name, description, schema, risk, fn(call sinty.AgentCall) void capture($owner, $wanted) {
+        const kept = sinty.KeepAgentCall(call)
+        const app = owner.Clone()
+        const name = strings.Copy(wanted)
+        app.host.Hold()
+        fibers.Start(fn() void capture($kept, $app, $name) {
+            match WaveIntentsHandle(app, name, waveIntentsArguments(kept)) {
+                Ok(result): sinty.ReplyIntent(kept, jsondoc.ToString(result, false))
+                Err(fault): sinty.FailIntent(kept, waveIntentsFailure(fault), fault.Message)
+            }
+            app.host.Release()
+        })
+    })
+}
+
+fn WaveIntentsInstall(app WaveApp) void {
+    WaveIntentsAdd(app, "wave_outline", "Read the open audio file: path, sample rate, channels, duration, selection, markers and undo state; with loudness, also measure integrated loudness and peaks. For a multitrack session, its tracks.", "{\"type\":\"object\",\"properties\":{\"loudness\":{\"type\":\"boolean\"}}}", sinty.IntentRisk.Read)
+    WaveIntentsAdd(app, "wave_open", "Open an audio or video file in the waveform editor.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}", sinty.IntentRisk.Undoable)
+    WaveIntentsAdd(app, "wave_select", "Select a time range in seconds. Without start and end it selects everything; clear removes the selection.", "{\"type\":\"object\",\"properties\":{\"start\":{\"type\":\"number\"},\"end\":{\"type\":\"number\"},\"clear\":{\"type\":\"boolean\"}}}", sinty.IntentRisk.Undoable)
+    WaveIntentsAdd(app, "wave_edit", "Edit the audio in a range (start and end in seconds, else the selection, else the whole file): silence, crop, delete, invert, reverse, remove DC, fades, speech enhance, click heal, amplify by db, normalize peak to db, normalize loudness to lufs with a db ceiling, insert silence or a tone of seconds at start.", "{\"type\":\"object\",\"properties\":{\"operation\":{\"type\":\"string\",\"enum\":" + WaveIntentsList(WaveIntentsEdits()) + "},\"start\":{\"type\":\"number\"},\"end\":{\"type\":\"number\"},\"db\":{\"type\":\"number\"},\"lufs\":{\"type\":\"number\"},\"amount\":{\"type\":\"number\"},\"seconds\":{\"type\":\"number\"},\"frequency\":{\"type\":\"number\"}},\"required\":[\"operation\"]}", sinty.IntentRisk.Undoable)
+    WaveIntentsAdd(app, "wave_history", "Undo or redo the last edit.", "{\"type\":\"object\",\"properties\":{\"step\":{\"type\":\"string\",\"enum\":[\"undo\",\"redo\"]}},\"required\":[\"step\"]}", sinty.IntentRisk.Undoable)
+    WaveIntentsAdd(app, "wave_marker", "Add a marker at a time in seconds (with a length it becomes a chapter), or remove a marker by name.", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"at\":{\"type\":\"number\"},\"length\":{\"type\":\"number\"},\"remove\":{\"type\":\"boolean\"}}}", sinty.IntentRisk.Undoable)
+    WaveIntentsAdd(app, "wave_save", "Save the audio file, over itself or to a new path; the format follows the extension unless given.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"format\":{\"type\":\"string\",\"enum\":" + WaveIntentsList(WaveIntentsFormats()) + "}}}", sinty.IntentRisk.Irreversible)
+    WaveIntentsAdd(app, "wave_export", "Export a copy of the audio to a file, keeping the open file as it is.", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"format\":{\"type\":\"string\",\"enum\":" + WaveIntentsList(WaveIntentsFormats()) + "}},\"required\":[\"path\"]}", sinty.IntentRisk.Irreversible)
+}

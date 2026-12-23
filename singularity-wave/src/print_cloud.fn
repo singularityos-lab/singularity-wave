@@ -1,0 +1,425 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.samples
+import sinty.streams
+import sinty.values
+import sinty.wave
+import sit
+import std.format
+import std.text as strings
+
+struct cloudFileFuncData {
+    run fn(platform.File) void
+}
+
+struct CloudFileFunc implements cells.Handle<CloudFileFunc> {
+    cell cells.Cell<cloudFileFuncData>
+
+    fn Clone(self) CloudFileFunc { CloudFileFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other CloudFileFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, file platform.File) void { self.cell.With(fn(data cloudFileFuncData) void capture(file) { runCloudFileFunc(data.run, file) }) }
+}
+
+fn NoCloudFileFunc() CloudFileFunc { CloudFileFunc { cell = cells.NullCell<cloudFileFuncData>() } }
+
+fn NewCloudFileFunc($run fn(platform.File) void) CloudFileFunc { CloudFileFunc { cell = cells.NewCell<cloudFileFuncData>(cloudFileFuncData { run = run }) } }
+
+fn runCloudFileFunc(call fn(platform.File) void, file platform.File) void { call(file) }
+
+struct cloudActionsData {
+    made bool
+}
+
+struct CloudActions implements cells.Handle<CloudActions> {
+    cell cells.Cell<cloudActionsData>
+
+    fn Clone(self) CloudActions { CloudActions { cell = self.cell.Clone() } }
+
+    fn Same(self, other CloudActions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCloudActions() CloudActions { CloudActions { cell = cells.NullCell<cloudActionsData>() } }
+
+fn cloudActionsFields() cloudActionsData {
+
+    cloudActionsData {
+        made = true
+    }
+}
+
+fn freshCloudActions() CloudActions {
+
+    CloudActions { cell = cells.NewCell(cloudActionsFields()) }
+}
+
+fn NewCloudActions() CloudActions {
+    const made = freshCloudActions()
+    made
+}
+
+fn CloudActionsMimeTypes() cells.List<String> {
+    return cells.TextsOf(["application/x-wave-session", "application/zip", "audio/x-wav", "audio/flac", "audio/mpeg", "audio/ogg", "audio/mp4", "audio/x-aiff"])
+}
+
+fn CloudActionsOpen(window sit.Window, openFile CloudFileFunc) void {
+    const file = unported("print_cloud:15", "function Singularity.Accounts.CloudFileDialog.open")
+    if !file.IsNone() {
+        openFile.Call(unported("print_cloud:16", "member Singularity.Accounts.CloudFile.local of Singularity.Accounts.CloudFile?"))
+    }
+}
+
+fn CloudActionsSave(window WaveWindow) void {
+    var dir Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        dir = .Some(unported("print_cloud:22", "function GLib.DirUtils.make_tmp"))
+        break
+    }
+    match failure {
+        Some(e): {
+            window.Toast(e.Message)
+            return
+        }
+        None: {}
+    }
+    var name Option<String> = .None
+    var source = platform.NoFile()
+    var failure2 Option<values.Fault> = .None
+    while true {
+        if window.ViewName() == "waveform" && !window.Doc().IsNull() {
+            name = .Some(window.Doc().Title()) if strings.EndsWith(values.Down(window.Doc().Title()), ".wav") || strings.EndsWith(values.Down(window.Doc().Title()), ".flac") else .Some(window.Doc().Title() + ".wav")
+            source = platform.FileForPath(values.JoinPath([cells.OrEmpty(dir), cells.OrEmpty(name)]))
+            const o = window.ExportDefaults(wave.ExportFormat.Flac if strings.EndsWith(values.Down(cells.OrEmpty(name)), ".flac") else wave.ExportFormat.Wav)
+            o.Metadata = window.Doc().Metadata()
+            o.Markers = window.Doc().Markers()
+            const done = wave.ExporterExportSync(window.Doc().base, cells.OrEmpty(source.GetPath()), o, wave.NewCancel(), wave.NoProgress()) else fault {
+                failure2 = .Some(FaultFrom(fault))
+                break
+            }
+            discard done
+        } else {
+            if !window.Session().IsNull() {
+                name = .Some((window.Session().Title() if window.Session().Title() != "" else i18n.Tr("Untitled")) + ".wave")
+                source = platform.FileForPath(values.JoinPath([cells.OrEmpty(dir), cells.OrEmpty(name)]))
+                const done = wave.SaveSession(window.Session(), cells.OrEmpty(source.GetPath())) else fault {
+                    failure2 = .Some(FaultFrom(fault))
+                    break
+                }
+                discard done
+            } else {
+                return
+            }
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            window.ShowError(i18n.Tr("Can't Save"), e.Message)
+            return
+        }
+        None: {}
+    }
+    const cloud = unported("print_cloud:48", "function Singularity.Accounts.CloudFileDialog.save")
+    discard values.RemoveFile(cells.OrEmpty(source.GetPath()))
+    discard values.RemoveFile(cells.OrEmpty(dir))
+    if cloud.IsNone() return
+    window.Toast(i18n.Fill1(i18n.Tr("Saved to %s"), CloudActionsAccountName(unported("print_cloud:52", "member Singularity.Accounts.CloudFile.local of Singularity.Accounts.CloudFile?"))))
+}
+
+fn CloudActionsSyncBack(window sinty.AppWindow, file platform.File) void {
+    if unported("print_cloud:56", "function Singularity.Accounts.CloudFile.for_local").IsNone() return
+    const file2 = file.Clone()
+    fibers.Start(fn() void capture(window, $file2) {
+        unported("print_cloud:57", "function Singularity.Accounts.CloudFile.sync_back")
+        var failure Option<values.Fault> = .None
+        while true {
+            if  {
+                window.AddToast(sinty.NewToast(i18n.Fill1(i18n.Tr("Saved to %s"), CloudActionsAccountName(file2))))
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                window.AddToast(sinty.NewToast(i18n.Fill2(i18n.Tr("Not saved to %s: %s"), CloudActionsAccountName(file2), e.Message)))
+            }
+            None: {}
+        }
+    })
+}
+
+fn CloudActionsAccountName(file platform.File) String {
+    const cloud = unported("print_cloud:67", "function Singularity.Accounts.CloudFile.for_local")
+    const account = unported("print_cloud:68", "function Singularity.Accounts.Manager.get_default").GetAccount(unported("print_cloud:68", "member Singularity.Accounts.CloudFile.account_id of Singularity.Accounts.CloudFile?")) if !cloud.IsNone() else .None
+    return values.Must(account).DisplayName() if !account.IsNone() else i18n.Tr("Online Account")
+}
+
+struct wavePrintSourceData {
+    doc wave.Document
+    session wave.Session
+    transcript wave.Transcript
+    format Unported_Singularity_Print_PageFormat_
+    pages i32
+    lines cells.List<String>
+}
+
+struct WavePrintSource implements cells.Handle<WavePrintSource> {
+    native Option<Unported_Singularity_Print_PageSource>
+    cell cells.Cell<wavePrintSourceData>
+
+    fn Clone(self) WavePrintSource { WavePrintSource { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other WavePrintSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) Unported_Singularity_Print_PageSource { values.Must(self.native) }
+
+    fn Doc(self) wave.Document { cells.Read(self.cell, fn(data wavePrintSourceData) wave.Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value wave.Document) void { self.cell.Edit(fn(&data wavePrintSourceData) void capture(value) { data.doc = value.Clone() }) }
+
+    fn Session(self) wave.Session { cells.Read(self.cell, fn(data wavePrintSourceData) wave.Session { data.session.Clone() }) }
+
+    fn SetSession(self, value wave.Session) void { self.cell.Edit(fn(&data wavePrintSourceData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Transcript(self) wave.Transcript { cells.Read(self.cell, fn(data wavePrintSourceData) wave.Transcript { data.transcript.Clone() }) }
+
+    fn SetTranscript(self, value wave.Transcript) void { self.cell.Edit(fn(&data wavePrintSourceData) void capture(value) { data.transcript = value.Clone() }) }
+
+    fn Format(self) Unported_Singularity_Print_PageFormat_ { cells.Read(self.cell, fn(data wavePrintSourceData) Unported_Singularity_Print_PageFormat_ { data.format }) }
+
+    fn SetFormat(self, value Unported_Singularity_Print_PageFormat_) void { self.cell.Edit(fn(&data wavePrintSourceData) void capture(value) { data.format = value }) }
+
+    fn Pages(self) i32 { cells.Read(self.cell, fn(data wavePrintSourceData) i32 { data.pages }) }
+
+    fn SetPages(self, value i32) void { self.cell.Edit(fn(&data wavePrintSourceData) void capture(value) { data.pages = value }) }
+
+    fn Lines(self) cells.List<String> { cells.Read(self.cell, fn(data wavePrintSourceData) cells.List<String> { data.lines.Clone() }) }
+
+    fn SetLines(self, value cells.List<String>) void { self.cell.Edit(fn(&data wavePrintSourceData) void capture(value) { data.lines = value.Clone() }) }
+
+    fn Setup(self) void {
+        const x = unported("print_cloud:96", "new Singularity.Print.ExtraOptions (Singularity.Print.ExtraOptions)")
+        unported("print_cloud:97", "call Singularity.Print.ExtraOptions.add_switch on Singularity.Print.ExtraOptions")
+        unported("print_cloud:98", "call Singularity.Print.ExtraOptions.add_switch on Singularity.Print.ExtraOptions")
+        unported("print_cloud:99", "call Singularity.Print.ExtraOptions.add_switch on Singularity.Print.ExtraOptions")
+        unported("print_cloud:100", "assignment to Singularity.Print.PageSource.extra_options")
+    }
+
+    fn Paginate(self, f Unported_Singularity_Print_PageFormat) Result<i32, values.Fault> {
+        self.SetFormat(.Some(f))
+        unported("print_cloud:105", "assignment to Singularity.Print.PageSource.page_width")
+        unported("print_cloud:106", "assignment to Singularity.Print.PageSource.page_height")
+        self.Lines().Clear()
+        const rate = self.Doc().Rate() if !self.Doc().IsNull() else self.Session().Rate()
+        const markers = self.Doc().Markers() if !self.Doc().IsNull() else self.Session().Markers()
+        if unported("print_cloud:110", "call Singularity.Print.ExtraOptions.get_bool on Singularity.Print.ExtraOptions?") && !self.Session().IsNull() {
+            self.Lines().Add("#" + i18n.Tr("Tracks"))
+            for t in self.Session().Tracks().Items() {
+                var fx = ""
+                for e in t.Rack.Effects().Items() {
+                    fx += (", " if fx != "" else "") + e.Title()
+                }
+                var kind = i18n.Fill1(i18n.TrN("%d clip", "%d clips", t.Clips().Size()), format.I32(t.Clips().Size()))
+                if t.Kind() == wave.TrackKind.Bus {
+                    kind = i18n.Tr("Bus")
+                } else {
+                    if t.Kind() == wave.TrackKind.Video {
+                        kind = i18n.Tr("Video")
+                    }
+                }
+                self.Lines().Add(t.Name() + "    " + kind + "    " + values.Fixed(t.VolumeDb(), 1) + " dB    " + fx)
+            }
+            self.Lines().Add("")
+        }
+        if unported("print_cloud:122", "call Singularity.Print.ExtraOptions.get_bool on Singularity.Print.ExtraOptions?") && markers.Size() > 0 {
+            self.Lines().Add("#" + i18n.Tr("Markers"))
+            for m in markers.Items() {
+                self.Lines().Add(wave.FormatTime(m.Start, rate, true) + "    " + m.Name)
+            }
+            self.Lines().Add("")
+        }
+        if unported("print_cloud:127", "call Singularity.Print.ExtraOptions.get_bool on Singularity.Print.ExtraOptions?") && !self.Transcript().IsNull() {
+            self.Lines().Add("#" + i18n.Tr("Transcript"))
+            const sb = cells.NewWriter()
+            for w in self.Transcript().Words.Items() {
+                if w.Deleted continue
+                if sb.Len() > 90 {
+                    self.Lines().Add(sb.Text())
+                    sb.Truncate(0)
+                }
+                if sb.Len() > 0 {
+                    sb.AppendChar(32)
+                }
+                sb.Append(w.Text)
+            }
+            if sb.Len() > 0 {
+                self.Lines().Add(sb.Text())
+            }
+        }
+        const firstPage = (unported("print_cloud:141", "member Singularity.Print.PageFormat.content_height of Singularity.Print.PageFormat") - 260.0) / 14.0
+        const perPage = unported("print_cloud:142", "member Singularity.Print.PageFormat.content_height of Singularity.Print.PageFormat") / 14.0
+        self.SetPages(1 + (values.IntOfF64(numeric.Ceil((f64.From(self.Lines().Size()) - firstPage) / perPage)) if f64.From(self.Lines().Size()) > firstPage else 0))
+        return .Ok(self.Pages())
+    }
+
+    fn RenderPage(self, cr sit.Canvas, index i32) void {
+        if self.Format().IsNone() return
+        const x = unported("print_cloud:149", "member Singularity.Print.PageFormat.margin_left of Singularity.Print.PageFormat?")
+        var y = unported("print_cloud:149", "member Singularity.Print.PageFormat.margin_top of Singularity.Print.PageFormat?")
+        const w = unported("print_cloud:149", "member Singularity.Print.PageFormat.content_width of Singularity.Print.PageFormat?")
+        var startLine = 0
+        cr.SetSourceRgb(0.0, 0.0, 0.0)
+        if index == 0 {
+            self.Text(cr, unported("print_cloud:153", "member Singularity.Print.PageSource.title of Singularity.Print.PageSource"), x, y, 16.0, true)
+            y = y + 26.0
+            const src = self.Doc().base.Clone() if !self.Doc().IsNull() else self.Session().base.Clone()
+            const rate = src.Rate()
+            self.Text(cr, wave.FormatTime(src.Frames(), rate, true) + ", " + format.I32(rate) + " Hz, " + format.I32(src.Channels()) + " " + i18n.Tr("channels"), x, y, 9.0, false)
+            y = y + 20.0
+            const h = 160.0
+            cr.SetSourceRgb(0.95, 0.95, 0.95)
+            cr.Rectangle(x, y, w, h)
+            cr.Fill()
+            const cols = values.IntOfF64(w)
+            if !self.Doc().IsNull() {
+                const lo = samples.NewSingles(cols)
+                const hi = samples.NewSingles(cols)
+                const fpp = values.RealOfI64(values.MaxLong(1, self.Doc().Length())) / f64.From(cols)
+                var c = 0
+                while c < self.Doc().Channels() && c < 2 {
+                    self.Doc().Peaks(0, fpp, cols, c, lo, hi)
+                    const mid = y + h / f64.From(4 if self.Doc().Channels() > 1 else 2) * f64.From(c * 2 + 1)
+                    const amp = h / f64.From(4 if self.Doc().Channels() > 1 else 2) - 4.0
+                    cr.SetSourceRgb(0.21, 0.52, 0.89)
+                    for i in range(0, cols, 1) {
+                        cr.Rectangle(x + f64.From(i), mid - hi.At(i) * amp, 1.0, numeric.Max(0.5, values.Single(hi.At(i) - lo.At(i)) * amp))
+                    }
+                    cr.Fill()
+                    c += 1
+                }
+            } else {
+                const len = values.MaxLong(1, self.Session().Length())
+                const lane = h / f64.From(numeric.MaxInt(1, self.Session().Tracks().Size()))
+                var t = 0
+                while t < self.Session().Tracks().Size() {
+                    const tr = self.Session().Tracks().At(t)
+                    const colValue = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+                    const parsed = sit.ParseRgba(tr.Color())
+                    match parsed {
+                        Some(color): { colValue = color }
+                        None: {}
+                    }
+                    discard parsed.IsSome()
+                    cr.SetSourceRgba(colValue.Red, colValue.Green, colValue.Blue, 0.6)
+                    for c in tr.Clips().Items() {
+                        cr.Rectangle(x + w * values.RealOfI64(c.Position()) / values.RealOfI64(len), y + f64.From(t) * lane + 2.0, numeric.Max(1.0, w * values.RealOfI64(c.Length()) / values.RealOfI64(len)), lane - 4.0)
+                    }
+                    cr.Fill()
+                    t += 1
+                }
+            }
+            const markers = self.Doc().Markers() if !self.Doc().IsNull() else self.Session().Markers()
+            const total = values.MaxLong(1, src.Frames())
+            cr.SetSourceRgb(0.9, 0.6, 0.0)
+            for m in markers.Items() {
+                cr.Rectangle(x + w * values.RealOfI64(m.Start) / values.RealOfI64(total), y, 1.0, h)
+                cr.Fill()
+            }
+            y += h + 24.0
+        } else {
+            const firstPage = (unported("print_cloud:197", "member Singularity.Print.PageFormat.content_height of Singularity.Print.PageFormat?") - 260.0) / 14.0
+            const perPage = unported("print_cloud:198", "member Singularity.Print.PageFormat.content_height of Singularity.Print.PageFormat?") / 14.0
+            startLine = values.IntOfF64(firstPage + f64.From(index - 1) * perPage)
+        }
+        cr.SetSourceRgb(0.0, 0.0, 0.0)
+        var i = startLine
+        while i < self.Lines().Size() && y < unported("print_cloud:202", "member Singularity.Print.PageFormat.margin_top of Singularity.Print.PageFormat?") + unported("print_cloud:202", "member Singularity.Print.PageFormat.content_height of Singularity.Print.PageFormat?") - 14.0 {
+            const l = self.Lines().At(i)
+            if strings.StartsWith(l, "#") {
+                self.Text(cr, cells.Substring(l, 1, -1), x, y, 12.0, true)
+            } else {
+                self.Text(cr, l, x, y, 9.0, false)
+            }
+            y = y + 14.0
+            i += 1
+        }
+    }
+
+    fn Text(self, cr sit.Canvas, s String, x f64, y f64, size f64, bold bool) void {
+        const layout = drawing.NewTextLayout(cr)
+        const fd = drawing.NewFontSpec()
+        fd.SetFamily("Sans")
+        fd.SetSize(values.IntOfF64(size * f64.From(1024)))
+        if bold {
+            fd.SetWeight(sit.FontWeight.Bold)
+        }
+        layout.SetFont(fd)
+        layout.SetText(s)
+        layout.SetWidth(values.IntOfF64(unported("print_cloud:218", "member Singularity.Print.PageFormat.content_width of Singularity.Print.PageFormat?") * f64.From(1024)))
+        layout.SetEllipsize(sit.EllipsizeMode.End)
+        cr.MoveTo(x, y)
+        layout.Show(cr)
+    }
+}
+
+fn NoWavePrintSource() WavePrintSource { WavePrintSource { native = .None cell = cells.NullCell<wavePrintSourceData>() } }
+
+fn wavePrintSourceFields() wavePrintSourceData {
+
+    wavePrintSourceData {
+        doc = wave.NoDocument()
+        session = wave.NoSession()
+        transcript = wave.NoTranscript()
+        format = .None
+        pages = 1
+        lines = cells.Texts()
+    }
+}
+
+fn freshWavePrintSource() WavePrintSource {
+    const base = unported("print_cloud.vala", "base widget Singularity.Print.PageSource")
+    WavePrintSource { native = .Some(base) cell = cells.NewCell(wavePrintSourceFields()) }
+}
+
+fn NewWavePrintSourceForDocument(d wave.Document, t wave.Transcript) WavePrintSource {
+    const made = freshWavePrintSource()
+    made.SetDoc(d.Clone())
+    made.SetTranscript(t.Clone())
+    unported("print_cloud:84", "assignment to Singularity.Print.PageSource.title")
+    made.Setup()
+    made
+}
+
+fn NewWavePrintSourceForSession(s wave.Session, t wave.Transcript) WavePrintSource {
+    const made = freshWavePrintSource()
+    made.SetSession(s.Clone())
+    made.SetTranscript(t.Clone())
+    unported("print_cloud:91", "assignment to Singularity.Print.PageSource.title")
+    made.Setup()
+    made
+}
+
+fn NewWavePrintSource() WavePrintSource {
+    const made = freshWavePrintSource()
+    made
+}

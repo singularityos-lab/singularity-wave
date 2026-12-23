@@ -837,10 +837,12 @@ methods Effect {
 }
 
 /// An effect the user can add.
-struct EffectKind {
+struct EffectKind implements col.Cloner<EffectKind> {
     Kind String
     Title String
     Category String
+
+    fn Clone(self) EffectKind { EffectKind { Kind = text.Copy(self.Kind) Title = text.Copy(self.Title) Category = text.Copy(self.Category) } }
 }
 
 fn BuiltinEffects() col.Vec<EffectKind> {

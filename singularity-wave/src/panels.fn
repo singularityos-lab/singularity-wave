@@ -1,0 +1,658 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.samples
+import sinty.values
+import sinty.wave
+import sit
+import std.text as strings
+
+struct markersPanelData {
+    win weakWaveWindow
+    list Option<sit.Box>
+}
+
+struct MarkersPanel implements cells.Handle<MarkersPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<markersPanelData>
+
+    fn Clone(self) MarkersPanel { MarkersPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MarkersPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) WaveWindow { cells.Read(self.cell, fn(data markersPanelData) WaveWindow { data.win.Get() }) }
+
+    fn SetWin(self, value WaveWindow) void { self.cell.Edit(fn(&data markersPanelData) void capture(value) { data.win = value.Weak() }) }
+
+    fn List(self) sit.Box { cells.Read(self.cell, fn(data markersPanelData) sit.Box { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.Box) void { self.cell.Edit(fn(&data markersPanelData) void capture(value) { data.list = .Some(value) }) }
+
+    fn ShowOptions(self, anchor sit.WidgetRef) void {
+        const m = sinty.NewContextMenu(anchor)
+        const owner = self.Clone()
+        m.AddItem(i18n.Tr("Split File at Markers"), "edit-cut-symbolic", fn() void capture($owner) {
+            owner.Win().SplitAtMarkers()
+        })
+        const owner2 = self.Clone()
+        m.AddItem(i18n.Tr("Import CUE Sheet or Chapters…"), "document-open-symbolic", fn() void capture($owner2) {
+            owner2.Win().ImportMarkers()
+        })
+        const owner3 = self.Clone()
+        m.AddItem(i18n.Tr("Export CUE Sheet…"), "document-save-symbolic", fn() void capture($owner3) {
+            owner3.Win().ExportMarkers("cue")
+        })
+        const owner4 = self.Clone()
+        m.AddItem(i18n.Tr("Export Podcast Chapters…"), "document-save-symbolic", fn() void capture($owner4) {
+            owner4.Win().ExportMarkers("json")
+        })
+        DialogsPopupAt(m, anchor, self.base().AsWidget())
+    }
+
+    fn Refresh(self) void {
+        DialogsClear(self.List())
+        const markers = self.Win().CurrentMarkers()
+        const rate = self.Win().CurrentRate()
+        if markers.IsNull() || markers.Size() == 0 {
+            const wp = sinty.NewWelcomePage("", "", "")
+            wp.SetSection(true)
+            wp.SetCompact(true)
+            wp.SetEmbedded(true)
+            wp.Root.SetVexpand(true)
+            wp.Root.SetValign(sit.Align.Center)
+            wp.SetTitle(i18n.Tr("No Markers"))
+            wp.SetSubtitle(i18n.Tr("Press M while playing to drop a marker. Markers become chapters when you export."))
+            const owner = self.Clone()
+            wp.AddAction("mark-location", i18n.Tr("Add Marker"), i18n.Tr("At the cursor or around the selection"), fn() void capture($owner) {
+                owner.Win().AddMarker()
+            })
+            const owner2 = self.Clone()
+            wp.AddAction("text-x-generic", i18n.Tr("Import Chapters"), i18n.Tr("CUE sheets and podcast chapter files"), fn() void capture($owner2) {
+                owner2.Win().ImportMarkers()
+            })
+            self.List().Append(wp.Root)
+            return
+        }
+        const g = sinty.NewPreferencesGroup(i18n.Tr("Chapters and Cues"))
+        const add = DialogsHeaderButton(g, "list-add-symbolic", i18n.Tr("Add Marker (M)"))
+        const owner = self.Clone()
+        discard add.OnClicked(fn() void capture($owner) {
+            owner.Win().AddMarker()
+        })
+        const more = DialogsHeaderButton(g, "view-more-symbolic", i18n.Tr("Marker Options"))
+        const owner2 = self.Clone()
+        discard more.OnClicked(fn() void capture($owner2, more) {
+            owner2.ShowOptions(more.AsWidget())
+        })
+        for m in markers.Items() {
+            const row = sinty.NewActionRow(strings.Copy(m.Name) if m.Name != "" else i18n.Tr("Untitled"), wave.FormatTime(m.Start, rate, true) + ", " + wave.FormatTime(m.Length, rate, true) if m.IsRange() else wave.FormatTime(m.Start, rate, true))
+            const marker = m.Clone()
+            const owner3 = self.Clone()
+            const marker2 = marker.Clone()
+            discard row.OnActivated(fn() void capture($owner3, $marker2) {
+                owner3.Win().GoToMarker(marker2)
+            })
+            const menu = DialogsFlatIcon("view-more-symbolic", i18n.Tr("Marker Actions"))
+            const marker3 = marker.Clone()
+            const owner4 = self.Clone()
+            discard menu.OnClicked(fn() void capture(menu, $marker3, $owner4) {
+                const cm = sinty.NewContextMenu(menu)
+                const owner4 = owner4.Clone()
+                const marker3 = marker3.Clone()
+                cm.AddItem(i18n.Tr("Go to Marker"), "find-location-symbolic", fn() void capture($owner4, $marker3) {
+                    owner4.Win().GoToMarker(marker3)
+                })
+                const owner5 = owner4.Clone()
+                const marker4 = marker3.Clone()
+                cm.AddItem(i18n.Tr("Edit…"), "document-edit-symbolic", fn() void capture($owner5, $marker4) {
+                    owner5.Rename(marker4)
+                })
+                cm.AddSeparator()
+                const owner6 = owner4.Clone()
+                const marker5 = marker3.Clone()
+                cm.AddStyledItem(i18n.Tr("Remove"), "user-trash-symbolic", "destructive-action", fn() void capture($owner6, $marker5) {
+                    owner6.Win().RemoveMarker(marker5)
+                })
+                DialogsPopupAt(cm, menu.AsWidget(), owner4.base().AsWidget())
+            })
+            row.AddSuffix(menu)
+            g.AddRow(row.AsWidget())
+        }
+        self.List().Append(g.AsWidget())
+    }
+
+    fn Rename(self, m wave.Marker) void {
+        var body = sit.NewBox(sit.Orientation.Vertical, 0)
+        const name = values.NewVar<Option<sinty.EntryRow>>(.None, fn(value Option<sinty.EntryRow>) Option<sinty.EntryRow> { value })
+        const kind = values.NewVar<ChoiceRow>(NoChoiceRow(), fn(value ChoiceRow) ChoiceRow { value.Clone() })
+        const length = values.NewVar<Option<sit.SpinButton>>(.None, fn(value Option<sit.SpinButton>) Option<sit.SpinButton> { value })
+        const rate = self.Win().CurrentRate()
+        const m2 = m.Clone()
+        const name2 = name.Clone()
+        const kind2 = kind.Clone()
+        const length2 = length.Clone()
+        const owner = self.Clone()
+        const outcome = DialogsForm(self.Win().base().Window, i18n.Tr("Marker"), i18n.Tr("Save"), &body, NewConfirmedFunc(fn() void capture($m2, $name2, $kind2, $length2, rate, $owner) {
+            const chosen = values.IntOfU32(kind2.Get().Index())
+            const words = cells.Strip(values.Must(name2.Get()).Text())
+            const span = values.LongOfF64(values.Must(length2.Get()).GetValue() * f64.From(rate))
+            owner.Win().EditMarker(m2, i18n.Tr("Edit Marker"), fn(&marker wave.Marker) void capture(chosen, words, span) {
+                marker.Name = strings.Copy(words)
+                marker.Kind = "track" if chosen == 2 else ("chapter" if chosen == 1 else "cue")
+                marker.Length = span
+            })
+        }), 460)
+        const dlg = outcome
+        const g = sinty.NewPreferencesGroup(i18n.Tr("Marker"))
+        name.Set(.Some(DialogsEntryRow(g, i18n.Tr("Name"), m.Name)))
+        kind.Set(DialogsChoiceRow(g, i18n.Tr("Kind"), cells.TextsOf([i18n.Tr("Cue"), i18n.Tr("Chapter"), i18n.Tr("Track")]), 1 if m.Kind == "chapter" else (2 if m.Kind == "track" else 0), .None))
+        length.Set(.Some(DialogsSpinRow(g, i18n.Tr("Range Length"), 0.0, 36000.0, 0.1, values.RealOfI64(m.Length) / f64.From(rate), 3, .Some("s"), .Some(i18n.Tr("0 for a point marker")))))
+        body.Append(g.AsWidget())
+        dlg.OpenDialog()
+    }
+}
+
+fn NoMarkersPanel() MarkersPanel { MarkersPanel { native = .None cell = cells.NullCell<markersPanelData>() } }
+
+fn markersPanelFields() markersPanelData {
+
+    markersPanelData {
+        win = NoWaveWindow().Weak()
+        list = .None
+    }
+}
+
+fn freshMarkersPanel() MarkersPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    MarkersPanel { native = .Some(base) cell = cells.NewCell(markersPanelFields()) }
+}
+
+fn NewMarkersPanel(win WaveWindow) MarkersPanel {
+    const made = freshMarkersPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetWin(win.Clone())
+    made.SetList(sit.NewBox(sit.Orientation.Vertical, 12))
+    made.List().SetVexpand(true)
+    made.base().Append(made.List())
+    made
+}
+
+struct historyPanelData {
+    win weakWaveWindow
+    group Option<sinty.PreferencesGroup>
+}
+
+struct HistoryPanel implements cells.Handle<HistoryPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<historyPanelData>
+
+    fn Clone(self) HistoryPanel { HistoryPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other HistoryPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) WaveWindow { cells.Read(self.cell, fn(data historyPanelData) WaveWindow { data.win.Get() }) }
+
+    fn SetWin(self, value WaveWindow) void { self.cell.Edit(fn(&data historyPanelData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Group(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data historyPanelData) sinty.PreferencesGroup { values.Must(data.group) }) }
+
+    fn SetGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data historyPanelData) void capture(value) { data.group = .Some(value) }) }
+
+    fn Refresh(self) void {
+        self.Group().Clear()
+        var labels = cells.NullList<String>()
+        var index = 0
+        self.Win().HistoryLabels(&labels, &index)
+        for i in range(0, labels.Size(), 1) {
+            const row = sinty.NewActionRow(labels.At(i), "")
+            const idx = i
+            if i > index {
+                row.Row.AddCssClass("dim-label")
+            }
+            if i == index {
+                row.AddSuffix(sit.NewImageFromIconName("object-select-symbolic"))
+            }
+            const owner = self.Clone()
+            discard row.OnActivated(fn() void capture($owner, idx) {
+                owner.Win().RestoreHistory(idx)
+            })
+            self.Group().AddRow(row.AsWidget())
+        }
+    }
+}
+
+fn NoHistoryPanel() HistoryPanel { HistoryPanel { native = .None cell = cells.NullCell<historyPanelData>() } }
+
+fn historyPanelFields() historyPanelData {
+
+    historyPanelData {
+        win = NoWaveWindow().Weak()
+        group = .None
+    }
+}
+
+fn freshHistoryPanel() HistoryPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    HistoryPanel { native = .Some(base) cell = cells.NewCell(historyPanelFields()) }
+}
+
+fn NewHistoryPanel(win WaveWindow) HistoryPanel {
+    const made = freshHistoryPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetWin(win.Clone())
+    made.SetGroup(sinty.NewDescribedPreferencesGroup(i18n.Tr("Steps"), i18n.Tr("Choose a step to go back to it")))
+    made.base().Append(made.Group().AsWidget())
+    made
+}
+
+struct loudnessPanelData {
+    win weakWaveWindow
+    gauge LoudnessGauge
+    integrated Option<sit.Label>
+    shortTerm Option<sit.Label>
+    momentary Option<sit.Label>
+    range Option<sit.Label>
+    truePeak Option<sit.Label>
+    target ChoiceRow
+    ceiling Option<sit.SpinButton>
+    analyze Option<sit.Button>
+    normalize Option<sit.Button>
+}
+
+struct LoudnessPanel implements cells.Handle<LoudnessPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<loudnessPanelData>
+
+    fn Clone(self) LoudnessPanel { LoudnessPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other LoudnessPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) WaveWindow { cells.Read(self.cell, fn(data loudnessPanelData) WaveWindow { data.win.Get() }) }
+
+    fn SetWin(self, value WaveWindow) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Gauge(self) LoudnessGauge { cells.Read(self.cell, fn(data loudnessPanelData) LoudnessGauge { data.gauge.Clone() }) }
+
+    fn SetGauge(self, value LoudnessGauge) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.gauge = value.Clone() }) }
+
+    fn Integrated(self) sit.Label { cells.Read(self.cell, fn(data loudnessPanelData) sit.Label { values.Must(data.integrated) }) }
+
+    fn SetIntegrated(self, value sit.Label) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.integrated = .Some(value) }) }
+
+    fn ShortTerm(self) sit.Label { cells.Read(self.cell, fn(data loudnessPanelData) sit.Label { values.Must(data.shortTerm) }) }
+
+    fn SetShortTerm(self, value sit.Label) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.shortTerm = .Some(value) }) }
+
+    fn Momentary(self) sit.Label { cells.Read(self.cell, fn(data loudnessPanelData) sit.Label { values.Must(data.momentary) }) }
+
+    fn SetMomentary(self, value sit.Label) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.momentary = .Some(value) }) }
+
+    fn Range(self) sit.Label { cells.Read(self.cell, fn(data loudnessPanelData) sit.Label { values.Must(data.range) }) }
+
+    fn SetRange(self, value sit.Label) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.range = .Some(value) }) }
+
+    fn TruePeak(self) sit.Label { cells.Read(self.cell, fn(data loudnessPanelData) sit.Label { values.Must(data.truePeak) }) }
+
+    fn SetTruePeak(self, value sit.Label) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.truePeak = .Some(value) }) }
+
+    fn Target(self) ChoiceRow { cells.Read(self.cell, fn(data loudnessPanelData) ChoiceRow { data.target.Clone() }) }
+
+    fn SetTarget(self, value ChoiceRow) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.target = value.Clone() }) }
+
+    fn Ceiling(self) sit.SpinButton { cells.Read(self.cell, fn(data loudnessPanelData) sit.SpinButton { values.Must(data.ceiling) }) }
+
+    fn SetCeiling(self, value sit.SpinButton) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.ceiling = .Some(value) }) }
+
+    fn Analyze(self) sit.Button { cells.Read(self.cell, fn(data loudnessPanelData) sit.Button { values.Must(data.analyze) }) }
+
+    fn SetAnalyze(self, value sit.Button) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.analyze = .Some(value) }) }
+
+    fn Normalize(self) sit.Button { cells.Read(self.cell, fn(data loudnessPanelData) sit.Button { values.Must(data.normalize) }) }
+
+    fn SetNormalize(self, value sit.Button) void { self.cell.Edit(fn(&data loudnessPanelData) void capture(value) { data.normalize = .Some(value) }) }
+
+    fn ValueRow(self, g sinty.PreferencesGroup, title String) sit.Label {
+        const row = sinty.NewActionRow(title, "")
+        const l = sit.NewLabel("--")
+        l.AddCssClass("numeric")
+        row.AddSuffix(l)
+        g.AddRow(row.AsWidget())
+        return l
+    }
+
+    fn ShowResult(self, r wave.LoudnessResult) void {
+        self.Integrated().SetLabel(wave.FormatLufs(r.Integrated))
+        self.ShortTerm().SetLabel(wave.FormatLufs(r.ShortTermMax))
+        self.Momentary().SetLabel(wave.FormatLufs(r.MomentaryMax))
+        self.Range().SetLabel(values.Fixed(r.Range, 1) + " LU")
+        self.TruePeak().SetLabel(wave.FormatDb(r.TruePeak, "dBTP"))
+        self.Gauge().Update(r.MomentaryMax, r.ShortTermMax, r.Integrated)
+    }
+
+    fn SetBusy(self, busy bool) void {
+        self.Analyze().SetSensitive(!busy)
+        self.Normalize().SetSensitive(!busy)
+    }
+}
+
+fn NoLoudnessPanel() LoudnessPanel { LoudnessPanel { native = .None cell = cells.NullCell<loudnessPanelData>() } }
+
+fn loudnessPanelFields() loudnessPanelData {
+
+    loudnessPanelData {
+        win = NoWaveWindow().Weak()
+        gauge = NoLoudnessGauge()
+        integrated = .None
+        shortTerm = .None
+        momentary = .None
+        range = .None
+        truePeak = .None
+        target = NoChoiceRow()
+        ceiling = .None
+        analyze = .None
+        normalize = .None
+    }
+}
+
+fn freshLoudnessPanel() LoudnessPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    LoudnessPanel { native = .Some(base) cell = cells.NewCell(loudnessPanelFields()) }
+}
+
+fn NewLoudnessPanel(win WaveWindow) LoudnessPanel {
+    const made = freshLoudnessPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetWin(win.Clone())
+    made.SetGauge(NewLoudnessGauge())
+    made.Gauge().base().SetHalign(sit.Align.Center)
+    made.base().Append(made.Gauge().base())
+    const g = sinty.NewDescribedPreferencesGroup(i18n.Tr("Measurement"), i18n.Tr("EBU R128 and ITU-R BS.1770"))
+    made.SetAnalyze(sit.NewButtonWithLabel(i18n.Tr("Analyze")))
+    made.Analyze().SetValign(sit.Align.Center)
+    const win2 = win.Clone()
+    discard made.Analyze().OnClicked(fn() void capture($win2) {
+        const win2 = win2.Clone()
+        fibers.Start(fn() void capture($win2) {
+            win2.AnalyzeLoudness()
+        })
+    })
+    g.AddHeaderSuffix(made.Analyze())
+    made.SetIntegrated(made.ValueRow(g, i18n.Tr("Integrated")))
+    made.SetShortTerm(made.ValueRow(g, i18n.Tr("Short Term Maximum")))
+    made.SetMomentary(made.ValueRow(g, i18n.Tr("Momentary Maximum")))
+    made.SetRange(made.ValueRow(g, i18n.Tr("Loudness Range")))
+    made.SetTruePeak(made.ValueRow(g, i18n.Tr("True Peak")))
+    made.base().Append(g.AsWidget())
+    const t = sinty.NewPreferencesGroup(i18n.Tr("Normalize"))
+    var labels = cells.Texts()
+    for lt in Listed<wave.LoudnessTarget>(wave.LoudnessTargets()).Items() {
+        labels.Add(strings.Copy(lt.Label))
+    }
+    var active = 0
+    const all = Listed<wave.LoudnessTarget>(wave.LoudnessTargets())
+    for i in range(0, all.Size(), 1) {
+        if all.At(i).Id == win.App().Str("loudness-target", "podcast") {
+            active = i
+        }
+    }
+    made.SetTarget(DialogsChoiceRow(t, i18n.Tr("Target"), labels, active, .None))
+    made.SetCeiling(DialogsSpinRow(t, i18n.Tr("True Peak Ceiling"), -6.0, 0.0, 0.5, f64.From(win.App().Num("true-peak-ceiling", -1)), 1, .Some("dBTP"), .None))
+    const owner = made.Clone()
+    const all2 = all.Clone()
+    discard made.Target().OnNotify("index", fn() void capture($owner, $all2) {
+        owner.Gauge().SetTarget(all2.At(values.IntOfU32(owner.Target().Index())).Lufs)
+    })
+    made.Gauge().SetTarget(all.At(active).Lufs)
+    const win3 = win.Clone()
+    const all3 = all.Clone()
+    const owner2 = made.Clone()
+    const nrow = DialogsButtonRow(t, i18n.Tr("Match Loudness"), i18n.Tr("Gain to reach the target, limited at the ceiling"), i18n.Tr("Match"), NewConfirmedFunc(fn() void capture($win3, $all3, $owner2) {
+        const win3 = win3.Clone()
+        const all3 = all3.Clone()
+        const owner2 = owner2.Clone()
+        fibers.Start(fn() void capture($win3, $all3, $owner2) {
+            win3.NormalizeLoudness(all3.At(values.IntOfU32(owner2.Target().Index())).Lufs, owner2.Ceiling().GetValue())
+        })
+    }), true)
+    made.SetNormalize(nrow.Button)
+    made.base().Append(t.AsWidget())
+    made
+}
+
+struct analysisPanelData {
+    win weakWaveWindow
+    spectrum SpectrumPlot
+    scope Vectorscope
+    corr Option<sit.Label>
+    size ChoiceRow
+}
+
+struct AnalysisPanel implements cells.Handle<AnalysisPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<analysisPanelData>
+
+    fn Clone(self) AnalysisPanel { AnalysisPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AnalysisPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) WaveWindow { cells.Read(self.cell, fn(data analysisPanelData) WaveWindow { data.win.Get() }) }
+
+    fn SetWin(self, value WaveWindow) void { self.cell.Edit(fn(&data analysisPanelData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Spectrum(self) SpectrumPlot { cells.Read(self.cell, fn(data analysisPanelData) SpectrumPlot { data.spectrum.Clone() }) }
+
+    fn SetSpectrum(self, value SpectrumPlot) void { self.cell.Edit(fn(&data analysisPanelData) void capture(value) { data.spectrum = value.Clone() }) }
+
+    fn Scope(self) Vectorscope { cells.Read(self.cell, fn(data analysisPanelData) Vectorscope { data.scope.Clone() }) }
+
+    fn SetScope(self, value Vectorscope) void { self.cell.Edit(fn(&data analysisPanelData) void capture(value) { data.scope = value.Clone() }) }
+
+    fn Corr(self) sit.Label { cells.Read(self.cell, fn(data analysisPanelData) sit.Label { values.Must(data.corr) }) }
+
+    fn SetCorr(self, value sit.Label) void { self.cell.Edit(fn(&data analysisPanelData) void capture(value) { data.corr = .Some(value) }) }
+
+    fn Size(self) ChoiceRow { cells.Read(self.cell, fn(data analysisPanelData) ChoiceRow { data.size.Clone() }) }
+
+    fn SetSize(self, value ChoiceRow) void { self.cell.Edit(fn(&data analysisPanelData) void capture(value) { data.size = value.Clone() }) }
+
+    fn AnalyzeSelection(self) void {
+        var mono = samples.NoSingles()
+        var rate = 0
+        if !self.Win().SelectionMono(&mono, &rate) || mono.IsNull() return
+        const sizes = cells.IntsOf([1024, 4096, 16384])
+        const fft = sizes.At(values.IntOfU32(self.Size().Index()))
+        if mono.Size() < fft {
+            self.Win().Toast(i18n.Tr("Select a longer part to analyze"))
+            return
+        }
+        const db = wave.SpectrumAverage(wave.SamplesFrom(mono), i64.From(mono.Size()), fft, wave.WindowBlackmanHarris())
+        self.Spectrum().SetDb(wave.SinglesFrom(db))
+        self.Spectrum().SetRate(rate)
+        self.Spectrum().base().QueueDraw()
+    }
+
+    fn Live(self, m wave.LiveMeter) void {
+        const heard = m.Read()
+        self.Scope().Update(wave.SinglesFrom(heard.Scope), heard.ScopeFrames, heard.Correlation)
+        self.Corr().SetLabel(i18n.Fill1(i18n.Tr("Correlation %.2f"), values.Fixed(heard.Correlation, 2)))
+    }
+}
+
+fn NoAnalysisPanel() AnalysisPanel { AnalysisPanel { native = .None cell = cells.NullCell<analysisPanelData>() } }
+
+fn analysisPanelFields() analysisPanelData {
+
+    analysisPanelData {
+        win = NoWaveWindow().Weak()
+        spectrum = NoSpectrumPlot()
+        scope = NoVectorscope()
+        corr = .None
+        size = NoChoiceRow()
+    }
+}
+
+fn freshAnalysisPanel() AnalysisPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    AnalysisPanel { native = .Some(base) cell = cells.NewCell(analysisPanelFields()) }
+}
+
+fn NewAnalysisPanel(win WaveWindow) AnalysisPanel {
+    const made = freshAnalysisPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetWin(win.Clone())
+    const fg = sinty.NewDescribedPreferencesGroup(i18n.Tr("Frequency Analysis"), i18n.Tr("Average spectrum of the selection"))
+    const scan = sit.NewButtonWithLabel(i18n.Tr("Analyze"))
+    scan.SetValign(sit.Align.Center)
+    scan.SetTooltipText(i18n.Tr("Analyze Selection"))
+    const owner = made.Clone()
+    discard scan.OnClicked(fn() void capture($owner) {
+        owner.AnalyzeSelection()
+    })
+    fg.AddHeaderSuffix(scan)
+    made.SetSpectrum(NewSpectrumPlot())
+    made.Spectrum().base().SetMarginStart(12)
+    made.Spectrum().base().SetMarginEnd(12)
+    made.Spectrum().base().SetMarginTop(12)
+    made.Spectrum().base().SetMarginBottom(12)
+    fg.AddRow(made.Spectrum().base())
+    made.SetSize(DialogsChoiceRow(fg, i18n.Tr("Resolution"), cells.TextsOf([i18n.Tr("1024 points"), i18n.Tr("4096 points"), i18n.Tr("16384 points")]), 1, .None))
+    made.base().Append(fg.AsWidget())
+    const pg = sinty.NewPreferencesGroup(i18n.Tr("Phase and Stereo Image"))
+    made.SetScope(NewVectorscope())
+    made.Scope().base().SetHalign(sit.Align.Center)
+    made.Scope().base().SetMarginTop(12)
+    made.Scope().base().SetMarginBottom(6)
+    pg.AddRow(made.Scope().base())
+    made.SetCorr(sit.NewLabel(i18n.Tr("Play to see the live phase correlation")))
+    made.Corr().AddCssClass("caption")
+    made.Corr().AddCssClass("dim-label")
+    made.Corr().SetWrap(true)
+    made.Corr().SetMarginBottom(12)
+    made.Corr().SetMarginStart(12)
+    made.Corr().SetMarginEnd(12)
+    pg.AddRow(made.Corr())
+    made.base().Append(pg.AsWidget())
+    made
+}
+
+struct infoPanelData {
+    win weakWaveWindow
+    body Option<sit.Box>
+}
+
+struct InfoPanel implements cells.Handle<InfoPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<infoPanelData>
+
+    fn Clone(self) InfoPanel { InfoPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other InfoPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) WaveWindow { cells.Read(self.cell, fn(data infoPanelData) WaveWindow { data.win.Get() }) }
+
+    fn SetWin(self, value WaveWindow) void { self.cell.Edit(fn(&data infoPanelData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Body(self) sit.Box { cells.Read(self.cell, fn(data infoPanelData) sit.Box { values.Must(data.body) }) }
+
+    fn SetBody(self, value sit.Box) void { self.cell.Edit(fn(&data infoPanelData) void capture(value) { data.body = .Some(value) }) }
+
+    fn Refresh(self) void {
+        DialogsClear(self.Body())
+        const meta = self.Win().CurrentMetadata() else {
+            self.Body().Append(sinty.InspectorEmptyState("dialog-information", i18n.Tr("No Metadata"), i18n.Tr("Open a file or a session to edit its tags.")))
+            return
+        }
+        const g = sinty.NewDescribedPreferencesGroup(i18n.Tr("Tags"), i18n.Tr("Written as ID3, Vorbis comments, RIFF INFO and MP4 tags"))
+        const fields = values.GridOf<String>(cells.TextsOf(["title", i18n.Tr("Title"), "artist", i18n.Tr("Artist"), "album", i18n.Tr("Album or Show"), "genre", i18n.Tr("Genre"), "year", i18n.Tr("Year"), "track", i18n.Tr("Track or Episode"), "comment", i18n.Tr("Comment"), "copyright", i18n.Tr("Copyright"), "isrc", "ISRC"]), 2)
+        self.AddFields(g, meta, fields)
+        self.Body().Append(g.AsWidget())
+        const b = sinty.NewDescribedPreferencesGroup(i18n.Tr("Broadcast Wave"), i18n.Tr("Stored in the bext chunk of BWF files"))
+        const bwf = values.GridOf<String>(cells.TextsOf(["description", i18n.Tr("Description"), "originator", i18n.Tr("Originator"), "originator-reference", i18n.Tr("Reference"), "origination-date", i18n.Tr("Date"), "origination-time", i18n.Tr("Time"), "coding-history", i18n.Tr("Coding History")]), 2)
+        self.AddFields(b, meta, bwf)
+        self.Body().Append(b.AsWidget())
+        const fmt = self.Win().FormatSummary()
+        if fmt != "" {
+            const f = sinty.NewPreferencesGroup(i18n.Tr("Format"))
+            f.AddRow(sinty.NewActionRow(fmt, "").AsWidget())
+            self.Body().Prepend(f.AsWidget())
+        }
+    }
+
+    fn AddFields(self, g sinty.PreferencesGroup, meta wave.Metadata, fields values.Grid<String>) void {
+        var i = 0
+        while i < fields.Rows() {
+            const prop = fields.At(i, 0)
+            const e = DialogsEntryRow(g, fields.At(i, 1), meta.Field(prop))
+            const owner = self.Clone()
+            e.OnChanged(fn() void capture($owner, $prop, e) {
+                const words = e.Text()
+                owner.Win().EditMetadata(fn(&tags wave.Metadata) void capture(prop, words) { tags.SetField(prop, words) })
+                owner.Win().MarkModified()
+            })
+            i += 1
+        }
+    }
+}
+
+fn NoInfoPanel() InfoPanel { InfoPanel { native = .None cell = cells.NullCell<infoPanelData>() } }
+
+fn infoPanelFields() infoPanelData {
+
+    infoPanelData {
+        win = NoWaveWindow().Weak()
+        body = .None
+    }
+}
+
+fn freshInfoPanel() InfoPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    InfoPanel { native = .Some(base) cell = cells.NewCell(infoPanelFields()) }
+}
+
+fn NewInfoPanel(win WaveWindow) InfoPanel {
+    const made = freshInfoPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetWin(win.Clone())
+    made.SetBody(sit.NewBox(sit.Orientation.Vertical, 12))
+    made.Body().SetVexpand(true)
+    made.base().Append(made.Body())
+    made
+}

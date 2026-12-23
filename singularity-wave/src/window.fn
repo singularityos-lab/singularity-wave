@@ -1,0 +1,2932 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.samples
+import sinty.streams
+import sinty.values
+import sinty.wave
+import sit
+import std.format
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct sessionLoaderData {
+    run fn() wave.Session
+}
+
+struct SessionLoader implements cells.Handle<SessionLoader> {
+    cell cells.Cell<sessionLoaderData>
+
+    fn Clone(self) SessionLoader { SessionLoader { cell = self.cell.Clone() } }
+
+    fn Same(self, other SessionLoader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) wave.Session { cells.Read(self.cell, fn(data sessionLoaderData) wave.Session { runSessionLoader(data.run) }) }
+}
+
+fn NoSessionLoader() SessionLoader { SessionLoader { cell = cells.NullCell<sessionLoaderData>() } }
+
+fn NewSessionLoader($run fn() wave.Session) SessionLoader { SessionLoader { cell = cells.NewCell<sessionLoaderData>(sessionLoaderData { run = run }) } }
+
+fn runSessionLoader(call fn() wave.Session) wave.Session { call() }
+
+struct docOpData {
+    run fn() void
+}
+
+struct DocOp implements cells.Handle<DocOp> {
+    cell cells.Cell<docOpData>
+
+    fn Clone(self) DocOp { DocOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other DocOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data docOpData) void { runDocOp(data.run) }) }
+}
+
+fn NoDocOp() DocOp { DocOp { cell = cells.NullCell<docOpData>() } }
+
+fn NewDocOp($run fn() void) DocOp { DocOp { cell = cells.NewCell<docOpData>(docOpData { run = run }) } }
+
+fn runDocOp(call fn() void) void { call() }
+
+struct weakWaveWindow {
+    native Option<sinty.AppWindow>
+    cell cells.Weak<waveWindowData>
+
+    fn Clone(self) weakWaveWindow { weakWaveWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) WaveWindow { WaveWindow { native = self.native cell = self.cell.Get() } }
+}
+
+struct waveWindowData {
+    app WaveApp
+    player wave.Player
+    recorder wave.Recorder
+    content Option<sit.Stack>
+    recentList Option<sinty.PreferencesGroup>
+    wave WaveformView
+    overview OverviewBar
+    sessionPage SessionPage
+    transport TransportBar
+    work Option<sit.Stack>
+    docBubbles cells.List<sit.WidgetRef>
+    viewSwitch sinty.Switcher
+    inspector Option<sinty.InspectorPanel>
+    inspectorRevealer Option<sit.Revealer>
+    rackPanel RackPanel
+    markersPanel MarkersPanel
+    historyPanel HistoryPanel
+    loudnessPanel LoudnessPanel
+    analysisPanel AnalysisPanel
+    infoPanel InfoPanel
+    essentialPanel EssentialPanel
+    transcriptPanel TranscriptPanel
+    propertiesPanel PropertiesPanel
+    videoPanel VideoPanel
+    clipboard cells.List<wave.Segment>
+    clipboardRate i32
+    clipboardChannels i32
+    clipClipboard cells.List<wave.Clip>
+    ribbon WaveRibbon
+    busy Option<sit.ProgressBar>
+    closeConfirmed bool
+    meterTimer u32
+    automation wave.AutomationRecorder
+    recordingSession bool
+    recordStart i64
+    editingClip wave.Clip
+    doc wave.Document
+    session wave.Session
+    viewName String
+}
+
+struct WaveWindow implements cells.Handle<WaveWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<waveWindowData>
+
+    fn Clone(self) WaveWindow { WaveWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other WaveWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn Weak(self) weakWaveWindow { weakWaveWindow { native = self.native cell = self.cell.Weak() } }
+
+    fn App(self) WaveApp { cells.Read(self.cell, fn(data waveWindowData) WaveApp { data.app.Clone() }) }
+
+    fn SetApp(self, value WaveApp) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Player(self) wave.Player { cells.Read(self.cell, fn(data waveWindowData) wave.Player { data.player.Clone() }) }
+
+    fn SetPlayer(self, value wave.Player) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.player = value.Clone() }) }
+
+    fn Recorder(self) wave.Recorder { cells.Read(self.cell, fn(data waveWindowData) wave.Recorder { data.recorder.Clone() }) }
+
+    fn SetRecorder(self, value wave.Recorder) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.recorder = value.Clone() }) }
+
+    fn Content(self) sit.Stack { cells.Read(self.cell, fn(data waveWindowData) sit.Stack { values.Must(data.content) }) }
+
+    fn SetContent(self, value sit.Stack) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.content = .Some(value) }) }
+
+    fn RecentList(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data waveWindowData) sinty.PreferencesGroup { values.Must(data.recentList) }) }
+
+    fn SetRecentList(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.recentList = .Some(value) }) }
+
+    fn Wave(self) WaveformView { cells.Read(self.cell, fn(data waveWindowData) WaveformView { data.wave.Clone() }) }
+
+    fn SetWave(self, value WaveformView) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.wave = value.Clone() }) }
+
+    fn Overview(self) OverviewBar { cells.Read(self.cell, fn(data waveWindowData) OverviewBar { data.overview.Clone() }) }
+
+    fn SetOverview(self, value OverviewBar) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.overview = value.Clone() }) }
+
+    fn SessionPage(self) SessionPage { cells.Read(self.cell, fn(data waveWindowData) SessionPage { data.sessionPage.Clone() }) }
+
+    fn SetSessionPage(self, value SessionPage) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.sessionPage = value.Clone() }) }
+
+    fn Transport(self) TransportBar { cells.Read(self.cell, fn(data waveWindowData) TransportBar { data.transport.Clone() }) }
+
+    fn SetTransport(self, value TransportBar) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.transport = value.Clone() }) }
+
+    fn Work(self) sit.Stack { cells.Read(self.cell, fn(data waveWindowData) sit.Stack { values.Must(data.work) }) }
+
+    fn SetWork(self, value sit.Stack) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.work = .Some(value) }) }
+
+    fn DocBubbles(self) cells.List<sit.WidgetRef> { cells.Read(self.cell, fn(data waveWindowData) cells.List<sit.WidgetRef> { data.docBubbles.Clone() }) }
+
+    fn SetDocBubbles(self, value cells.List<sit.WidgetRef>) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.docBubbles = value.Clone() }) }
+
+    fn ViewSwitch(self) sinty.Switcher { cells.Read(self.cell, fn(data waveWindowData) sinty.Switcher { data.viewSwitch }) }
+
+    fn SetViewSwitch(self, value sinty.Switcher) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.viewSwitch = value }) }
+
+    fn Inspector(self) sinty.InspectorPanel { cells.Read(self.cell, fn(data waveWindowData) sinty.InspectorPanel { values.Must(data.inspector) }) }
+
+    fn SetInspector(self, value sinty.InspectorPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.inspector = .Some(value) }) }
+
+    fn InspectorRevealer(self) sit.Revealer { cells.Read(self.cell, fn(data waveWindowData) sit.Revealer { values.Must(data.inspectorRevealer) }) }
+
+    fn SetInspectorRevealer(self, value sit.Revealer) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.inspectorRevealer = .Some(value) }) }
+
+    fn RackPanel(self) RackPanel { cells.Read(self.cell, fn(data waveWindowData) RackPanel { data.rackPanel.Clone() }) }
+
+    fn SetRackPanel(self, value RackPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.rackPanel = value.Clone() }) }
+
+    fn MarkersPanel(self) MarkersPanel { cells.Read(self.cell, fn(data waveWindowData) MarkersPanel { data.markersPanel.Clone() }) }
+
+    fn SetMarkersPanel(self, value MarkersPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.markersPanel = value.Clone() }) }
+
+    fn HistoryPanel(self) HistoryPanel { cells.Read(self.cell, fn(data waveWindowData) HistoryPanel { data.historyPanel.Clone() }) }
+
+    fn SetHistoryPanel(self, value HistoryPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.historyPanel = value.Clone() }) }
+
+    fn LoudnessPanel(self) LoudnessPanel { cells.Read(self.cell, fn(data waveWindowData) LoudnessPanel { data.loudnessPanel.Clone() }) }
+
+    fn SetLoudnessPanel(self, value LoudnessPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.loudnessPanel = value.Clone() }) }
+
+    fn AnalysisPanel(self) AnalysisPanel { cells.Read(self.cell, fn(data waveWindowData) AnalysisPanel { data.analysisPanel.Clone() }) }
+
+    fn SetAnalysisPanel(self, value AnalysisPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.analysisPanel = value.Clone() }) }
+
+    fn InfoPanel(self) InfoPanel { cells.Read(self.cell, fn(data waveWindowData) InfoPanel { data.infoPanel.Clone() }) }
+
+    fn SetInfoPanel(self, value InfoPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.infoPanel = value.Clone() }) }
+
+    fn EssentialPanel(self) EssentialPanel { cells.Read(self.cell, fn(data waveWindowData) EssentialPanel { data.essentialPanel.Clone() }) }
+
+    fn SetEssentialPanel(self, value EssentialPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.essentialPanel = value.Clone() }) }
+
+    fn TranscriptPanel(self) TranscriptPanel { cells.Read(self.cell, fn(data waveWindowData) TranscriptPanel { data.transcriptPanel.Clone() }) }
+
+    fn SetTranscriptPanel(self, value TranscriptPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.transcriptPanel = value.Clone() }) }
+
+    fn PropertiesPanel(self) PropertiesPanel { cells.Read(self.cell, fn(data waveWindowData) PropertiesPanel { data.propertiesPanel.Clone() }) }
+
+    fn SetPropertiesPanel(self, value PropertiesPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.propertiesPanel = value.Clone() }) }
+
+    fn VideoPanel(self) VideoPanel { cells.Read(self.cell, fn(data waveWindowData) VideoPanel { data.videoPanel.Clone() }) }
+
+    fn SetVideoPanel(self, value VideoPanel) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.videoPanel = value.Clone() }) }
+
+    fn Clipboard(self) cells.List<wave.Segment> { cells.Read(self.cell, fn(data waveWindowData) cells.List<wave.Segment> { data.clipboard.Clone() }) }
+
+    fn SetClipboard(self, value cells.List<wave.Segment>) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.clipboard = value.Clone() }) }
+
+    fn ClipboardRate(self) i32 { cells.Read(self.cell, fn(data waveWindowData) i32 { data.clipboardRate }) }
+
+    fn SetClipboardRate(self, value i32) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.clipboardRate = value }) }
+
+    fn ClipboardChannels(self) i32 { cells.Read(self.cell, fn(data waveWindowData) i32 { data.clipboardChannels }) }
+
+    fn SetClipboardChannels(self, value i32) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.clipboardChannels = value }) }
+
+    fn ClipClipboard(self) cells.List<wave.Clip> { cells.Read(self.cell, fn(data waveWindowData) cells.List<wave.Clip> { data.clipClipboard.Clone() }) }
+
+    fn SetClipClipboard(self, value cells.List<wave.Clip>) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.clipClipboard = value.Clone() }) }
+
+    fn Ribbon(self) WaveRibbon { cells.Read(self.cell, fn(data waveWindowData) WaveRibbon { data.ribbon.Clone() }) }
+
+    fn SetRibbon(self, value WaveRibbon) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.ribbon = value.Clone() }) }
+
+    fn Busy(self) sit.ProgressBar { cells.Read(self.cell, fn(data waveWindowData) sit.ProgressBar { values.Must(data.busy) }) }
+
+    fn SetBusy(self, value sit.ProgressBar) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.busy = .Some(value) }) }
+
+    fn CloseConfirmed(self) bool { cells.Read(self.cell, fn(data waveWindowData) bool { data.closeConfirmed }) }
+
+    fn SetCloseConfirmed(self, value bool) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.closeConfirmed = value }) }
+
+    fn MeterTimer(self) u32 { cells.Read(self.cell, fn(data waveWindowData) u32 { data.meterTimer }) }
+
+    fn SetMeterTimer(self, value u32) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.meterTimer = value }) }
+
+    fn Automation(self) wave.AutomationRecorder { cells.Read(self.cell, fn(data waveWindowData) wave.AutomationRecorder { data.automation.Clone() }) }
+
+    fn SetAutomation(self, value wave.AutomationRecorder) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.automation = value.Clone() }) }
+
+    fn RecordingSession(self) bool { cells.Read(self.cell, fn(data waveWindowData) bool { data.recordingSession }) }
+
+    fn SetRecordingSession(self, value bool) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.recordingSession = value }) }
+
+    fn RecordStart(self) i64 { cells.Read(self.cell, fn(data waveWindowData) i64 { data.recordStart }) }
+
+    fn SetRecordStart(self, value i64) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.recordStart = value }) }
+
+    fn EditingClip(self) wave.Clip { cells.Read(self.cell, fn(data waveWindowData) wave.Clip { data.editingClip.Clone() }) }
+
+    fn SetEditingClip(self, value wave.Clip) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.editingClip = value.Clone() }) }
+
+    fn Doc(self) wave.Document { cells.Read(self.cell, fn(data waveWindowData) wave.Document { data.doc.Clone() }) }
+
+    fn SetDoc(self, value wave.Document) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.doc = value.Clone() }) }
+
+    fn Session(self) wave.Session { cells.Read(self.cell, fn(data waveWindowData) wave.Session { data.session.Clone() }) }
+
+    fn SetSession(self, value wave.Session) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.session = value.Clone() }) }
+
+    fn ViewName(self) String { cells.Read(self.cell, fn(data waveWindowData) String { strings.Copy(data.viewName) }) }
+
+    fn SetViewName(self, value String) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.viewName = strings.Copy(value) }) }
+
+    fn IsEmpty(self) bool {
+        return self.Doc().IsNull() && self.Session().IsNull()
+    }
+
+    fn PrepareMove(self) Result<bool, values.Fault> {
+        if self.Recorder().Recording() {
+            return .Err(unported("window:93", "new Singularity.Migration.MigrationError (Singularity.Migration.MigrationError.UNSUPPORTED)"))
+        }
+        .Ok(true)
+    }
+
+    fn SaveMigration(self) appcore.Variant {
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        const sources = cells.Handles<wave.PcmSource>()
+        d.InsertValue("view", appcore.VariantString(self.ViewName()))
+        d.InsertValue("panel", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(self.CurrentPanel()), appcore.VariantBoolean(self.GetPanelVisible())])))
+        if !self.Session().IsNull() {
+            const current = wave.SessionText(self.Session())
+            const pool = wave.Pool(self.Session())
+            const media = appcore.NewVariantBuilder("a(ssi)")
+            const table = pool.ById()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                var index = sources.IndexOf(entry)
+                if index < 0 {
+                    sources.Add(entry.Clone())
+                    index = sources.Size() - 1
+                }
+                const p = cells.Or(pool.Paths().Get(key), "")
+                media.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(key), appcore.VariantString(WaveWindowPortable(p) if p != "" else ""), appcore.VariantInt32(index)])))
+            }
+            d.InsertValue("session", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt32(self.Session().Rate()), appcore.VariantInt32(self.Session().Channels()), appcore.VariantString(current), media.End(), appcore.VariantStrv(self.Session().History().Copy()), appcore.VariantStrv(self.Session().HistoryLabels().Copy()), appcore.VariantInt32(self.Session().HistoryIndex()), appcore.VariantString(WaveWindowPortable(self.Session().Path()) if self.Session().Path() != "" else ""), appcore.VariantBoolean(self.Session().Modified())])))
+            var a i64 = 0
+            var b i64 = 0
+            discard self.SessionPage().TimeSelection(&a, &b)
+            const track = self.Session().Tracks().IndexOf(self.SessionPage().SelectedTrack()) if !self.SessionPage().SelectedTrack().IsNull() else -1
+            d.InsertValue("timeline", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantDouble(self.SessionPage().Fpp()), appcore.VariantInt64(self.SessionPage().Scroll()), appcore.VariantInt64(self.SessionPage().Cursor()), appcore.VariantInt64(a), appcore.VariantInt64(b), self.ClipIndex(self.SessionPage().SelectedClip(), track), self.ClipIndex(self.EditingClip(), -1)])))
+        }
+        if !self.Doc().IsNull() {
+            d.InsertValue("document", self.Doc().SaveEdits(sources))
+            d.InsertValue("path", appcore.VariantString(WaveWindowPortable(self.Doc().Path()) if self.Doc().Path() != "" else ""))
+            d.InsertValue("wave", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantDouble(self.Wave().Fpp()), appcore.VariantInt64(self.Wave().Scroll()), appcore.VariantBoolean(self.Wave().Fitted()), appcore.VariantInt64(self.Wave().SelA()), appcore.VariantInt64(self.Wave().SelB()), appcore.VariantInt64(self.Wave().Cursor()), appcore.VariantInt32(self.Wave().Mode().Value()), appcore.VariantInt32(self.Wave().Tool().Value())])))
+        }
+        const table = appcore.NewVariantBuilder("a(siib)")
+        for s in sources.Items() {
+            self.App().Carry(s)
+            table.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(WaveWindowPortable(s.Path())), appcore.VariantInt32(s.Rate), appcore.VariantInt32(s.Channels), appcore.VariantBoolean(s.Temporary())])))
+        }
+        d.InsertValue("sources", table.End())
+        return d.End()
+    }
+
+    fn ClipIndex(self, c wave.Clip, track i32) appcore.Variant {
+        if !c.IsNull() && !self.Session().IsNull() {
+            var t = 0
+            while t < self.Session().Tracks().Size() {
+                const i = self.Session().Tracks().At(t).Clips().IndexOf(c)
+                if i >= 0 return appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt32(t), appcore.VariantInt32(i)]))
+                t += 1
+            }
+        }
+        return appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt32(track), appcore.VariantInt32(-1)]))
+    }
+
+    fn ClipAt(self, index appcore.Variant) wave.Clip {
+        var t = 0
+        var i = 0
+        t = index.GetChildValue(0).GetInt32()
+        i = index.GetChildValue(1).GetInt32()
+        if self.Session().IsNull() || t < 0 || t >= self.Session().Tracks().Size() || i < 0 || i >= self.Session().Tracks().At(t).Clips().Size() return wave.NoClip()
+        return self.Session().Tracks().At(t).Clips().At(i)
+    }
+
+    fn MigrationFiles(self) cells.List<String> {
+        var files = cells.Texts()
+        if !self.Doc().IsNull() && self.Doc().Path() != "" {
+            files.Add(WaveWindowPortable(self.Doc().Path()))
+        }
+        if !self.Session().IsNull() {
+            if self.Session().Path() != "" {
+                files.Add(WaveWindowPortable(self.Session().Path()))
+            }
+            const pool = wave.Pool(self.Session())
+            for p in pool.Paths().Values().Items() {
+                if p != "" && values.FileExists(p) {
+                    files.Add(WaveWindowPortable(p))
+                }
+            }
+            for s in pool.ById().Values().Items() {
+                files.Add(WaveWindowPortable(s.Path()))
+            }
+        }
+        if !self.Doc().IsNull() {
+            const seen = cells.TextSet()
+            for snap in self.Doc().History().Items() {
+                for seg in snap.Segments.Items() {
+                    if !seg.Source.IsNull() && seen.Add(seg.Source.Path()) {
+                        files.Add(WaveWindowPortable(seg.Source.Path()))
+                    }
+                }
+            }
+            for seg in self.Doc().GetSegments().Items() {
+                if !seg.Source.IsNull() && seen.Add(seg.Source.Path()) {
+                    files.Add(WaveWindowPortable(seg.Source.Path()))
+                }
+            }
+        }
+        return files.Copy()
+    }
+
+    fn RestoreMigration(self, data appcore.Variant) Result<bool, values.Fault> {
+        const d = appcore.NewVariantDict(data)
+        const sources = cells.Handles<wave.PcmSource>()
+        const table = d.LookupValue("sources", "a(siib)")
+        if !table.IsNull() {
+            const it = appcore.NewVariantIter(table)
+            var path Option<String> = .None
+            var rate = 0
+            var channels = 0
+            var temporary = false
+            while true {
+                const entry = it.NextValue()
+                if !entry.IsNull() {
+                    path = .Some(entry.GetChildValue(0).GetString())
+                    rate = entry.GetChildValue(1).GetInt32()
+                    channels = entry.GetChildValue(2).GetInt32()
+                    temporary = entry.GetChildValue(3).GetBoolean()
+                }
+                if !(!entry.IsNull()) break
+                const got = self.App().ReopenSource(WaveWindowLocal(cells.OrEmpty(path)), rate, channels, temporary) else fault { return .Err(fault) }
+                sources.Add(got.Clone())
+            }
+        }
+        const stateValue = d.LookupValue("session", "(iissa(ssi)asasisb)")
+        if !stateValue.IsNull() {
+            var rate = 0
+            var channels = 0
+            var index = 0
+            var current Option<String> = .None
+            var path Option<String> = .None
+            var media = appcore.NoVariant()
+            var states = appcore.NoVariant()
+            var labels = appcore.NoVariant()
+            var modified = false
+            rate = stateValue.GetChildValue(0).GetInt32()
+            channels = stateValue.GetChildValue(1).GetInt32()
+            current = .Some(stateValue.GetChildValue(2).GetString())
+            media = stateValue.GetChildValue(3).Clone()
+            states = stateValue.GetChildValue(4).Clone()
+            labels = stateValue.GetChildValue(5).Clone()
+            index = stateValue.GetChildValue(6).GetInt32()
+            path = .Some(stateValue.GetChildValue(7).GetString())
+            modified = stateValue.GetChildValue(8).GetBoolean()
+            const s = wave.NewSession(rate, channels)
+            const pool = wave.Pool(s)
+            const it = appcore.NewVariantIter(media)
+            var id Option<String> = .None
+            var file Option<String> = .None
+            var source = 0
+            while true {
+                const entry = it.NextValue()
+                if !entry.IsNull() {
+                    id = .Some(entry.GetChildValue(0).GetString())
+                    file = .Some(entry.GetChildValue(1).GetString())
+                    source = entry.GetChildValue(2).GetInt32()
+                }
+                if !(!entry.IsNull()) break
+                if source < 0 || source >= sources.Size() continue
+                pool.ById().Set(cells.OrEmpty(id), sources.At(source))
+                pool.Paths().Set(cells.OrEmpty(id), WaveWindowLocal(cells.OrEmpty(file)) if !cells.IsText(file, "") else "")
+            }
+            wave.RestoreInto(s, cells.OrEmpty(current))
+            s.RestoreHistory(states.GetStrv(), labels.GetStrv(), index)
+            s.SetPath(WaveWindowLocal(cells.OrEmpty(path)) if !cells.IsText(path, "") else "")
+            self.BindSession(s)
+            s.SetModified(modified)
+        }
+        const edits = d.LookupValue("document", "(sa(ixx)a(sa(ixx)as)ibbs)")
+        if !edits.IsNull() {
+            const got = wave.LoadEdits(edits, sources) else fault { return .Err(FaultFrom(fault)) }
+            const restored = got.Clone()
+            const found = d.LookupValue("path", "s")
+            const path = (found.Clone() if !found.IsNull() else appcore.VariantString("")).GetString()
+            restored.SetPath(WaveWindowLocal(path) if path != "" else "")
+            self.SetDocument(restored)
+        }
+        const timeline = d.LookupValue("timeline", "(dxxxx(ii)(ii))")
+        if !timeline.IsNull() {
+            self.SetEditingClip(self.ClipAt(timeline.GetChildValue(6)) if !self.Doc().IsNull() else wave.NoClip())
+        }
+        const found = d.LookupValue("view", "s")
+        const wanted = (found.Clone() if !found.IsNull() else appcore.VariantString("welcome")).GetString()
+        if wanted != "welcome" && wanted != self.ViewName() {
+            self.ShowView(wanted)
+        }
+        const panel = d.LookupValue("panel", "(sb)")
+        if !panel.IsNull() && self.ViewName() != "welcome" {
+            var id Option<String> = .None
+            var visible = false
+            id = .Some(panel.GetChildValue(0).GetString())
+            visible = panel.GetChildValue(1).GetBoolean()
+            if !cells.IsText(id, "") {
+                self.ShowPanel(cells.OrEmpty(id))
+            }
+            self.SetPanelVisible(visible)
+        }
+        const waiting = fibers.Current()
+        const resume2 = NewSourceFunc(fn() bool capture($waiting) {
+            waiting.Resume()
+            false
+        })
+        const resume = resume2.Clone()
+        discard sit.AddIdle(200, fn() bool capture($resume) { resume.Call() })
+        fibers.Pause()
+        const viewValue = d.LookupValue("wave", "(dxbxxxii)")
+        if !viewValue.IsNull() && !self.Doc().IsNull() {
+            var fpp = 0.0
+            var scroll i64 = 0
+            var a i64 = 0
+            var b i64 = 0
+            var cursor i64 = 0
+            var fit = false
+            var mode = 0
+            var tool = 0
+            fpp = viewValue.GetChildValue(0).GetDouble()
+            scroll = viewValue.GetChildValue(1).GetInt64()
+            fit = viewValue.GetChildValue(2).GetBoolean()
+            a = viewValue.GetChildValue(3).GetInt64()
+            b = viewValue.GetChildValue(4).GetInt64()
+            cursor = viewValue.GetChildValue(5).GetInt64()
+            mode = viewValue.GetChildValue(6).GetInt32()
+            tool = viewValue.GetChildValue(7).GetInt32()
+            self.Wave().SetView(fpp, scroll, fit)
+            self.Wave().SetSelection(a, b)
+            self.Wave().SetCursor(cursor)
+            self.Wave().SetMode(ViewModeOf(mode))
+            self.Wave().SetTool(SpectralToolOf(tool))
+            self.Wave().base().QueueDraw()
+        }
+        if !timeline.IsNull() && !self.Session().IsNull() {
+            self.SessionPage().SetFpp(timeline.GetChildValue(0).GetDouble())
+            self.SessionPage().SetScroll(timeline.GetChildValue(1).GetInt64())
+            self.SessionPage().SetCursor(timeline.GetChildValue(2).GetInt64())
+            self.SessionPage().SetTimeSelection(timeline.GetChildValue(3).GetInt64(), timeline.GetChildValue(4).GetInt64())
+            var t = 0
+            var i = 0
+            t = timeline.GetChildValue(5).GetChildValue(0).GetInt32()
+            i = timeline.GetChildValue(5).GetChildValue(1).GetInt32()
+            if t >= 0 && t < self.Session().Tracks().Size() {
+                self.SessionPage().SelectTrack(self.Session().Tracks().At(t))
+            }
+            self.SessionPage().SelectClip(self.ClipAt(timeline.GetChildValue(5)))
+        }
+        self.UpdateTitle()
+        self.UpdateStatus()
+        .Ok(true)
+    }
+
+    fn BuildWelcome(self) sit.WidgetRef {
+        const wp = sinty.NewWelcomePage("", "", "")
+        unported("window:272", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        wp.SetTitle(i18n.Tr("Wave"))
+        wp.SetSubtitle(i18n.Tr("Record, edit, restore and mix audio"))
+        const owner = self.Clone()
+        wp.AddAction("document-new", i18n.Tr("New Multitrack Session"), i18n.Tr("Tracks, clips, crossfades, buses, automation and a mixer"), fn() void capture($owner) {
+            owner.NewSession("session")
+        })
+        const owner2 = self.Clone()
+        wp.AddAction("audio-input-microphone", i18n.Tr("New Podcast"), i18n.Tr("Host and guest voices, music with automatic ducking, loudness for podcast apps"), fn() void capture($owner2) {
+            owner2.NewSession("podcast")
+        })
+        const owner3 = self.Clone()
+        wp.AddAction("media-record", i18n.Tr("Record Audio"), i18n.Tr("Record a new file from any input and edit it in the waveform editor"), fn() void capture($owner3) {
+            owner3.RecordNewFile()
+        })
+        const owner4 = self.Clone()
+        wp.AddAction("folder-open", i18n.Tr("Open"), i18n.Tr("WAV, BWF, FLAC, MP3, Ogg, Opus, AIFF, M4A, video files, Wave and Audition sessions"), fn() void capture($owner4) {
+            owner4.ChooseOpen()
+        })
+        self.SetRecentList(sinty.NewPreferencesGroup(i18n.Tr("Recent")))
+        sinty.ApplyTitlebarInset(self.RecentList().AsWidget())
+        wp.SetExtraWidget(self.RecentList().AsWidget())
+        return wp.AsWidget()
+    }
+
+    fn FillRecent(self) void {
+        self.RecentList().Clear()
+        const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
+        const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
+        const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value })
+        for at in range(0, found.Len()) {
+            const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
+            each.Add(taken)
+        }
+        for info in each.Items() {
+            if !info.Exists() continue
+            if unported("window:290", "call Sit.RecentInfo.has_application on #sit.RecentInfo") || strings.EndsWith(info.GetUri(), ".wave") {
+                items.Add(info)
+            }
+        }
+        items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
+            unported("window:292", "call Sit.RecentInfo.get_modified on Sit.RecentInfo").Compare(unported("window:292", "call Sit.RecentInfo.get_modified on Sit.RecentInfo"))
+        })
+        var count = 0
+        for info2 in items.Items() {
+            const before = count
+            count += 1
+            if before >= 6 break
+            const file = platform.FileForUri(info2.GetUri())
+            const parent = file.GetParent()
+            var p = cells.Or(parent.GetPath(), "") if !parent.IsNull() else ""
+            const home = values.HomeDirectory()
+            if strings.StartsWith(p, home) {
+                p = "~" + cells.Substring(p, cells.Length(home), -1)
+            }
+            const row = sinty.NewActionRow(cells.OrEmpty(file.GetBasename()), p)
+            row.SetIconName("dev.sinty.wave" if strings.EndsWith(cells.OrEmpty(file.GetBasename()), ".wave") else "audio-x-generic")
+            const row2 = row
+            row2.Row.SetTooltipText(cells.OrEmpty(file.GetPath()))
+            const owner = self.Clone()
+            const file2 = file.Clone()
+            discard row2.OnActivated(fn() void capture($owner, $file2) {
+                owner.OpenFile(file2)
+            })
+            self.RecentList().AddRow(row2.AsWidget())
+        }
+        self.RecentList().Root.SetVisible(count > 0)
+    }
+
+    fn BuildWork(self) sit.WidgetRef {
+        const box = sit.NewBox(sit.Orientation.Vertical, 0)
+        self.SetWork(sit.NewStack())
+        self.Work().SetTransitionType(sit.StackTransitionType.Crossfade)
+        self.Work().SetVexpand(true)
+        const editor = sit.NewBox(sit.Orientation.Vertical, 6)
+        editor.SetMarginStart(10)
+        editor.SetMarginEnd(10)
+        editor.SetMarginTop(6)
+        self.SetWave(NewWaveformView())
+        self.Wave().SetSnapZero(self.App().Flag("snap-zero-crossings", true))
+        self.Wave().SetFftSize(numeric.ParseInt(self.App().Str("spectral-window", "2048")))
+        const sc = self.App().Str("spectral-scale", "log")
+        self.Wave().SetFreqScale(1 if sc == "linear" else (2 if sc == "mel" else 0))
+        self.SetOverview(NewOverviewBar(self.Wave()))
+        editor.Append(self.Overview().base())
+        editor.Append(self.Wave().base())
+        const owner = self.Clone()
+        discard self.Wave().OnSelectionChanged(fn() void capture($owner) {
+            owner.UpdateStatus()
+        })
+        const owner2 = self.Clone()
+        discard self.Wave().OnCursorMoved(fn(f i64) void capture($owner2) {
+            if owner2.Player().Playing() && owner2.Player().Current().Same(owner2.Doc().base) {
+                owner2.Player().Play(f)
+            }
+            owner2.UpdateStatus()
+        })
+        const owner3 = self.Clone()
+        discard self.Wave().OnFadeApplied(fn(fadeIn bool, frames i64, curve i32) void capture($owner3) {
+            const owner3 = owner3.Clone()
+            owner3.RunDoc(NewDocOp(fn() void capture($owner3, fadeIn, frames, curve) {
+                const done = wave.Fade(owner3.Doc(), 0 if fadeIn else owner3.Doc().Length() - frames, frames if fadeIn else owner3.Doc().Length(), fadeIn, curve) else fault { panic(fault.Message) }
+                discard done
+            }))
+        })
+        discard self.Work().AddNamed(editor, "waveform")
+        self.SetSessionPage(NewSessionPage(self))
+        discard self.Work().AddNamed(self.SessionPage().base(), "multitrack")
+        self.SetRibbon(NewWaveRibbon(self))
+        self.SessionPage().FillRibbon(self.Ribbon().Multitrack())
+        sinty.ApplyViewEdge(self.Ribbon().base().Root)
+        box.Append(self.Ribbon().base().Root)
+        box.Append(self.Work())
+        self.SetBusy(sit.NewProgressBar())
+        self.Busy().SetVisible(false)
+        self.Busy().AddCssClass("osd")
+        box.Append(self.Busy())
+        self.SetTransport(NewTransportBar())
+        const owner4 = self.Clone()
+        discard self.Transport().OnPlayClicked(fn() void capture($owner4) {
+            owner4.TogglePlay()
+        })
+        const owner5 = self.Clone()
+        discard self.Transport().OnStopClicked(fn() void capture($owner5) {
+            owner5.StopAll()
+        })
+        const owner6 = self.Clone()
+        discard self.Transport().OnStartClicked(fn() void capture($owner6) {
+            owner6.MoveTo(0)
+        })
+        const owner7 = self.Clone()
+        discard self.Transport().OnEndClicked(fn() void capture($owner7) {
+            owner7.MoveTo(owner7.CurrentLength())
+        })
+        const owner8 = self.Clone()
+        discard self.Transport().RecordButton().OnToggled(fn() void capture($owner8) {
+            if owner8.Transport().RecordButton().GetActive() && !owner8.Recorder().Recording() {
+                owner8.StartRecording()
+            } else {
+                if !owner8.Transport().RecordButton().GetActive() && owner8.Recorder().Recording() {
+                    owner8.StopRecording()
+                }
+            }
+        })
+        const owner9 = self.Clone()
+        discard self.Transport().LoopButton().OnToggled(fn() void capture($owner9) {
+            owner9.Player().SetLooping(owner9.Transport().LoopButton().GetActive())
+        })
+        const owner10 = self.Clone()
+        discard self.Transport().MetronomeButton().OnToggled(fn() void capture($owner10) {
+            if !owner10.Session().IsNull() {
+                owner10.Session().SetMetronome(owner10.Transport().MetronomeButton().GetActive())
+                owner10.SessionPage().QueueDrawAll()
+            }
+        })
+        box.Append(self.Transport().base())
+        box.SetHexpand(true)
+        const mainValue = sit.NewBox(sit.Orientation.Horizontal, 0)
+        mainValue.Append(box)
+        mainValue.Append(self.BuildInspector())
+        return mainValue.AsWidget()
+    }
+
+    fn BuildInspector(self) sit.WidgetRef {
+        self.SetInspector(unported("window:371", "NewInspectorPanel wants width i32, insetHeader bool"))
+        self.Inspector().SetScrollPages(true)
+        self.SetRackPanel(NewRackPanel())
+        const owner = self.Clone()
+        discard self.RackPanel().OnApplyRequested(fn() void capture($owner) {
+            owner.Process("rack")
+        })
+        const owner2 = self.Clone()
+        discard self.RackPanel().OnParamTouched(fn(value1 wave.Effect, value2 wave.EffectParam, value3 bool) void capture($owner2) { discard owner2.OnParamTouched(value1, value2, value3) })
+        self.Inspector().AddPage("effects", i18n.Tr("Effects"), "wave-effects-symbolic", self.RackPanel().base(), true)
+        self.SetPropertiesPanel(NewPropertiesPanel(self))
+        self.Inspector().AddPage("properties", i18n.Tr("Clip"), "document-properties-symbolic", self.PropertiesPanel().base(), true)
+        self.SetLoudnessPanel(NewLoudnessPanel(self))
+        self.Inspector().AddPage("loudness", i18n.Tr("Loudness"), "wave-loudness-symbolic", self.LoudnessPanel().base(), true)
+        self.SetMarkersPanel(NewMarkersPanel(self))
+        self.Inspector().AddPage("markers", i18n.Tr("Markers"), "bookmark-new-symbolic", self.MarkersPanel().base(), true)
+        self.SetEssentialPanel(NewEssentialPanel(self))
+        self.Inspector().AddPage("sound", i18n.Tr("Essential Sound"), "audio-speakers-symbolic", self.EssentialPanel().base(), false)
+        self.SetAnalysisPanel(NewAnalysisPanel(self))
+        self.Inspector().AddPage("analysis", i18n.Tr("Analysis"), "wave-spectrum-symbolic", self.AnalysisPanel().base(), false)
+        self.SetTranscriptPanel(NewTranscriptPanel(self))
+        self.Inspector().AddPage("transcript", i18n.Tr("Transcript"), "wave-transcript-symbolic", self.TranscriptPanel().base(), false)
+        self.SetVideoPanel(NewVideoPanel(self))
+        self.Inspector().AddPage("video", i18n.Tr("Video Reference"), "video-x-generic-symbolic", self.VideoPanel().base(), false)
+        self.SetInfoPanel(NewInfoPanel(self))
+        self.Inspector().AddPage("info", i18n.Tr("Metadata"), "dialog-information-symbolic", self.InfoPanel().base(), false)
+        self.SetHistoryPanel(NewHistoryPanel(self))
+        self.Inspector().AddPage("history", i18n.Tr("History"), "document-open-recent-symbolic", self.HistoryPanel().base(), false)
+        const owner3 = self.Clone()
+        discard self.Inspector().OnPageChosen(fn(name String) void capture($owner3) {
+            owner3.ShowPanel(name)
+        })
+        self.SetInspectorRevealer(sit.NewRevealer())
+        self.InspectorRevealer().SetHexpand(false)
+        self.InspectorRevealer().SetTransitionType(sit.RevealerTransitionType.SlideLeft)
+        self.InspectorRevealer().SetTransitionDuration(200)
+        self.InspectorRevealer().SetChild(self.Inspector().Widget)
+        self.InspectorRevealer().SetRevealChild(false)
+        self.Inspector().SetPage("effects")
+        return self.InspectorRevealer().AsWidget()
+    }
+
+    fn ShowPanel(self, id String) void {
+        self.Inspector().SetPage(id)
+        self.RefreshPanel(id)
+    }
+
+    fn CurrentPanel(self) String {
+        const found = self.Inspector().Page()
+        return strings.Copy(found) if !false else ""
+    }
+
+    fn SetPanelVisible(self, visible bool) void {
+        self.InspectorRevealer().SetRevealChild(visible)
+        if visible {
+            self.RefreshPanel(self.CurrentPanel())
+        }
+    }
+
+    fn GetPanelVisible(self) bool {
+        return self.InspectorRevealer().GetRevealChild()
+    }
+
+    fn RefreshPanel(self, id String) void {
+        if id == "markers" {
+            self.MarkersPanel().Refresh()
+        }
+        if id == "history" {
+            self.HistoryPanel().Refresh()
+        }
+        if id == "info" {
+            self.InfoPanel().Refresh()
+        }
+        if id == "properties" {
+            self.PropertiesPanel().Refresh()
+        }
+        if id == "sound" {
+            self.EssentialPanel().Refresh()
+        }
+        if id == "transcript" {
+            self.TranscriptPanel().Refresh()
+        }
+        if id == "video" {
+            self.VideoPanel().Refresh()
+        }
+        if id == "effects" {
+            self.BindRack()
+        }
+    }
+
+    fn BindRack(self) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.RackPanel().Bind(self.Doc().Rack, i18n.Tr("Effects Rack"), true)
+        } else {
+            if !self.Session().IsNull() {
+                const clip = self.SessionPage().SelectedClip()
+                const track = self.SessionPage().SelectedTrack()
+                if !clip.IsNull() {
+                    self.RackPanel().Bind(clip.Rack, i18n.Fill1(i18n.Tr("Clip: %s"), clip.Name()), false)
+                } else {
+                    if !track.IsNull() {
+                        self.RackPanel().Bind(track.Rack, i18n.Fill1(i18n.Tr("Track: %s"), track.Name()), false)
+                    } else {
+                        self.RackPanel().Bind(self.Session().Master.Rack, i18n.Tr("Master"), false)
+                    }
+                }
+            } else {
+                self.RackPanel().Bind(wave.NoEffectRack(), i18n.Tr("Effects Rack"), false)
+            }
+        }
+    }
+
+    fn Track(self, b sit.Button) sit.Button {
+        self.DocBubbles().Add(b.AsWidget())
+        return b
+    }
+
+    fn Run(self, actionValue String, param appcore.Variant) void {
+        values.Must(self.base().Window.AsApplicationWindow()).ActivateAction(actionValue, appcore.PlainVariant(param))
+    }
+
+    fn BuildBubbles(self) void {
+        const owner = self.Clone()
+        discard self.Track(self.base().AddBubbleIcon("go-previous-symbolic", i18n.Tr("Close (Ctrl+W)"), fn() void capture($owner) {
+            owner.Run("close-document", appcore.NoVariant())
+        }))
+        self.SetViewSwitch(unported("window:463", "new Singularity.Widgets.BubbleSwitcher (Singularity.Widgets.BubbleSwitcher)"))
+        self.ViewSwitch().AddOption("waveform", i18n.Tr("Waveform"))
+        self.ViewSwitch().AddOption("multitrack", i18n.Tr("Multitrack"))
+        self.ViewSwitch().AddOption("mixer", i18n.Tr("Mixer"))
+        const owner2 = self.Clone()
+        discard self.ViewSwitch().OnSelected(fn(n String) void capture($owner2) {
+            owner2.ShowView(n)
+        })
+        self.base().AddBubbleWidget(self.ViewSwitch().Root)
+        self.DocBubbles().Add(self.ViewSwitch().AsWidget())
+        self.Ribbon().base().Attach(self.Clone())
+        self.DocBubbles().Add(self.Ribbon().base().Tabs().AsWidget())
+        const holder = sit.NewBox(sit.Orientation.Horizontal, 0)
+        const m = sinty.NewContextMenu(holder)
+        m.Popover.Unparent()
+        const owner3 = self.Clone()
+        m.AddItem(i18n.Tr("Save"), "document-save-symbolic", fn() void capture($owner3) {
+            owner3.Run("save", appcore.NoVariant())
+        })
+        const owner4 = self.Clone()
+        m.AddItem(i18n.Tr("Save As…"), "document-save-as-symbolic", fn() void capture($owner4) {
+            owner4.Run("save-as", appcore.NoVariant())
+        })
+        const owner5 = self.Clone()
+        m.AddItem(i18n.Tr("Save to Online Account…"), "folder-remote-symbolic", fn() void capture($owner5) {
+            owner5.Run("save-online", appcore.NoVariant())
+        })
+        m.AddSeparator()
+        const owner6 = self.Clone()
+        m.AddItem(i18n.Tr("Export Audio…"), "document-send-symbolic", fn() void capture($owner6) {
+            owner6.Run("export", appcore.NoVariant())
+        })
+        const sessionRows = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+        const owner7 = self.Clone()
+        m.AddItem(i18n.Tr("Export Stems…"), "document-send-symbolic", fn() void capture($owner7) {
+            owner7.Run("export-stems", appcore.NoVariant())
+        })
+        sessionRows.Add(values.Must(values.Must(m.Popover.GetChild()).GetLastChild()))
+        const owner8 = self.Clone()
+        m.AddItem(i18n.Tr("Export Timeline (OpenTimelineIO)…"), "document-send-symbolic", fn() void capture($owner8) {
+            owner8.Run("export-otio", appcore.NoVariant())
+        })
+        sessionRows.Add(values.Must(values.Must(m.Popover.GetChild()).GetLastChild()))
+        const owner9 = self.Clone()
+        m.AddItem(i18n.Tr("Send Back to Montage"), "mail-send-symbolic", fn() void capture($owner9) {
+            owner9.Run("return-montage", appcore.NoVariant())
+        })
+        const montageRow = values.Must(m.Popover.GetChild()).GetLastChild()
+        const owner10 = self.Clone()
+        m.AddItem(i18n.Tr("Export Transcript as Subtitles…"), "text-x-generic-symbolic", fn() void capture($owner10) {
+            owner10.TranscriptPanel().ExportSrt()
+        })
+        m.AddSeparator()
+        const owner11 = self.Clone()
+        m.AddItem(i18n.Tr("Print…"), "document-print-symbolic", fn() void capture($owner11) {
+            owner11.Run("print", appcore.NoVariant())
+        })
+        unported("window:490", "signal Sit.Widget.show")
+        const save = self.base().AddBubbleMenu("document-save-symbolic", i18n.Tr("Save and Export"), m)
+        discard self.Track(save)
+        const owner12 = self.Clone()
+        discard self.Track(self.base().AddBubbleIcon("sidebar-show-right-symbolic", i18n.Tr("Inspector (F9)"), fn() void capture($owner12) {
+            owner12.SetPanelVisible(!owner12.GetPanelVisible())
+        }))
+    }
+
+    fn InstallActions(self) void {
+        const names = cells.TextsOf(["save", "save-as", "save-online", "open-online", "export", "export-stems", "export-otio", "return-montage", "print", "close-document", "undo", "redo", "cut", "copy", "paste", "delete", "silence", "crop", "split", "select-all", "marker", "split-markers", "zoom-in", "zoom-out", "zoom-fit", "toggle-sidebar", "mode-spectral", "play", "record", "loop", "metronome", "monitor", "import", "new-file", "fullscreen"])
+        for n in names.Items() {
+            const a = sit.NewSimpleAction(n, .None)
+            const name = strings.Copy(n)
+            const owner = self.Clone()
+            const name2 = strings.Copy(name)
+            const chosen = fn(parameter appcore.Variant) void capture($owner, $name2) {
+                owner.OnAction(name2)
+            }
+            discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+            values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
+        }
+        const proc = sit.NewSimpleAction("process", .Some("s"))
+        const owner = self.Clone()
+        const chosen = fn(v appcore.Variant) void capture($owner) {
+            owner.Process(v.GetString())
+        }
+        discard proc.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(proc)
+        const viewValue = sit.NewSimpleAction("view", .Some("s"))
+        const owner2 = self.Clone()
+        const chosen2 = fn(v appcore.Variant) void capture($owner2) {
+            owner2.ShowView(v.GetString())
+        }
+        discard viewValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(viewValue)
+    }
+
+    fn OnAction(self, name String) void {
+        if name == "save" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.Save(false)
+            })
+        }
+        if name == "save-as" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.Save(true)
+            })
+        }
+        if name == "save-online" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.SaveOnline()
+            })
+        }
+        if name == "open-online" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.OpenOnline()
+            })
+        }
+        if name == "export" {
+            self.OpenExport()
+        }
+        if name == "export-stems" {
+            self.ExportStems()
+        }
+        if name == "export-otio" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.ExportOtio()
+            })
+        }
+        if name == "return-montage" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.ReturnMontage()
+            })
+        }
+        if name == "print" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.PrintDocument()
+            })
+        }
+        if name == "close-document" {
+            self.CloseDocument()
+        }
+        if name == "undo" {
+            self.Undo()
+        }
+        if name == "redo" {
+            self.Redo()
+        }
+        if name == "cut" {
+            self.Cut()
+        }
+        if name == "copy" {
+            self.Copy()
+        }
+        if name == "paste" {
+            self.Paste()
+        }
+        if name == "delete" {
+            self.DeleteSelection()
+        }
+        if name == "silence" {
+            self.Process("silence")
+        }
+        if name == "crop" {
+            self.Process("crop")
+        }
+        if name == "split" {
+            self.SessionPage().SplitAtPlayhead()
+        }
+        if name == "select-all" {
+            self.SelectAll()
+        }
+        if name == "marker" {
+            self.AddMarker()
+        }
+        if name == "split-markers" {
+            self.SplitAtMarkers()
+        }
+        if name == "zoom-in" {
+            self.ZoomIn()
+        }
+        if name == "zoom-out" {
+            self.ZoomOut()
+        }
+        if name == "zoom-fit" {
+            self.Wave().ZoomFit()
+            self.SessionPage().ZoomFit()
+        }
+        if name == "toggle-sidebar" {
+            self.SetPanelVisible(!self.GetPanelVisible())
+        }
+        if name == "fullscreen" {
+            if unported("window:549", "member Sit.Window.fullscreened of Singularity.Widgets.Window") {
+                self.base().Window.Unfullscreen()
+            } else {
+                self.base().Window.Fullscreen()
+            }
+        }
+        if name == "mode-spectral" {
+            self.Wave().SetMode(ViewMode.Split if self.Wave().Mode() == ViewMode.Waveform else ViewMode.Waveform)
+        }
+        if name == "play" {
+            self.TogglePlay()
+        }
+        if name == "record" {
+            self.Transport().RecordButton().SetActive(!self.Transport().RecordButton().GetActive())
+        }
+        if name == "loop" {
+            self.Transport().LoopButton().SetActive(!self.Transport().LoopButton().GetActive())
+        }
+        if name == "metronome" {
+            self.Transport().MetronomeButton().SetActive(!self.Transport().MetronomeButton().GetActive())
+        }
+        if name == "monitor" {
+            self.ToggleMonitor()
+        }
+        if name == "import" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.ChooseImport()
+            })
+        }
+        if name == "new-file" {
+            self.NewEmptyFile()
+        }
+    }
+
+    fn ShowView(self, n String) void {
+        var n2 = strings.Copy(n)
+        if n2 == "waveform" && self.Doc().IsNull() {
+            if !self.Session().IsNull() && !self.SessionPage().SelectedClip().IsNull() {
+                self.EditClipInWaveform(self.SessionPage().SelectedClip())
+                return
+            }
+            n2 = "multitrack"
+        }
+        if (n2 == "multitrack" || n2 == "mixer") && self.Session().IsNull() {
+            if self.Doc().IsNull() return
+            n2 = "waveform"
+        }
+        self.SetViewName(strings.Copy(n2))
+        self.StopAll()
+        if n2 == "waveform" {
+            self.Work().SetVisibleChildName("waveform")
+            self.Player().Open(self.Doc().base)
+            const owner = self.Clone()
+            self.Player().ApplyHook(wave.NewBlockHook(fn(value1 samples.Singles, value2 i32, value3 i64) void capture($owner) { owner.PreviewHook(value1, value2, value3) }))
+        } else {
+            self.Work().SetVisibleChildName("multitrack")
+            self.SessionPage().ShowMixer(n2 == "mixer")
+            self.Player().Open(self.Session().base)
+            self.Player().ApplyHook(wave.NoBlockHook())
+        }
+        self.ViewSwitch().SetActive(n2)
+        self.Ribbon().SyncView(n2, !self.Session().IsNull())
+        self.BindRack()
+        self.RefreshPanel(self.CurrentPanel())
+        self.UpdateTitle()
+        self.UpdateStatus()
+    }
+
+    fn PreviewHook(self, buf samples.Singles, frames i32, frame i64) void {
+        if !self.Doc().IsNull() && self.Doc().Rack.HasRealtime() {
+            self.Doc().Rack.Process(buf, frames)
+        }
+    }
+
+    fn ShowWelcome(self) void {
+        self.FillRecent()
+        self.SetViewName("welcome")
+        self.Content().SetVisibleChildName("welcome")
+        for b in self.DocBubbles().Items() {
+            b.SetVisible(false)
+        }
+        self.SetPanelVisible(false)
+        self.base().SetTitle(i18n.Tr("Wave"))
+        self.StopMeter()
+    }
+
+    fn ShowWork(self) void {
+        self.Content().SetVisibleChildName("work")
+        for b in self.DocBubbles().Items() {
+            b.SetVisible(true)
+        }
+        self.ViewSwitch().Root.SetVisible(true)
+        self.SetPanelVisible(true)
+        self.StartMeter()
+    }
+
+    fn StartMeter(self) void {
+        if self.MeterTimer() != 0 return
+        const owner = self.Clone()
+        self.SetMeterTimer(sit.AddTimeout(0, 50, fn() bool capture($owner) {
+            const m = owner.Player().Meter.Clone()
+            if !owner.Player().Playing() {
+                m.Decay()
+            }
+            if owner.Recorder().Recording() {
+                const lv = samples.SinglesOf([owner.Recorder().Level(), owner.Recorder().Level()])
+                owner.Transport().Meter().SetLevels(lv, 2)
+            } else {
+                owner.Transport().Meter().SetLevels(m.Peak(), m.Channels())
+            }
+            if owner.Player().Playing() {
+                if owner.CurrentPanel() == "loudness" {
+                    owner.LoudnessPanel().Gauge().Update(m.Momentary(), m.ShortTerm(), m.Integrated())
+                }
+                if owner.CurrentPanel() == "analysis" {
+                    owner.AnalysisPanel().Live(m)
+                }
+                owner.SessionPage().UpdateMeters()
+            }
+            return true
+        }))
+    }
+
+    fn StopMeter(self) void {
+        if self.MeterTimer() != 0 {
+            discard sit.RemoveSource(self.MeterTimer())
+        }
+        self.SetMeterTimer(0)
+    }
+
+    fn UpdateTitle(self) void {
+        var t Option<String> = .None
+        var modified = false
+        if !self.Doc().IsNull() && self.ViewName() == "waveform" {
+            t = .Some(self.Doc().Title())
+            modified = self.Doc().Modified()
+        } else {
+            if !self.Session().IsNull() {
+                t = .Some(self.Session().Title())
+                modified = self.Session().Modified()
+            } else {
+                self.base().SetTitle(i18n.Tr("Wave"))
+                return
+            }
+        }
+        self.base().SetTitle(("• " if modified else "") + cells.OrEmpty(t))
+        self.Ribbon().UndoItem().Button().SetSensitive(self.Doc().CanUndo() if !self.Doc().IsNull() && self.ViewName() == "waveform" else !self.Session().IsNull() && self.Session().CanUndo())
+        self.Ribbon().RedoItem().Button().SetSensitive(self.Doc().CanRedo() if !self.Doc().IsNull() && self.ViewName() == "waveform" else !self.Session().IsNull() && self.Session().CanRedo())
+    }
+
+    fn UpdateStatus(self) void {
+        const rate = self.CurrentRate()
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Transport().TimeLabel().SetLabel(wave.ClockTime(self.Player().Position() if self.Player().Playing() else self.Wave().Cursor(), rate))
+            if self.Wave().HasSelection() {
+                self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.Tr("Selection %s to %s, %s"), wave.FormatTime(self.Wave().SelA(), rate, true), wave.FormatTime(self.Wave().SelB(), rate, true), wave.FormatTime(self.Wave().SelB() - self.Wave().SelA(), rate, true)))
+            } else {
+                const layout = WaveWindowChannelLayout(self.Doc().Channels())
+                self.Transport().SelLabel().SetLabel(wave.FormatTime(self.Doc().Length(), rate, true) + ", " + format.I32(self.Doc().Rate()) + " Hz, " + layout)
+            }
+        } else {
+            if !self.Session().IsNull() {
+                self.Transport().TimeLabel().SetLabel(wave.ClockTime(self.Player().Position() if self.Player().Playing() else self.SessionPage().PlayheadFrame(), rate))
+                var a i64 = 0
+                var b i64 = 0
+                if self.SessionPage().TimeSelection(&a, &b) {
+                    self.Transport().SelLabel().SetLabel(i18n.Fill2(i18n.Tr("Range %s to %s"), wave.FormatTime(a, rate, true), wave.FormatTime(b, rate, true)))
+                } else {
+                    self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.Tr("%d tracks, %s, %.0f BPM"), format.I32(self.Session().Tracks().Size()), wave.FormatTime(self.Session().Length(), rate, true), values.Fixed(self.Session().Tempo(), 0)))
+                }
+            }
+        }
+        self.UpdateTitle()
+    }
+
+    fn OnTick(self, frame i64) void {
+        if self.ViewName() == "waveform" {
+            self.Wave().SetPlayhead(frame)
+            if frame > self.Wave().Scroll() + values.LongOfF64(f64.From(self.Wave().base().GetWidth()) * self.Wave().Fpp() * 0.95) {
+                self.Wave().ScrollTo(frame - values.LongOfF64(f64.From(self.Wave().base().GetWidth()) * self.Wave().Fpp() * 0.05))
+            }
+            self.Wave().base().QueueDraw()
+        } else {
+            self.SessionPage().ShowPlayhead(frame)
+            self.VideoPanel().Sync(frame)
+            self.TranscriptPanel().Highlight(frame)
+        }
+        if self.ViewName() == "waveform" {
+            self.TranscriptPanel().Highlight(frame)
+        }
+        self.Transport().TimeLabel().SetLabel(wave.ClockTime(frame, self.CurrentRate()))
+    }
+
+    fn CurrentRate(self) i32 {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() return self.Doc().Rate()
+        if !self.Session().IsNull() return self.Session().Rate()
+        return self.Doc().Rate() if !self.Doc().IsNull() else 48000
+    }
+
+    fn CurrentLength(self) i64 {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() return self.Doc().Length()
+        return self.Session().Length() if !self.Session().IsNull() else 0
+    }
+
+    fn CurrentMarkers(self) cells.List<wave.Marker> {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() return self.Doc().Markers()
+        return self.Session().Markers() if !self.Session().IsNull() else cells.NullList<wave.Marker>()
+    }
+
+    fn CurrentMetadata(self) wave.Metadata {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() return self.Doc().Metadata()
+        return self.Session().Metadata() if !self.Session().IsNull() else wave.NoMetadata()
+    }
+
+    fn FormatSummary(self) String {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            const layout = WaveWindowChannelLayout(self.Doc().Channels())
+            return format.I32(self.Doc().Rate()) + " Hz, " + layout + ", " + wave.FormatTime(self.Doc().Length(), self.Doc().Rate(), true)
+        }
+        if !self.Session().IsNull() {
+            return format.I32(self.Session().Rate()) + " Hz, " + (i18n.Tr("5.1 Surround") if self.Session().Channels() == 6 else i18n.Tr("Stereo"))
+        }
+        return ""
+    }
+
+    fn MarkModified(self) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().SetModified(true)
+        } else {
+            if !self.Session().IsNull() {
+                self.Session().SetModified(true)
+            }
+        }
+        self.UpdateTitle()
+    }
+
+    fn HistoryLabels(self, &labels cells.List<String>, &index i32) void {
+        var l = cells.Texts()
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            for s in self.Doc().History().Items() {
+                l.Add(strings.Copy(s.Label))
+            }
+            index = self.Doc().HistoryIndex()
+        } else {
+            if !self.Session().IsNull() {
+                for s in self.Session().HistoryLabels().Items() {
+                    l.Add(strings.Copy(s))
+                }
+                index = self.Session().HistoryIndex()
+            } else {
+                index = -1
+            }
+        }
+        labels = l.Copy()
+    }
+
+    fn RestoreHistory(self, i i32) void {
+        self.StopAll()
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().Restore(i)
+        } else {
+            if !self.Session().IsNull() {
+                self.Session().Restore(i)
+            }
+        }
+        self.AfterEdit()
+    }
+
+    fn AfterEdit(self) void {
+        self.UpdateTitle()
+        self.UpdateStatus()
+        if self.CurrentPanel() == "history" {
+            self.HistoryPanel().Refresh()
+        }
+        if self.CurrentPanel() == "markers" {
+            self.MarkersPanel().Refresh()
+        }
+        self.SessionPage().Refresh()
+        self.Wave().base().QueueDraw()
+    }
+
+    fn ChooseOpen(self) void {
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            const outcome = DialogsOpen(owner.base().Window, i18n.Tr("Open"), i18n.Tr("Audio files and sessions"), DialogsAudioSuffixes())
+            const f = outcome.Clone()
+            if !f.IsNull() {
+                owner.OpenFile(f)
+            }
+        })
+    }
+
+    fn OpenFile(self, file platform.File) void {
+        const path = file.GetPath()
+        if path.IsNone() return
+        const lower = values.Down(cells.OrEmpty(path))
+        if strings.EndsWith(lower, ".wave") {
+            const owner = self.Clone()
+            const path2 = cells.CopyOption(path)
+            fibers.Start(fn() void capture($owner, $path2) {
+                const path2 = cells.CopyOption(path2)
+                owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2) {
+                    const got = wave.SessionFileLoad(cells.OrEmpty(path2), wave.NoProgress()) else fault { panic(fault.Message) }
+                    got.Clone()
+                }), path2)
+            })
+        } else {
+            if strings.EndsWith(lower, ".sesx") {
+                const owner = self.Clone()
+                const path2 = cells.CopyOption(path)
+                fibers.Start(fn() void capture($owner, $path2) {
+                    const path2 = cells.CopyOption(path2)
+                    owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2) {
+                        const got = wave.ImportSesx(cells.OrEmpty(path2)) else fault { panic(fault.Message) }
+                        got.Clone()
+                    }), .None)
+                })
+            } else {
+                if strings.EndsWith(lower, ".otio") {
+                    const owner = self.Clone()
+                    const path2 = cells.CopyOption(path)
+                    fibers.Start(fn() void capture($owner, $path2) {
+                        const path2 = cells.CopyOption(path2)
+                        const owner = owner.Clone()
+                        owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2, $owner) {
+                            const got = wave.ImportOtio(cells.OrEmpty(path2), owner.App().RateSetting()) else fault { panic(fault.Message) }
+                            got.Clone()
+                        }), .None)
+                    })
+                } else {
+                    if strings.EndsWith(lower, ".montage") {
+                        self.OpenMontage(cells.OrEmpty(path))
+                    } else {
+                        if strings.EndsWith(lower, ".cue") {
+                            const audio = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+                            var result Option<String> = .None
+                            const outcome = wave.ReadCue(cells.OrEmpty(path), 48000, &result)
+                            audio.Set(cells.CopyOption(result))
+                            const marks = outcome.Clone()
+                            if !audio.Get().IsNone() {
+                                const owner = self.Clone()
+                                const audio2 = audio.Clone()
+                                const path2 = cells.CopyOption(path)
+                                fibers.Start(fn() void capture($owner, $audio2, $path2) {
+                                    owner.OpenAudio(cells.OrEmpty(audio2.Get()), path2)
+                                })
+                            }
+                        } else {
+                            const owner = self.Clone()
+                            const path2 = cells.CopyOption(path)
+                            fibers.Start(fn() void capture($owner, $path2) {
+                                owner.OpenAudio(cells.OrEmpty(path2), .None)
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        discard values.Must(sit.RecentManagerGetDefault()).AddFull(file.GetUri(), sit.RecentData { DisplayName = .None Description = .None MimeType = "application/x-wave-session" if strings.EndsWith(lower, ".wave") else "audio/x-wav" AppName = "Wave" AppExec = "singularity-wave %u" Groups = unported("", "no empty value for #collections.Vec<String>") IsPrivate = false })
+    }
+
+    fn OpenMontage(self, path String) void {
+        const owner = self.Clone()
+        const path2 = strings.Copy(path)
+        fibers.Start(fn() void capture($owner, $path2) {
+            const path2 = strings.Copy(path2)
+            const owner = owner.Clone()
+            owner.LoadSession(NewSessionLoader(fn() wave.Session capture($path2, $owner) {
+                const got = wave.ImportMontage(path2, owner.App().RateSetting()) else fault { panic(fault.Message) }
+                got.Clone()
+            }), .None)
+        })
+    }
+
+    fn LoadSession(self, loader SessionLoader, path Option<String>) void {
+        if !self.ConfirmReplace() return
+        self.ApplyBusy(true)
+        const s = values.NewVar<wave.Session>(wave.NoSession(), fn(value wave.Session) wave.Session { value.Clone() })
+        const err = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+        var failure Option<values.Fault> = .None
+        while true {
+            wave.Run(unported("window:807", "lambda for float[]"), sinty.Qos.User)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        self.ApplyBusy(false)
+        if !err.Get().IsNull() {
+            self.ShowError(i18n.Tr("Can't Open"), err.Get().Message)
+            return
+        }
+        self.BindSession(s.Get())
+    }
+
+    fn OpenAudio(self, path String, cue Option<String>) void {
+        self.ApplyBusy(true)
+        const dec = wave.NewDecoder()
+        const owner = self.Clone()
+        discard dec.OnProgress(fn(f f64) void capture($owner) {
+            owner.Busy().SetFraction(f)
+        })
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = dec.Decode(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const media = got.Clone()
+            if !cue.IsNone() {
+                var audio Option<String> = .None
+                media.Markers.Clear()
+                media.Markers.AddAll(wave.ReadCue(cells.OrEmpty(cue), media.Source.Rate, &audio))
+            }
+            self.ApplyBusy(false)
+            if !self.Session().IsNull() && self.ViewName() != "waveform" {
+                const found = self.SessionPage().SelectedTrack()
+                const t = found.Clone() if !found.IsNull() else self.Session().Tracks().At(0) if self.Session().Tracks().Size() > 0 else self.Session().AddTrack(i18n.Tr("Track 1"), wave.TrackKind.Audio, 0)
+                const c = self.Session().AddClip(t, media.Source, path, self.SessionPage().PlayheadFrame())
+                discard wave.Pool(self.Session()).IdFor(media.Source, path)
+                c.SetName(values.BaseName(path))
+                self.Session().Checkpoint(i18n.Tr("Import"))
+                self.AfterEdit()
+                return
+            }
+            self.SetDocument(wave.DocumentFromMedia(media))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ApplyBusy(false)
+                self.ShowError(i18n.Tr("Can't Open"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn ChooseImport(self) void {
+        const files = DialogsOpenMany(self.base().Window, i18n.Tr("Import Audio"))
+        if files.IsNone() return
+        var i u32 = 0
+        while i < values.Must(files).GetNItems() {
+            const f = unported("window:858", "cast from #sit.ModelItem? to GLib.File")
+            if !self.Session().IsNull() {
+                self.ImportIntoSession(cells.OrEmpty(f.GetPath()), self.SessionPage().PlayheadFrame())
+            } else {
+                self.OpenFile(f)
+            }
+            i = values.AddU32(i, 1)
+        }
+    }
+
+    fn ImportIntoSession(self, path String, at i64) void {
+        if self.Session().IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = wave.DecoderDecodeSync(path, wave.NewCancel(), wave.NoProgress()) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            const media = got.Clone()
+            var t = self.SessionPage().SelectedTrack()
+            if t.IsNull() || t.Kind() != wave.TrackKind.Audio {
+                for tr in self.Session().Tracks().Items() {
+                    if tr.Kind() == wave.TrackKind.Audio && tr.ClipAt(at).IsNull() {
+                        t = tr.Clone()
+                        break
+                    }
+                }
+            }
+            if t.IsNull() {
+                t = self.Session().AddTrack(values.BaseName(path), wave.TrackKind.Audio, 0)
+            }
+            if media.HasVideo && self.Session().VideoTrack().IsNull() {
+                const vt = self.Session().AddTrack(i18n.Tr("Video"), wave.TrackKind.Video, 0)
+                vt.AddVideo(wave.NewVideoSegment(platform.FileForPath(path).GetUri(), at, 0, media.Source.Frames * 1000 / i64.From(media.Source.Rate)))
+                self.Session().RemoveTrack(vt)
+                self.Session().InsertTrack(0, vt.Clone())
+            }
+            const c = self.Session().AddClip(t, media.Source, path, at)
+            discard wave.Pool(self.Session()).IdFor(media.Source, path)
+            c.SetName(values.BaseName(path))
+            self.Session().Checkpoint(i18n.Tr("Import"))
+            self.AfterEdit()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Import"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn ConfirmReplace(self) bool {
+        return true
+    }
+
+    fn SetDocument(self, d wave.Document) void {
+        self.StopAll()
+        self.SetDoc(d.Clone())
+        self.Doc().Rack.SetIsolatePlugins(self.App().Flag("isolate-plugins", true))
+        const owner = self.Clone()
+        discard self.Doc().OnChanged(fn() void capture($owner) {
+            owner.AfterEdit()
+        })
+        const owner2 = self.Clone()
+        discard self.Doc().OnMarkersChanged(fn() void capture($owner2) {
+            if owner2.CurrentPanel() == "markers" {
+                owner2.MarkersPanel().Refresh()
+            }
+        })
+        const owner3 = self.Clone()
+        discard self.Doc().Rack.OnPluginCrashed(fn(e wave.Effect, msg String) void capture($owner3) {
+            owner3.base().AddToast(sinty.NewToast(i18n.Fill2(i18n.Tr("%s: %s"), e.Title(), msg)))
+        })
+        self.Wave().SetDocument(self.Doc())
+        self.ShowWork()
+        self.ShowView("waveform")
+        if self.Session().IsNull() {
+            self.ViewSwitchSensitivity()
+        }
+    }
+
+    fn BindSession(self, s wave.Session) void {
+        self.StopAll()
+        self.SetSession(s.Clone())
+        for t in s.Tracks().Items() {
+            t.Rack.SetIsolatePlugins(self.App().Flag("isolate-plugins", true))
+        }
+        const owner = self.Clone()
+        discard s.OnChanged(fn() void capture($owner) {
+            owner.AfterEdit()
+        })
+        const owner2 = self.Clone()
+        discard s.OnStructureChanged(fn() void capture($owner2) {
+            owner2.SessionPage().Rebuild()
+        })
+        s.Mixer.SetRecorder(self.Automation())
+        self.SessionPage().BindSession(s)
+        self.ShowWork()
+        self.ShowView("multitrack")
+        self.ViewSwitchSensitivity()
+    }
+
+    fn ViewSwitchSensitivity(self) void {
+
+    }
+
+    fn NewSession(self, kind String) void {
+        const rate = self.App().RateSetting()
+        var s = wave.NoSession()
+        if kind == "podcast" {
+            s = wave.PodcastSession(rate, wave.FindLoudnessTarget(self.App().Str("loudness-target", "podcast")).Lufs)
+        } else {
+            if kind == "surround" {
+                s = wave.SurroundSession(rate)
+            } else {
+                s = wave.EmptySession(rate, 2)
+            }
+        }
+        self.BindSession(s)
+        self.SetPanelVisible(true)
+    }
+
+    fn NewEmptyFile(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = wave.PcmSourceFromSamples(samples.NewSingles(0), self.App().RateSetting(), 2) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            const src = got.Clone()
+            self.SetDocument(wave.DocumentFromSource(src, i18n.Tr("Untitled")))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Create"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn RecordNewFile(self) void {
+        self.NewEmptyFile()
+        const owner = self.Clone()
+        discard sit.AddIdle(200, fn() bool capture($owner) {
+            owner.Transport().RecordButton().SetActive(true)
+            return false
+        })
+    }
+
+    fn EditClipInWaveform(self, c wave.Clip) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const buf = samples.NewSingles(values.IntOfI64(c.Length() * i64.From(c.Source().Channels)))
+            c.Source().Read(c.SourceOffset(), c.Length(), buf, 0, 0)
+            const got = wave.PcmSourceFromSamples(buf, c.Source().Rate, c.Source().Channels) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            const d = wave.DocumentFromSource(got, c.Name())
+            d.SetPath("")
+            d.SetTitle(c.Name())
+            self.SetDocument(d)
+            self.SetEditingClip(c.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Open the Clip"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn ReturnClipToSession(self) void {
+        if self.EditingClip().IsNull() || self.Session().IsNull() || self.Doc().IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const buf = self.Doc().Read(0, self.Doc().Length())
+            const got = wave.PcmSourceFromSamples(buf, self.Doc().Rate(), self.Doc().Channels()) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            const src = got.Clone()
+            self.EditingClip().SetSource(src.Clone())
+            self.EditingClip().SetSourceOffset(0)
+            self.EditingClip().SetLength(self.Doc().Length())
+            self.EditingClip().SetRendered(wave.NoPcmSource())
+            discard wave.Pool(self.Session()).IdFor(src, "")
+            self.Session().Checkpoint(i18n.Tr("Edit Clip"))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Update the Clip"), e.Message)
+            }
+            None: {}
+        }
+        self.SetEditingClip(wave.NoClip())
+        self.SetDoc(wave.NoDocument())
+        self.ShowView("multitrack")
+    }
+
+    fn CloseDocument(self) void {
+        self.StopAll()
+        if self.ViewName() == "waveform" && !self.EditingClip().IsNull() {
+            self.ReturnClipToSession()
+            return
+        }
+        const dirty = self.ViewName() == "waveform" && !self.Doc().IsNull() && self.Doc().Modified() || self.ViewName() != "waveform" && !self.Session().IsNull() && self.Session().Modified()
+        if dirty {
+            const owner = self.Clone()
+            DialogsConfirm(self.base().Window, i18n.Tr("Close Without Saving?"), i18n.Tr("Unsaved changes will be lost."), i18n.Tr("Close"), NewConfirmedFunc(fn() void capture($owner) {
+                owner.DoCloseDocument()
+            }), true)
+            return
+        }
+        self.DoCloseDocument()
+    }
+
+    fn DoCloseDocument(self) void {
+        if self.ViewName() == "waveform" {
+            self.SetDoc(wave.NoDocument())
+            self.Wave().SetDocument(wave.NoDocument())
+            if !self.Session().IsNull() {
+                self.ShowView("multitrack")
+                return
+            }
+        } else {
+            self.SetSession(wave.NoSession())
+            if !self.Doc().IsNull() {
+                self.ShowView("waveform")
+                return
+            }
+        }
+        self.ShowWelcome()
+    }
+
+    fn OnCloseRequest(self) bool {
+        if self.CloseConfirmed() return false
+        const dirty = !self.Doc().IsNull() && self.Doc().Modified() || !self.Session().IsNull() && self.Session().Modified()
+        if !dirty {
+            self.StopAll()
+            return false
+        }
+        const owner = self.Clone()
+        DialogsConfirm(self.base().Window, i18n.Tr("Quit Without Saving?"), i18n.Tr("You have unsaved changes."), i18n.Tr("Quit"), NewConfirmedFunc(fn() void capture($owner) {
+            owner.SetCloseConfirmed(true)
+            owner.StopAll()
+            owner.base().Window.Close()
+        }), true)
+        return true
+    }
+
+    fn ApplyBusy(self, on bool) void {
+        self.Busy().SetVisible(on)
+        self.Busy().SetFraction(0.0)
+        if on {
+            self.Busy().Pulse()
+        }
+    }
+
+    fn ShowError(self, title String, message String) void {
+        const dlg = unported("window:1045", "new Singularity.Widgets.ConfirmDialog (Singularity.Widgets.ConfirmDialog.message)")
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Present()
+    }
+
+    fn Toast(self, text String) void {
+        self.base().AddToast(sinty.NewToast(text))
+    }
+
+    fn TogglePlay(self) void {
+        if self.Player().Playing() {
+            self.StopAll()
+            return
+        }
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Player().Open(self.Doc().base)
+            const owner = self.Clone()
+            self.Player().ApplyHook(wave.NewBlockHook(fn(value1 samples.Singles, value2 i32, value3 i64) void capture($owner) { owner.PreviewHook(value1, value2, value3) }))
+            self.Player().SetLooping(self.Transport().LoopButton().GetActive() && self.Wave().HasSelection())
+            self.Player().SetLoopStart(self.Wave().SelA())
+            self.Player().SetLoopEnd(self.Wave().SelB())
+            self.Player().SetStopAt(self.Wave().SelB() if self.Wave().HasSelection() && !self.Player().Looping() else -1)
+            self.Player().Meter.ResetLoudness()
+            self.Player().Play(self.Wave().SelA() if self.Wave().HasSelection() else self.Wave().Cursor())
+        } else {
+            if !self.Session().IsNull() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = self.Session().Mixer.PrepareClips() else fault {
+                        failure = .Some(FaultFrom(fault))
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        self.ShowError(i18n.Tr("Can't Render Clips"), e.Message)
+                    }
+                    None: {}
+                }
+                self.Session().Mixer.SetIncludeMetronome(true)
+                self.Player().Open(self.Session().base)
+                var a i64 = 0
+                var b i64 = 0
+                const range = self.SessionPage().TimeSelection(&a, &b)
+                self.Player().SetLooping(self.Transport().LoopButton().GetActive() && range)
+                self.Player().SetLoopStart(a)
+                self.Player().SetLoopEnd(b)
+                self.Player().SetStopAt(-1)
+                self.Player().Meter.ResetLoudness()
+                self.Player().Play(a if range && self.Player().Looping() else self.SessionPage().PlayheadFrame())
+            } else {
+                return
+            }
+        }
+        self.Transport().SetPlaying(true)
+    }
+
+    fn StopAll(self) void {
+        if self.Recorder().Recording() {
+            self.StopRecording()
+        }
+        self.Player().Stop()
+        self.Transport().SetPlaying(false)
+        self.Wave().SetPlayhead(-1)
+        self.SessionPage().ShowPlayhead(-1)
+        if !self.Session().IsNull() {
+            self.Session().Mixer.SetIncludeMetronome(false)
+        }
+    }
+
+    fn MoveTo(self, f i64) void {
+        if self.ViewName() == "waveform" {
+            self.Wave().SetCursor(f)
+            self.Wave().SetSelection(f, f)
+            self.Wave().EnsureVisible(f)
+        } else {
+            self.SessionPage().MoveCursor(f)
+        }
+        if self.Player().Playing() {
+            self.Player().Play(f)
+        }
+        self.UpdateStatus()
+    }
+
+    fn ZoomIn(self) void {
+        if self.ViewName() == "waveform" {
+            self.Wave().Zoom(0.5, -1.0)
+        } else {
+            self.SessionPage().Zoom(0.5)
+        }
+    }
+
+    fn ZoomOut(self) void {
+        if self.ViewName() == "waveform" {
+            self.Wave().Zoom(2.0, -1.0)
+        } else {
+            self.SessionPage().Zoom(2.0)
+        }
+    }
+
+    fn Undo(self) void {
+        self.StopAll()
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().Undo()
+        } else {
+            if !self.Session().IsNull() {
+                self.Session().Undo()
+            }
+        }
+        self.AfterEdit()
+    }
+
+    fn Redo(self) void {
+        self.StopAll()
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().Redo()
+        } else {
+            if !self.Session().IsNull() {
+                self.Session().Redo()
+            }
+        }
+        self.AfterEdit()
+    }
+
+    fn SelectAll(self) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Wave().SetSelection(0, self.Doc().Length())
+        } else {
+            self.SessionPage().SelectAll()
+        }
+    }
+
+    fn Copy(self) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() && self.Wave().HasSelection() {
+            self.SetClipboard(self.Doc().CopyRange(self.Wave().SelA(), self.Wave().SelB()))
+            self.SetClipboardRate(self.Doc().Rate())
+            self.SetClipboardChannels(self.Doc().Channels())
+        } else {
+            if !self.Session().IsNull() {
+                self.ClipClipboard().Clear()
+                for c in self.SessionPage().SelectedClips().Items() {
+                    self.ClipClipboard().Add(c.Duplicate())
+                }
+            }
+        }
+    }
+
+    fn Cut(self) void {
+        self.Copy()
+        self.DeleteSelection()
+    }
+
+    fn Paste(self) void {
+        self.StopAll()
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() && self.Clipboard().Size() > 0 {
+            if self.ClipboardChannels() != self.Doc().Channels() || self.ClipboardRate() != self.Doc().Rate() {
+                self.Toast(i18n.Tr("The copied audio has a different format"))
+                return
+            }
+            const at = self.Wave().SelA() if self.Wave().HasSelection() else self.Wave().Cursor()
+            if self.Wave().HasSelection() {
+                self.Doc().Replace(self.Wave().SelA(), self.Wave().SelB(), self.Clipboard(), i18n.Tr("Paste"))
+            } else {
+                self.Doc().Insert(at, self.Clipboard(), i18n.Tr("Paste"))
+            }
+            var len i64 = 0
+            for s in self.Clipboard().Items() {
+                len += s.Length
+            }
+            self.Wave().SetSelection(at, at + len)
+        } else {
+            if !self.Session().IsNull() && self.ClipClipboard().Size() > 0 {
+                self.SessionPage().PasteClips(self.ClipClipboard())
+            }
+        }
+    }
+
+    fn DeleteSelection(self) void {
+        self.StopAll()
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() && self.Wave().HasSelection() {
+            const a = self.Wave().SelA()
+            self.Doc().DeleteRange(self.Wave().SelA(), self.Wave().SelB())
+            self.Wave().SetSelection(a, a)
+        } else {
+            if !self.Session().IsNull() {
+                self.SessionPage().DeleteSelected()
+            }
+        }
+    }
+
+    fn RunDoc(self, op DocOp) void {
+        self.StopAll()
+        var failure Option<values.Fault> = .None
+        while true {
+            op.Call()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Process"), e.Message)
+            }
+            None: {}
+        }
+        self.AfterEdit()
+    }
+
+    fn SelRange(self, &a i64, &b i64) void {
+        a = self.Wave().SelA()
+        b = self.Wave().SelB()
+        if b <= a {
+            a = 0
+            b = self.Doc().Length()
+        }
+    }
+
+    fn Process(self, what String) void {
+        if self.ViewName() != "waveform" || self.Doc().IsNull() {
+            if !self.Session().IsNull() {
+                self.SessionPage().ProcessClip(what)
+            }
+            return
+        }
+        const a = values.NewVar<i64>(0, fn(value i64) i64 { value })
+        const b = values.NewVar<i64>(0, fn(value i64) i64 { value })
+        var result i64 = 0
+        var result2 i64 = 0
+        self.SelRange(&result, &result2)
+        a.Set(result)
+        b.Set(result2)
+        if what == "silence" {
+            if self.Wave().HasSelection() {
+                const owner = self.Clone()
+                const a2 = a.Clone()
+                const b2 = b.Clone()
+                self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                    owner.Doc().Silence(a2.Get(), b2.Get())
+                }))
+            }
+        }
+        if what == "crop" {
+            if self.Wave().HasSelection() {
+                const owner = self.Clone()
+                const a2 = a.Clone()
+                const b2 = b.Clone()
+                self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                    owner.Doc().TrimTo(a2.Get(), b2.Get())
+                }))
+            }
+            self.Wave().ZoomFit()
+        }
+        if what == "invert" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const done = wave.Invert(owner.Doc(), a2.Get(), b2.Get()) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+        if what == "reverse" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const done = wave.Reverse(owner.Doc(), a2.Get(), b2.Get()) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+        if what == "dc" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const done = wave.RemoveDc(owner.Doc(), a2.Get(), b2.Get()) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+        if what == "fade-in" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), true, owner.Wave().FadeCurve()) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+        if what == "fade-out" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const done = wave.Fade(owner.Doc(), a2.Get(), b2.Get(), false, owner.Wave().FadeCurve()) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+        if what == "capture-noise" {
+            if !self.Wave().HasSelection() {
+                self.Toast(i18n.Tr("Select a part with only noise first"))
+                return
+            }
+            wave.CaptureNoise(self.Doc(), a.Get(), b.Get())
+            self.Toast(i18n.Fill1(i18n.Tr("Noise print captured from %s"), wave.FormatTime(b.Get() - a.Get(), self.Doc().Rate(), true)))
+        }
+        if what == "rack" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const done = wave.ApplyRack(owner.Doc(), a2.Get(), b2.Get(), owner.Doc().Rack) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+        if what == "enhance" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const done = wave.EnhanceSpeech(owner.Doc(), a2.Get(), b2.Get(), 0.6) else fault { panic(fault.Message) }
+                discard done
+            }))
+        }
+        if what == "heal" {
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2) {
+                const got = wave.SpotHeal(owner.Doc(), a2.Get(), b2.Get(), 20.0, f64.From(owner.Doc().Rate() / 2)) else fault { panic(fault.Message) }
+                const n = got
+                owner.Toast(i18n.Fill1(i18n.TrN("%d spot repaired", "%d spots repaired", n), format.I32(n)))
+            }))
+        }
+        if what == "separate" {
+            SeparateVoice(self, self.Doc(), a.Get(), b.Get())
+        }
+        if what == "model-denoise" {
+            ModelDenoise(self, self.Doc(), a.Get(), b.Get())
+        }
+        if what != "silence" && what != "crop" && what != "invert" && what != "reverse" && what != "dc" && what != "fade-in" && what != "fade-out" && what != "capture-noise" && what != "rack" && what != "enhance" && what != "heal" && what != "separate" && what != "model-denoise" {
+            Open(self, what, self.Doc(), a.Get(), b.Get())
+        }
+    }
+
+    fn SpectralApply(self, mode Unported_WaveDsp_SpectralMode, gain f64) void {
+        if self.Doc().IsNull() return
+        const fft = 2048
+        const hop = 512
+        const start = values.NewVar<i64>(0, fn(value i64) i64 { value })
+        const cols = values.NewIntVar(0)
+        const bins = values.NewIntVar(0)
+        var result i64 = 0
+        var result2 i32 = 0
+        var result3 i32 = 0
+        const outcome = self.Wave().SpectralMask(fft, hop, &result, &result2, &result3)
+        start.Set(result)
+        cols.Set(result2)
+        bins.Set(result3)
+        const mask = outcome.Clone()
+        if mask.IsNull() {
+            self.Toast(i18n.Tr("Draw a selection in the spectral display first"))
+            return
+        }
+        const owner = self.Clone()
+        const start2 = start.Clone()
+        const mask2 = mask.Clone()
+        const cols2 = cols.Clone()
+        const bins2 = bins.Clone()
+        self.RunDoc(NewDocOp(fn() void capture($owner, $start2, $mask2, $cols2, $bins2, fft, hop, mode, gain) {
+            const done = wave.Spectral(owner.Doc(), start2.Get(), mask2, cols2.Get(), bins2.Get(), fft, hop, mode, gain) else fault { panic(fault.Message) }
+            discard done
+        }))
+        self.Wave().SetSpectralSel(NoSpectralSelection())
+    }
+
+    fn SelectionMono(self, &mono samples.Singles, &rate i32) bool {
+        mono = samples.NoSingles()
+        rate = self.CurrentRate()
+        var src = wave.NoRenderable()
+        var a i64 = 0
+        var b i64 = 0
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            src = self.Doc().base.Clone()
+            a = self.Wave().SelA()
+            b = self.Wave().SelB()
+            if b <= a {
+                a = 0
+                b = values.MinLong(self.Doc().Length(), i64.From(self.Doc().Rate() * 30))
+            }
+        } else {
+            if !self.Session().IsNull() {
+                src = self.Session().base.Clone()
+                if !self.SessionPage().TimeSelection(&a, &b) {
+                    a = 0
+                    b = values.MinLong(self.Session().Length(), i64.From(self.Session().Rate() * 30))
+                }
+            }
+        }
+        if src.IsNull() || b <= a return false
+        b = values.MinLong(b, a + i64.From(rate * 120))
+        const ch = src.Channels()
+        const buf = samples.NewSingles(values.IntOfI64((b - a) * i64.From(ch)))
+        src.Render(a, values.IntOfI64(b - a), buf)
+        const m = samples.NewSingles(values.IntOfI64(b - a))
+        var i i64 = 0
+        while i < b - a {
+            var s = 0.0
+            for c in range(0, ch, 1) {
+                s = values.Single(s + buf.At(values.IntOfI64(i * i64.From(ch) + i64.From(c))))
+            }
+            m.Set(values.IntOfI64(i), values.Single(s / f64.From(ch)))
+            i = i + 1
+        }
+        mono = m.Copy()
+        return true
+    }
+
+    fn AddMarker(self) void {
+        var at i64 = 0
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            at = self.Player().Position() if self.Player().Playing() else self.Wave().Cursor()
+            const m = wave.MarkerOf(i18n.Fill1(i18n.Tr("Marker %d"), format.I32(self.Doc().Markers().Size() + 1)), at, self.Wave().SelB() - self.Wave().SelA() if self.Wave().HasSelection() && !self.Player().Playing() else 0, "chapter")
+            if self.Wave().HasSelection() && !self.Player().Playing() {
+                m.Start = self.Wave().SelA()
+            }
+            self.Doc().AddMarker(m)
+        } else {
+            if !self.Session().IsNull() {
+                at = self.Player().Position() if self.Player().Playing() else self.SessionPage().PlayheadFrame()
+                self.Session().AddMarker(wave.MarkerOf(i18n.Fill1(i18n.Tr("Marker %d"), format.I32(self.Session().Markers().Size() + 1)), at, 0, "chapter"))
+                self.Session().SortMarkers()
+                self.Session().Checkpoint(i18n.Tr("Add Marker"))
+                self.AfterEdit()
+            }
+        }
+        if self.CurrentPanel() == "markers" {
+            self.MarkersPanel().Refresh()
+        }
+    }
+
+    fn RemoveMarker(self, m wave.Marker) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().RemoveMarker(m)
+        } else {
+            if !self.Session().IsNull() {
+                self.Session().RemoveMarker(m)
+                self.Session().Checkpoint(i18n.Tr("Remove Marker"))
+            }
+        }
+        self.AfterEdit()
+    }
+
+    fn MarkersEdited(self, label String) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            self.Doc().SortMarkers()
+            self.Doc().MarkerCheckpoint(label)
+        } else {
+            if !self.Session().IsNull() {
+                self.Session().SortMarkers()
+                self.Session().Checkpoint(label)
+            }
+        }
+        self.AfterEdit()
+    }
+
+    fn GoToMarker(self, m wave.Marker) void {
+        if self.ViewName() == "waveform" {
+            self.Wave().SetSelection(m.Start, m.End() if m.IsRange() else m.Start)
+            self.Wave().EnsureVisible(m.Start)
+        } else {
+            self.SessionPage().MoveCursor(m.Start)
+        }
+        self.UpdateStatus()
+    }
+
+    fn SplitAtMarkers(self) void {
+        if self.Doc().IsNull() return
+        const points = self.Doc().SplitPoints()
+        if points.Size() == 0 {
+            self.Toast(i18n.Tr("Add markers where the file should be split"))
+            return
+        }
+        const owner = self.Clone()
+        const points2 = points.Clone()
+        fibers.Start(fn() void capture($owner, $points2) {
+            const outcome = DialogsFolder(owner.base().Window, i18n.Tr("Choose a Folder for the Parts"))
+            const dir = outcome.Clone()
+            if dir.IsNull() return
+            const owner = owner.Clone()
+            const dir2 = dir.Clone()
+            const points2 = points2.Clone()
+            fibers.Start(fn() void capture($owner, $dir2, $points2) {
+                owner.ExportParts(cells.OrEmpty(dir2.GetPath()), points2)
+            })
+        })
+    }
+
+    fn ExportParts(self, dir String, points cells.List<i64>) void {
+        const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        items.Add(0)
+        var edges = items.Clone()
+        for p in points.Items() {
+            edges.Add(p)
+        }
+        edges.Add(self.Doc().Length())
+        self.ApplyBusy(true)
+        var n = 0
+        var i = 0
+        while i + 1 < edges.Size() {
+            if edges.At(i + 1) <= edges.At(i) {
+                i += 1
+                continue
+            }
+            const o = self.ExportDefaults(wave.ExportFormat.Wav)
+            o.Start = edges.At(i)
+            o.End = edges.At(i + 1)
+            const name = values.PadZero(format.I32(i + 1), 2) + " " + (strings.Copy(self.Doc().Markers().At(i - 1).Name) if i > 0 && i - 1 < self.Doc().Markers().Size() else values.Replaced(self.Doc().Title(), ".wav", "")) + ".wav"
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = wave.NewExporter().Export(self.Doc().base, values.JoinPath([strings.Copy(dir), values.Replaced(name, "/", "-")]), o) else fault {
+                    failure = .Some(FaultFrom(fault))
+                    break
+                }
+                discard done
+                n += 1
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.ShowError(i18n.Tr("Can't Export"), e.Message)
+                    break
+                }
+                None: {}
+            }
+            i += 1
+        }
+        self.ApplyBusy(false)
+        self.Toast(i18n.Fill1(i18n.TrN("%d file written", "%d files written", n), format.I32(n)))
+    }
+
+    fn ImportMarkers(self) void {
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            const outcome = DialogsOpen(owner.base().Window, i18n.Tr("Import Markers"), i18n.Tr("CUE sheets and podcast chapters"), cells.TextsOf(["cue", "json"]))
+            const f = outcome.Clone()
+            if f.IsNull() return
+            const rate = owner.CurrentRate()
+            var audio Option<String> = .None
+            const list = wave.ReadCue(cells.OrEmpty(f.GetPath()), rate, &audio) if strings.EndsWith(values.Down(cells.OrEmpty(f.GetPath())), ".cue") else wave.ReadChaptersJson(cells.OrEmpty(f.GetPath()), rate)
+            const target = owner.CurrentMarkers()
+            if target.IsNull() return
+            target.AddAll(list)
+            owner.MarkersEdited(i18n.Tr("Import Markers"))
+        })
+    }
+
+    fn ExportMarkers(self, kind String) void {
+        const list = self.CurrentMarkers()
+        if list.IsNull() return
+        const baseName = self.Doc().Title() if self.ViewName() == "waveform" && !self.Doc().IsNull() else (self.Session().Title() if !self.Session().IsNull() else "markers")
+        const owner = self.Clone()
+        const baseName2 = strings.Copy(baseName)
+        const kind2 = strings.Copy(kind)
+        const list2 = list.Clone()
+        fibers.Start(fn() void capture($owner, $baseName2, $kind2, $list2) {
+            const outcome = DialogsSave(owner.base().Window, i18n.Tr("Export Markers"), baseName2 + (".cue" if kind2 == "cue" else ".chapters.json"), i18n.Tr("CUE sheet") if kind2 == "cue" else i18n.Tr("Podcast chapters"), cells.TextsOf(["cue" if kind2 == "cue" else "json"]))
+            const f = outcome.Clone()
+            if f.IsNull() return
+            var failure Option<values.Fault> = .None
+            while true {
+                if kind2 == "cue" {
+                    const audio = cells.Substring(cells.OrEmpty(f.GetPath()), 0, cells.Length(cells.OrEmpty(f.GetPath())) - 4) + ".wav"
+                    const done = wave.WriteCue(audio, values.BaseName(audio), wave.ExportFormat.Wav, owner.CurrentMetadata(), list2, owner.CurrentRate()) else fault {
+                        failure = .Some(FaultFrom(fault))
+                        break
+                    }
+                    discard done
+                } else {
+                    const done = wave.WriteChaptersJson(cells.OrEmpty(f.GetPath()), list2, owner.CurrentRate()) else fault {
+                        failure = .Some(FaultFrom(fault))
+                        break
+                    }
+                    discard done
+                }
+                owner.Toast(i18n.Tr("Markers exported"))
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.ShowError(i18n.Tr("Can't Export"), e.Message)
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ExportDefaults(self, f wave.ExportFormat) wave.ExportOptions {
+        const o = wave.NewExportOptions()
+        o.Format = f
+        const bd = self.App().Str("bit-depth", "24")
+        o.IsFloat = bd == "32f"
+        o.Bits = 16 if bd == "16" else 24
+        o.Dither = self.App().Flag("dither", true)
+        return o
+    }
+
+    fn OpenExport(self) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            ShowFor(self, self.Doc().base, self.Doc().Title(), self.Doc().Metadata(), self.Doc().Markers(), self.Wave().SelA() if self.Wave().HasSelection() else 0, self.Wave().SelB() if self.Wave().HasSelection() else -1, false)
+        } else {
+            if !self.Session().IsNull() {
+                ShowFor(self, self.Session().base, self.Session().Title(), self.Session().Metadata(), self.Session().Markers(), 0, -1, false)
+            }
+        }
+    }
+
+    fn ExportStems(self) void {
+        if self.Session().IsNull() return
+        Stems(self, self.Session())
+    }
+
+    fn ExportOtio(self) void {
+        if self.Session().IsNull() return
+        const f = DialogsSave(self.base().Window, i18n.Tr("Export Timeline"), self.Session().Title() + ".otio", "OpenTimelineIO", cells.TextsOf(["otio"]))
+        if f.IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = values.WriteFile(cells.OrEmpty(f.GetPath()), values.OctetsOfText(wave.ExportOtio(self.Session()))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.Toast(i18n.Tr("Timeline exported"))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Export"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn ReturnMontage(self) void {
+        if self.Session().IsNull() || !strings.StartsWith(self.Session().Template(), "montage:") return
+        const montage = cells.Substring(self.Session().Template(), 8, -1)
+        const mix = values.JoinPath([values.DirectoryName(montage), values.Replaced(values.BaseName(montage), ".montage", "") + " Wave Mix.wav"])
+        self.ApplyBusy(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            const o = self.ExportDefaults(wave.ExportFormat.Wav)
+            const done = wave.NewExporter().Export(self.Session().base, mix, o) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            discard done
+            const done2 = wave.ReturnToMontage(montage, mix, unported("window:1459", "operator * on int64 and Gst.ClockTimeDiff") / i64.From(self.Session().Rate())) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            discard done2
+            self.Toast(i18n.Tr("The mix is back in Montage"))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Send Back"), e.Message)
+            }
+            None: {}
+        }
+        self.ApplyBusy(false)
+    }
+
+    fn Save(self, asNew bool) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            if !self.EditingClip().IsNull() {
+                self.ReturnClipToSession()
+                return
+            }
+            const path = self.Doc().Path()
+            const native = path != "" && (strings.EndsWith(values.Down(path), ".wav") || strings.EndsWith(values.Down(path), ".flac") || strings.EndsWith(values.Down(path), ".aiff") || strings.EndsWith(values.Down(path), ".mp3") || strings.EndsWith(values.Down(path), ".ogg") || strings.EndsWith(values.Down(path), ".opus") || strings.EndsWith(values.Down(path), ".m4a") || strings.EndsWith(values.Down(path), ".caf"))
+            if asNew || !native {
+                ShowFor(self, self.Doc().base, self.Doc().Title(), self.Doc().Metadata(), self.Doc().Markers(), 0, -1, true)
+                return
+            }
+            var fmt = wave.ExportFormat.Wav
+            for f in wave.ExportFormatAll().Items() {
+                if strings.EndsWith(values.Down(path), "." + f.Extension()) {
+                    fmt = f
+                }
+            }
+            self.WriteDocument(path, self.ExportDefaults(fmt))
+            return
+        }
+        if self.Session().IsNull() return
+        var target = self.Session().Path()
+        if asNew || target == "" {
+            const f = DialogsSave(self.base().Window, i18n.Tr("Save Session"), (self.Session().Title() if self.Session().Title() != "" else i18n.Tr("Untitled")) + ".wave", i18n.Tr("Wave session"), cells.TextsOf(["wave"]))
+            if f.IsNull() return
+            target = DialogsEnsureSuffix(cells.OrEmpty(f.GetPath()), "wave")
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = wave.SaveSession(self.Session(), target) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            discard done
+            self.Session().SetTitle(values.Replaced(values.BaseName(target), ".wave", ""))
+            CloudActionsSyncBack(self.base().Window, platform.FileForPath(target))
+            self.Toast(i18n.Tr("Saved"))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Can't Save"), e.Message)
+            }
+            None: {}
+        }
+        self.UpdateTitle()
+    }
+
+    fn WriteDocument(self, path String, o wave.ExportOptions) void {
+        o.Metadata = self.Doc().Metadata()
+        o.Markers = self.Doc().Markers()
+        self.ApplyBusy(true)
+        const tmp = path + ".saving"
+        const ex = wave.NewExporter()
+        const owner = self.Clone()
+        discard ex.OnProgress(fn(f f64) void capture($owner) {
+            owner.Busy().SetFraction(f)
+        })
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = ex.Export(self.Doc().base, tmp, o) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard values.RenameFile(tmp, path)
+            self.Doc().SetModified(false)
+            self.Doc().SetPath(strings.Copy(path))
+            self.Doc().SetTitle(values.BaseName(path))
+            CloudActionsSyncBack(self.base().Window, platform.FileForPath(path))
+            self.Toast(i18n.Tr("Saved"))
+            break
+        }
+        match failure {
+            Some(e): {
+                discard values.RemoveFile(tmp)
+                self.ShowError(i18n.Tr("Can't Save"), e.Message)
+            }
+            None: {}
+        }
+        self.ApplyBusy(false)
+        self.UpdateTitle()
+    }
+
+    fn SaveOnline(self) void {
+        CloudActionsSave(self)
+    }
+
+    fn OpenOnline(self) void {
+        const owner = self.Clone()
+        CloudActionsOpen(self.base().Window, NewCloudFileFunc(fn(f platform.File) void capture($owner) {
+            owner.OpenFile(f)
+        }))
+    }
+
+    fn PrintDocument(self) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            const src = NewWavePrintSourceForDocument(self.Doc(), self.CurrentTranscript())
+            unported("window:1538", "function Singularity.Print.run_source")
+        } else {
+            if !self.Session().IsNull() {
+                const src = NewWavePrintSourceForSession(self.Session(), self.CurrentTranscript())
+                unported("window:1541", "function Singularity.Print.run_source")
+            }
+        }
+    }
+
+    fn CurrentTranscript(self) wave.Transcript {
+        const jsonValue = self.Doc().Transcript() if self.ViewName() == "waveform" && !self.Doc().IsNull() else (self.Session().Transcript() if !self.Session().IsNull() else "")
+        return wave.TranscriptFromJson(jsonValue)
+    }
+
+    fn AnalyzeLoudness(self) void {
+        const src = self.Doc().base.Clone() if self.ViewName() == "waveform" else self.Session().base.Clone()
+        if src.IsNull() return
+        self.LoudnessPanel().SetBusy(true)
+        const r = values.NewVar<wave.LoudnessResult>(wave.NoLoudnessResult(), fn(value wave.LoudnessResult) wave.LoudnessResult { value.Clone() })
+        if !self.Session().IsNull() && src.Same(self.Session().base) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Session().Mixer.PrepareClips() else fault {
+                    failure = .Some(FaultFrom(fault))
+                    break
+                }
+                discard done
+                break
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            wave.Run(unported("window:1562", "lambda for float[]"), sinty.Qos.User)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        self.LoudnessPanel().SetBusy(false)
+        self.LoudnessPanel().ShowResult(r.Get())
+    }
+
+    fn NormalizeLoudness(self, lufs f64, ceiling f64) void {
+        if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+            const a = values.NewVar<i64>(0, fn(value i64) i64 { value })
+            const b = values.NewVar<i64>(0, fn(value i64) i64 { value })
+            var result i64 = 0
+            var result2 i64 = 0
+            self.SelRange(&result, &result2)
+            a.Set(result)
+            b.Set(result2)
+            const owner = self.Clone()
+            const a2 = a.Clone()
+            const b2 = b.Clone()
+            self.RunDoc(NewDocOp(fn() void capture($owner, $a2, $b2, lufs, ceiling) {
+                const done = wave.NormalizeLoudness(owner.Doc(), a2.Get(), b2.Get(), lufs, ceiling) else fault { panic(fault.Message) }
+                discard done
+            }))
+            self.AnalyzeLoudness()
+            return
+        }
+        if self.Session().IsNull() return
+        self.LoudnessPanel().SetBusy(true)
+        const r = values.NewVar<wave.LoudnessResult>(wave.NoLoudnessResult(), fn(value wave.LoudnessResult) wave.LoudnessResult { value.Clone() })
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Session().Mixer.PrepareClips() else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            discard done
+            break
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            wave.Run(unported("window:1589", "lambda for float[]"), sinty.Qos.User)
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        if !r.Get().IsNull() && numeric.IsFinite(r.Get().Integrated) {
+            self.Session().Master.SetVolumeDb(self.Session().Master.VolumeDb() + (lufs - r.Get().Integrated))
+            var hasLimiter = false
+            for e in self.Session().Master.Rack.Effects().Items() {
+                if e.Kind() == "limiter" {
+                    e.SetValue("threshold", ceiling)
+                    hasLimiter = true
+                }
+            }
+            if !hasLimiter && r.Get().TruePeak + (lufs - r.Get().Integrated) > ceiling {
+                const lim = wave.CreateEffect("limiter", true)
+                lim.SetValue("threshold", ceiling)
+                self.Session().Master.Rack.Add(lim, -1)
+            }
+            self.Session().SetLoudnessTarget(lufs)
+            self.Session().Checkpoint(i18n.Tr("Match Loudness"))
+            self.AfterEdit()
+        }
+        self.LoudnessPanel().SetBusy(false)
+        self.AnalyzeLoudness()
+    }
+
+    fn OpenBatch(self) void {
+        ShowBatch(self)
+    }
+
+    fn OpenMatch(self) void {
+        ShowMatch(self)
+    }
+
+    fn OnParamTouched(self, e wave.Effect, p wave.EffectParam, active bool) void {
+
+    }
+
+    fn StartRecording(self) void {
+        var dev = self.App().Devices().Find(cells.OrEmpty(self.SessionPage().ArmedInput() if !self.Session().IsNull() && !self.SessionPage().ArmedInput().IsNone() else .Some("")))
+        if !wave.Source().IsNone() {
+            dev = self.App().Devices().Find("test")
+        }
+        const rate = self.CurrentRate()
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.ViewName() == "waveform" && !self.Doc().IsNull() {
+                self.SetRecordingSession(false)
+                self.SetRecordStart(self.Doc().Length())
+                self.Recorder().SetStartFrame(self.Doc().Length())
+                self.Recorder().SetPunchIn(-1)
+                self.Recorder().SetPunchOut(-1)
+                const done = self.Recorder().Start(dev, self.Doc().Rate(), self.Doc().Channels(), .None) else fault {
+                    failure = .Some(FaultFrom(fault))
+                    break
+                }
+                discard done
+            } else {
+                if !self.Session().IsNull() {
+                    if self.SessionPage().ArmedTracks().Size() == 0 {
+                        self.Toast(i18n.Tr("Arm a track for recording first"))
+                        self.Transport().RecordButton().SetActive(false)
+                        return
+                    }
+                    self.SetRecordingSession(true)
+                    var a i64 = 0
+                    var b i64 = 0
+                    const punch = self.SessionPage().TimeSelection(&a, &b) && self.Transport().LoopButton().GetActive() == false && self.SessionPage().PunchMode()
+                    const preroll = i64.From(self.App().Num("preroll", 2)) * i64.From(rate) if punch else 0
+                    const start = values.MaxLong(0, a - preroll) if punch else self.SessionPage().PlayheadFrame()
+                    self.SetRecordStart(start)
+                    self.Recorder().SetStartFrame(start)
+                    self.Recorder().SetPunchIn(a if punch else -1)
+                    self.Recorder().SetPunchOut(b if punch else -1)
+                    const media = wave.MediaDirectory(self.Session().Path()) if self.Session().Path() != "" else wave.CacheDir()
+                    discard values.MakeDirectories(media)
+                    const armed = self.SessionPage().ArmedTracks()
+                    const ch = armed.At(0).Channels()
+                    const done = self.Recorder().Start(dev, self.Session().Rate(), ch, .None) else fault {
+                        failure = .Some(FaultFrom(fault))
+                        break
+                    }
+                    discard done
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const done2 = self.Session().Mixer.PrepareClips() else fault {
+                            failure2 = .Some(FaultFrom(fault))
+                            break
+                        }
+                        discard done2
+                        break
+                    }
+                    self.Session().Mixer.SetIncludeMetronome(true)
+                    self.Player().Open(self.Session().base)
+                    self.Player().SetStopAt(-1)
+                    self.Player().SetLooping(false)
+                    self.Player().SetEndless(true)
+                    self.Player().Play(start)
+                    self.Transport().SetPlaying(true)
+                }
+            }
+            self.Toast(i18n.Fill1(i18n.Tr("Recording from %s"), dev.Label))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Transport().RecordButton().SetActive(false)
+                self.ShowError(i18n.Tr("Recording Failed"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn StopRecording(self) void {
+        self.Player().SetEndless(false)
+        self.Recorder().Stop()
+        self.Transport().RecordButton().SetActive(false)
+        if self.Player().Playing() {
+            self.Player().Stop()
+            self.Transport().SetPlaying(false)
+        }
+    }
+
+    fn OnRecorded(self, src wave.PcmSource, at i64) void {
+        if src.IsNull() return
+        if !self.RecordingSession() && !self.Doc().IsNull() {
+            const items = cells.Handles<wave.Segment>()
+            items.Add(wave.SegmentOf(src, 0, src.Frames))
+            self.Doc().Insert(self.Doc().Length(), items, i18n.Tr("Record"))
+            self.Wave().ZoomFit()
+            self.AfterEdit()
+            return
+        }
+        if self.Session().IsNull() return
+        for t in self.SessionPage().ArmedTracks().Items() {
+            const existing = t.ClipAt(at + 1)
+            if !existing.IsNull() && self.Recorder().PunchIn() >= 0 && existing.Position() <= at && existing.End() >= at + src.Frames {
+                if existing.Takes().Size() == 0 {
+                    existing.AddTake(wave.NewTake(existing.Source(), existing.Path(), existing.SourceOffset(), i18n.Tr("Take 1")))
+                }
+                const punchClip = self.Session().AddClip(t, src, "", at)
+                punchClip.SetName(i18n.Fill1(i18n.Tr("Take %d"), format.I32(existing.Takes().Size() + 1)))
+                punchClip.SetFadeIn(i64.From(self.Session().Rate() / 200))
+                punchClip.SetFadeOut(i64.From(self.Session().Rate() / 200))
+                punchClip.AddTake(wave.NewTake(src, "", 0, punchClip.Name()))
+                punchClip.SetActiveTake(0)
+            } else {
+                const c = self.Session().AddClip(t, src, "", at)
+                c.SetName(i18n.Fill1(i18n.Tr("Recording %s"), platform.DateTimeNowLocal().Format("%H:%M:%S")))
+            }
+            discard wave.Pool(self.Session()).IdFor(src, "")
+        }
+        self.Session().Checkpoint(i18n.Tr("Record"))
+        self.AfterEdit()
+    }
+
+    fn ToggleMonitor(self) void {
+        if self.Recorder().Monitoring() {
+            self.Recorder().StopMonitor()
+            self.Toast(i18n.Tr("Input monitoring off"))
+            return
+        }
+        const dev = self.App().Devices().Find("test" if !wave.Source().IsNone() else cells.Or(self.SessionPage().ArmedInput(), ""))
+        const lat = numeric.ParseInt(self.App().Str("monitor-latency", "128"))
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Recorder().StartMonitor(dev, self.CurrentRate(), 2, lat) else fault {
+                failure = .Some(FaultFrom(fault))
+                break
+            }
+            discard done
+            const owner = self.Clone()
+            discard sit.AddTimeout(0, 500, fn() bool capture($owner) {
+                const ns = owner.Recorder().MonitorLatencyNs()
+                owner.Toast(i18n.Fill1(i18n.Tr("Monitoring with %.1f ms of latency"), values.Fixed(values.RealOfI64(ns) / 1e6, 1)) if ns >= 0 else i18n.Tr("Monitoring the input"))
+                return false
+            })
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Tr("Monitoring Failed"), e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoWaveWindow() WaveWindow { WaveWindow { native = .None cell = cells.NullCell<waveWindowData>() } }
+
+fn waveWindowFields() waveWindowData {
+
+    waveWindowData {
+        app = NoWaveApp()
+        player = wave.NewPlayer()
+        recorder = wave.NewRecorder()
+        content = .None
+        recentList = .None
+        wave = NoWaveformView()
+        overview = NoOverviewBar()
+        sessionPage = NoSessionPage()
+        transport = NoTransportBar()
+        work = .None
+        docBubbles = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+        viewSwitch = sinty.Switcher { Root = sit.NoWidget() }
+        inspector = .None
+        inspectorRevealer = .None
+        rackPanel = NoRackPanel()
+        markersPanel = NoMarkersPanel()
+        historyPanel = NoHistoryPanel()
+        loudnessPanel = NoLoudnessPanel()
+        analysisPanel = NoAnalysisPanel()
+        infoPanel = NoInfoPanel()
+        essentialPanel = NoEssentialPanel()
+        transcriptPanel = NoTranscriptPanel()
+        propertiesPanel = NoPropertiesPanel()
+        videoPanel = NoVideoPanel()
+        clipboard = cells.Handles<wave.Segment>()
+        clipboardRate = 0
+        clipboardChannels = 0
+        clipClipboard = cells.Handles<wave.Clip>()
+        ribbon = NoWaveRibbon()
+        busy = .None
+        closeConfirmed = false
+        meterTimer = 0
+        automation = wave.NewAutomationRecorder()
+        recordingSession = false
+        recordStart = 0
+        editingClip = wave.NoClip()
+        doc = wave.NoDocument()
+        session = wave.NoSession()
+        viewName = "welcome"
+    }
+}
+
+fn freshWaveWindow() WaveWindow {
+    const base = unported("window.vala", "base widget Singularity.Widgets.Window")
+    WaveWindow { native = .Some(base) cell = cells.NewCell(waveWindowFields()) }
+}
+
+fn NewWaveWindow(app WaveApp) WaveWindow {
+    const made = freshWaveWindow()
+    made.base().Window.SetApplication(app.Clone())
+    made.SetApp(app.Clone())
+    made.base().Window.SetDefaultSize(1360, 840)
+    made.base().SetTitle(i18n.Tr("Wave"))
+    made.SetContent(sit.NewStack())
+    made.Content().SetTransitionType(sit.StackTransitionType.Crossfade)
+    discard made.Content().AddNamed(made.BuildWelcome(), "welcome")
+    discard made.Content().AddNamed(made.BuildWork(), "work")
+    made.base().SetContent(made.Content())
+    made.BuildBubbles()
+    made.InstallActions()
+    const owner = made.Clone()
+    discard made.Player().OnTick(fn(value1 i64) void capture($owner) { discard owner.OnTick(value1) })
+    SetEqGraphAnalyzer(made.Player().Meter.Clone())
+    const owner2 = made.Clone()
+    discard made.Player().OnEnded(fn() void capture($owner2) {
+        owner2.Transport().SetPlaying(false)
+        if owner2.Recorder().Recording() {
+            owner2.StopRecording()
+        }
+        owner2.Wave().SetPlayhead(-1)
+        owner2.SessionPage().ShowPlayhead(-1)
+        owner2.Wave().base().QueueDraw()
+    })
+    const owner3 = made.Clone()
+    discard made.Recorder().OnFinished(fn(value1 wave.PcmSource, value2 i64) void capture($owner3) { discard owner3.OnRecorded(value1, value2) })
+    const owner4 = made.Clone()
+    discard made.Recorder().OnFailed(fn(msg String) void capture($owner4) {
+        owner4.Transport().RecordButton().SetActive(false)
+        owner4.ShowError(i18n.Tr("Recording Failed"), msg)
+    })
+    const owner5 = made.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture($owner5) { owner5.OnCloseRequest() })
+    const drop = sit.NewDropTarget(unported("window:74", "typeof"), sit.DragActionCopy())
+    const owner6 = made.Clone()
+    discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner6) {
+        const list = valueValue
+        for f in unported("window:77", "call Sit.FileList.get_files on Sit.FileList").Items() {
+            if !owner6.Session().IsNull() && owner6.ViewName() != "waveform" {
+                owner6.ImportIntoSession(cells.OrEmpty(f.GetPath()), owner6.SessionPage().PlayheadFrame())
+            } else {
+                owner6.OpenFile(f)
+            }
+        }
+        return true
+    })
+    unported("window:83", "cast from Singularity.Apps.Wave.WaveWindow to Sit.Widget").AddController(drop)
+    made.ShowWelcome()
+    TestScriptMaybeRun(made)
+    made
+}
+
+fn WaveWindowPortable(path String) String {
+    return sinty.MigrationPortablePath(platform.FileForPath(path))
+}
+
+fn WaveWindowLocal(portable String) String {
+    return cells.Or(unported("window:101", "function Singularity.Migration.local_file").GetPath(), portable)
+}
+
+fn WaveWindowChannelLayout(channels i32) String {
+    if channels == 1 return i18n.Tr("Mono")
+    if channels == 2 return i18n.Tr("Stereo")
+    return i18n.Fill1(i18n.Tr("%d Channels"), format.I32(channels))
+}

@@ -1,0 +1,1203 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.samples
+import sinty.values
+import sinty.wave
+import sit
+import std.format
+
+struct levelMeterData {
+    peaks samples.Singles
+    holds samples.Singles
+    vertical bool
+}
+
+struct LevelMeter implements cells.Handle<LevelMeter> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<levelMeterData>
+
+    fn Clone(self) LevelMeter { LevelMeter { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other LevelMeter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Peaks(self) samples.Singles { cells.Read(self.cell, fn(data levelMeterData) samples.Singles { data.peaks.Clone() }) }
+
+    fn SetPeaks(self, value samples.Singles) void { self.cell.Edit(fn(&data levelMeterData) void capture(value) { data.peaks = value.Clone() }) }
+
+    fn Holds(self) samples.Singles { cells.Read(self.cell, fn(data levelMeterData) samples.Singles { data.holds.Clone() }) }
+
+    fn SetHolds(self, value samples.Singles) void { self.cell.Edit(fn(&data levelMeterData) void capture(value) { data.holds = value.Clone() }) }
+
+    fn Vertical(self) bool { cells.Read(self.cell, fn(data levelMeterData) bool { data.vertical }) }
+
+    fn SetVertical(self, value bool) void { self.cell.Edit(fn(&data levelMeterData) void capture(value) { data.vertical = value }) }
+
+    fn SetLevels(self, p samples.Singles, n i32) void {
+        if self.Peaks().Size() != n {
+            self.SetPeaks(samples.NewSingles(n))
+            self.SetHolds(samples.NewSingles(n))
+        }
+        for i in range(0, n, 1) {
+            self.Peaks().Set(i, p.At(i))
+            self.Holds().Set(i, values.Single(numeric.Max(values.Single(self.Holds().At(i) * 0.9700000286102295), p.At(i))))
+        }
+        self.base().QueueDraw()
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const n = numeric.MaxInt(1, self.Peaks().Size())
+        Set(cr, Fg(self.base().AsWidget()), 0.08)
+        Rounded(cr, 0.0, 0.0, f64.From(w), f64.From(h), 3.0)
+        cr.Fill()
+        for i in range(0, n, 1) {
+            const db = 20.0 * numeric.Log10(self.Peaks().At(i)) if self.Peaks().At(i) > 0.0 else -100.0
+            const v = DbToMeter(db)
+            const hold = DbToMeter(20.0 * numeric.Log10(self.Holds().At(i)) if self.Holds().At(i) > 0.0 else -100.0)
+            if self.Vertical() {
+                const bw = f64.From(w - (n - 1)) / f64.From(n)
+                const x = f64.From(i) * (bw + 1.0)
+                self.Gradient(cr, x, f64.From(h) * (1.0 - v), bw, f64.From(h) * v, f64.From(h), true)
+                Set(cr, Fg(self.base().AsWidget()), 0.8)
+                cr.Rectangle(x, f64.From(h) * (1.0 - hold), bw, 1.5)
+                cr.Fill()
+            } else {
+                const bh = f64.From(h - (n - 1)) / f64.From(n)
+                const y = f64.From(i) * (bh + 1.0)
+                self.Gradient(cr, 0.0, y, f64.From(w) * v, bh, f64.From(w), false)
+                Set(cr, Fg(self.base().AsWidget()), 0.8)
+                cr.Rectangle(f64.From(w) * hold, y, 1.5, bh)
+                cr.Fill()
+            }
+        }
+    }
+
+    fn Gradient(self, cr sit.Canvas, x f64, y f64, w f64, h f64, full f64, vertical bool) void {
+        if w <= 0.0 || h <= 0.0 return
+        const g = drawing.LinearInk(0.0, full, 0.0, 0.0) if vertical else drawing.LinearInk(0.0, 0.0, full, 0.0)
+        const ok = Token("success_color")
+        const warn = Token("warning_color")
+        const hot = Token("error_color")
+        g.AddStop(0.0, ok.Red, ok.Green, ok.Blue, 1.0)
+        g.AddStop(DbToMeter(-18.0), ok.Red, ok.Green, ok.Blue, 1.0)
+        g.AddStop(DbToMeter(-6.0), warn.Red, warn.Green, warn.Blue, 1.0)
+        g.AddStop(DbToMeter(-1.0), hot.Red, hot.Green, hot.Blue, 1.0)
+        g.AddStop(1.0, hot.Red, hot.Green, hot.Blue, 1.0)
+        g.Apply(cr)
+        cr.Rectangle(x, y, w, h)
+        cr.Fill()
+    }
+}
+
+fn NoLevelMeter() LevelMeter { LevelMeter { native = .None cell = cells.NullCell<levelMeterData>() } }
+
+fn levelMeterFields() levelMeterData {
+
+    levelMeterData {
+        peaks = samples.NewSingles(2)
+        holds = samples.NewSingles(2)
+        vertical = false
+    }
+}
+
+fn freshLevelMeter() LevelMeter {
+    const base = sit.NewDrawingArea()
+    LevelMeter { native = .Some(base) cell = cells.NewCell(levelMeterFields()) }
+}
+
+fn NewLevelMeter(vertical bool) LevelMeter {
+    const made = freshLevelMeter()
+    made.SetVertical(vertical)
+    if vertical {
+        made.base().SetSizeRequest(14, 120)
+    } else {
+        made.base().SetSizeRequest(160, 14)
+    }
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Level meter")))
+    made
+}
+
+struct loudnessGaugeData {
+    momentary f64
+    shortTerm f64
+    integrated f64
+    target f64
+}
+
+struct LoudnessGauge implements cells.Handle<LoudnessGauge> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<loudnessGaugeData>
+
+    fn Clone(self) LoudnessGauge { LoudnessGauge { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other LoudnessGauge) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Momentary(self) f64 { cells.Read(self.cell, fn(data loudnessGaugeData) f64 { data.momentary }) }
+
+    fn SetMomentary(self, value f64) void { self.cell.Edit(fn(&data loudnessGaugeData) void capture(value) { data.momentary = value }) }
+
+    fn ShortTerm(self) f64 { cells.Read(self.cell, fn(data loudnessGaugeData) f64 { data.shortTerm }) }
+
+    fn SetShortTerm(self, value f64) void { self.cell.Edit(fn(&data loudnessGaugeData) void capture(value) { data.shortTerm = value }) }
+
+    fn Integrated(self) f64 { cells.Read(self.cell, fn(data loudnessGaugeData) f64 { data.integrated }) }
+
+    fn SetIntegrated(self, value f64) void { self.cell.Edit(fn(&data loudnessGaugeData) void capture(value) { data.integrated = value }) }
+
+    fn Target(self) f64 { cells.Read(self.cell, fn(data loudnessGaugeData) f64 { data.target }) }
+
+    fn SetTarget(self, value f64) void { self.cell.Edit(fn(&data loudnessGaugeData) void capture(value) { data.target = value }) }
+
+    fn Update(self, m f64, s f64, i f64) void {
+        self.SetMomentary(m)
+        self.SetShortTerm(s)
+        self.SetIntegrated(i)
+        self.base().QueueDraw()
+    }
+
+    fn Angle(self, lufs f64) f64 {
+        const t = numeric.Clamp((lufs - (self.Target() - 18.0)) / 36.0, 0.0, 1.0)
+        return numeric.Pi() * 0.75 + t * numeric.Pi() * 1.5
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const cx = f64.From(w) / 2.0
+        const cy = f64.From(h) / 2.0
+        const r = numeric.Min(f64.From(w), f64.From(h)) / 2.0 - 12.0
+        const fg = Fg(self.base().AsWidget())
+        cr.SetLineWidth(14.0)
+        Set(cr, fg, 0.08)
+        cr.Arc(cx, cy, r, numeric.Pi() * 0.75, numeric.Pi() * 2.25)
+        cr.Stroke()
+        Semantic(cr, "success_color", 0.35)
+        cr.Arc(cx, cy, r, self.Angle(self.Target() - 1.0), self.Angle(self.Target() + 1.0))
+        cr.Stroke()
+        if numeric.IsFinite(self.ShortTerm()) {
+            Accent(cr, 0.85)
+            cr.Arc(cx, cy, r, numeric.Pi() * 0.75, self.Angle(self.ShortTerm()))
+            cr.Stroke()
+        }
+        cr.SetLineWidth(4.0)
+        if numeric.IsFinite(self.Momentary()) {
+            Set(cr, fg, 0.7)
+            cr.Arc(cx, cy, r - 14.0, numeric.Pi() * 0.75, self.Angle(self.Momentary()))
+            cr.Stroke()
+        }
+        const big = values.Fixed(self.Integrated(), 1) if numeric.IsFinite(self.Integrated()) else "--"
+        const bw = TextWidth(self.base().AsWidget(), big, 26.0)
+        Set(cr, fg, 1.0)
+        Text(cr, self.base().AsWidget(), big, cx - bw / 2.0, cy - 22.0, 26.0, true)
+        const unit = i18n.Tr("LUFS integrated")
+        Set(cr, fg, 0.6)
+        Text(cr, self.base().AsWidget(), unit, cx - TextWidth(self.base().AsWidget(), unit, 9.0) / 2.0, cy + 14.0, 9.0, false)
+        const tgt = i18n.Fill1(i18n.Tr("Target %.0f"), values.Fixed(self.Target(), 0))
+        Text(cr, self.base().AsWidget(), tgt, cx - TextWidth(self.base().AsWidget(), tgt, 9.0) / 2.0, cy + 30.0, 9.0, false)
+    }
+}
+
+fn NoLoudnessGauge() LoudnessGauge { LoudnessGauge { native = .None cell = cells.NullCell<loudnessGaugeData>() } }
+
+fn loudnessGaugeFields() loudnessGaugeData {
+
+    loudnessGaugeData {
+        momentary = -numeric.Infinity()
+        shortTerm = -numeric.Infinity()
+        integrated = -numeric.Infinity()
+        target = -16.0
+    }
+}
+
+fn freshLoudnessGauge() LoudnessGauge {
+    const base = sit.NewDrawingArea()
+    LoudnessGauge { native = .Some(base) cell = cells.NewCell(loudnessGaugeFields()) }
+}
+
+fn NewLoudnessGauge() LoudnessGauge {
+    const made = freshLoudnessGauge()
+    made.base().SetSizeRequest(220, 220)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Loudness radar")))
+    made
+}
+
+struct vectorscopeData {
+    points samples.Singles
+    count i32
+    correlation f64
+}
+
+struct Vectorscope implements cells.Handle<Vectorscope> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<vectorscopeData>
+
+    fn Clone(self) Vectorscope { Vectorscope { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other Vectorscope) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Points(self) samples.Singles { cells.Read(self.cell, fn(data vectorscopeData) samples.Singles { data.points.Clone() }) }
+
+    fn SetPoints(self, value samples.Singles) void { self.cell.Edit(fn(&data vectorscopeData) void capture(value) { data.points = value.Clone() }) }
+
+    fn Count(self) i32 { cells.Read(self.cell, fn(data vectorscopeData) i32 { data.count }) }
+
+    fn SetCount(self, value i32) void { self.cell.Edit(fn(&data vectorscopeData) void capture(value) { data.count = value }) }
+
+    fn Correlation(self) f64 { cells.Read(self.cell, fn(data vectorscopeData) f64 { data.correlation }) }
+
+    fn SetCorrelation(self, value f64) void { self.cell.Edit(fn(&data vectorscopeData) void capture(value) { data.correlation = value }) }
+
+    fn Update(self, scope samples.Singles, n i32, corr f64) void {
+        if self.Points().Size() < n * 2 {
+            self.SetPoints(samples.NewSingles(n * 2))
+        }
+        for i in range(0, n * 2, 1) {
+            self.Points().Set(i, scope.At(i))
+        }
+        self.SetCount(n)
+        self.SetCorrelation(corr)
+        self.base().QueueDraw()
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const fg = Fg(self.base().AsWidget())
+        const size = numeric.Min(f64.From(w), f64.From(h - 26))
+        const cx = f64.From(w) / 2.0
+        const cy = size / 2.0
+        const r = size / 2.0 - 6.0
+        Set(cr, fg, 0.08)
+        cr.Arc(cx, cy, r, 0.0, 2.0 * numeric.Pi())
+        cr.Fill()
+        Set(cr, fg, 0.2)
+        cr.SetLineWidth(1.0)
+        cr.MoveTo(cx, cy - r)
+        cr.LineTo(cx, cy + r)
+        cr.MoveTo(cx - r, cy)
+        cr.LineTo(cx + r, cy)
+        cr.Stroke()
+        Text(cr, self.base().AsWidget(), "L", cx - r * 0.75, cy - r * 0.8, 9.0, false)
+        Text(cr, self.base().AsWidget(), "R", cx + r * 0.65, cy - r * 0.8, 9.0, false)
+        Accent(cr, 0.5)
+        var i = 0
+        while i < self.Count() {
+            const l = self.Points().At(i * 2)
+            const rr = self.Points().At(i * 2 + 1)
+            const m = (l + rr) * 0.7071
+            const s = (rr - l) * 0.7071
+            cr.Rectangle(cx + s * r, cy - m * r, 1.2, 1.2)
+            i += 1
+        }
+        cr.Fill()
+        const by = size + 6.0
+        Set(cr, fg, 0.1)
+        Rounded(cr, 10.0, by, f64.From(w - 20), 8.0, 4.0)
+        cr.Fill()
+        const x = values.Single(10.0 + values.Single(values.Single(f64.From(w - 20) * values.Single(self.Correlation() + 1.0)) / 2.0))
+        if self.Correlation() < 0.0 {
+            Semantic(cr, "error_color", 1.0)
+        } else {
+            Semantic(cr, "success_color", 1.0)
+        }
+        cr.Arc(x, by + 4.0, 6.0, 0.0, 2.0 * numeric.Pi())
+        cr.Fill()
+        Set(cr, fg, 0.6)
+        Text(cr, self.base().AsWidget(), "-1", 6.0, by + 10.0, 8.0, false)
+        Text(cr, self.base().AsWidget(), "+1", f64.From(w - 20), by + 10.0, 8.0, false)
+    }
+}
+
+fn NoVectorscope() Vectorscope { Vectorscope { native = .None cell = cells.NullCell<vectorscopeData>() } }
+
+fn vectorscopeFields() vectorscopeData {
+
+    vectorscopeData {
+        points = samples.NewSingles(0)
+        count = 0
+        correlation = 1.0
+    }
+}
+
+fn freshVectorscope() Vectorscope {
+    const base = sit.NewDrawingArea()
+    Vectorscope { native = .Some(base) cell = cells.NewCell(vectorscopeFields()) }
+}
+
+fn NewVectorscope() Vectorscope {
+    const made = freshVectorscope()
+    made.base().SetSizeRequest(200, 220)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Stereo vectorscope and phase correlation")))
+    made
+}
+
+struct spectrumPlotData {
+    db samples.Singles
+    overlay samples.Singles
+    rate i32
+    floorDb f64
+}
+
+struct SpectrumPlot implements cells.Handle<SpectrumPlot> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<spectrumPlotData>
+
+    fn Clone(self) SpectrumPlot { SpectrumPlot { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SpectrumPlot) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Db(self) samples.Singles { cells.Read(self.cell, fn(data spectrumPlotData) samples.Singles { data.db.Clone() }) }
+
+    fn SetDb(self, value samples.Singles) void { self.cell.Edit(fn(&data spectrumPlotData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Overlay(self) samples.Singles { cells.Read(self.cell, fn(data spectrumPlotData) samples.Singles { data.overlay.Clone() }) }
+
+    fn SetOverlay(self, value samples.Singles) void { self.cell.Edit(fn(&data spectrumPlotData) void capture(value) { data.overlay = value.Clone() }) }
+
+    fn Rate(self) i32 { cells.Read(self.cell, fn(data spectrumPlotData) i32 { data.rate }) }
+
+    fn SetRate(self, value i32) void { self.cell.Edit(fn(&data spectrumPlotData) void capture(value) { data.rate = value }) }
+
+    fn FloorDb(self) f64 { cells.Read(self.cell, fn(data spectrumPlotData) f64 { data.floorDb }) }
+
+    fn SetFloorDb(self, value f64) void { self.cell.Edit(fn(&data spectrumPlotData) void capture(value) { data.floorDb = value }) }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const fg = Fg(self.base().AsWidget())
+        Set(cr, fg, 0.05)
+        Rounded(cr, 0.0, 0.0, f64.From(w), f64.From(h), 6.0)
+        cr.Fill()
+        Set(cr, fg, 0.15)
+        cr.SetLineWidth(1.0)
+        for f in samples.DoublesOf([50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0]).Items() {
+            const x = SpectrumPlotXFor(f, f64.From(w))
+            cr.MoveTo(x, 0.0)
+            cr.LineTo(x, f64.From(h))
+        }
+        var d = 0.0
+        while d >= self.FloorDb() {
+            const y = f64.From(h) * (-d / -self.FloorDb())
+            cr.MoveTo(0.0, y)
+            cr.LineTo(f64.From(w), y)
+            d = d - 12.0
+        }
+        cr.Stroke()
+        Set(cr, fg, 0.55)
+        Text(cr, self.base().AsWidget(), "100", SpectrumPlotXFor(100.0, f64.From(w)) + 2.0, f64.From(h - 14), 8.0, false)
+        Text(cr, self.base().AsWidget(), "1k", SpectrumPlotXFor(1000.0, f64.From(w)) + 2.0, f64.From(h - 14), 8.0, false)
+        Text(cr, self.base().AsWidget(), "10k", SpectrumPlotXFor(10000.0, f64.From(w)) + 2.0, f64.From(h - 14), 8.0, false)
+        self.Plot(cr, self.Db(), w, h, true)
+        if !self.Overlay().IsNull() {
+            Semantic(cr, "warning_color", 0.9)
+            self.Plot(cr, self.Overlay(), w, h, false)
+        }
+    }
+
+    fn Plot(self, cr sit.Canvas, data samples.Singles, w i32, h i32, fill bool) void {
+        if data.Size() < 2 return
+        const bins = data.Size()
+        var first = true
+        for b in range(1, bins, 1) {
+            const hz = f64.From(b) * f64.From(self.Rate()) / 2.0 / f64.From(bins - 1)
+            if hz < 20.0 continue
+            const x = SpectrumPlotXFor(hz, f64.From(w))
+            const y = f64.From(h) * numeric.Clamp(numeric.Min(0.0, data.At(b)) / self.FloorDb(), 0.0, 1.0)
+            if first {
+                cr.MoveTo(x, y)
+            } else {
+                cr.LineTo(x, y)
+            }
+            first = false
+        }
+        if fill {
+            Accent(cr, 0.9)
+            cr.SetLineWidth(1.5)
+            cr.StrokePreserve()
+            cr.LineTo(f64.From(w), f64.From(h))
+            cr.LineTo(0.0, f64.From(h))
+            Accent(cr, 0.15)
+            cr.Fill()
+        } else {
+            cr.SetLineWidth(1.5)
+            cr.Stroke()
+        }
+    }
+}
+
+fn NoSpectrumPlot() SpectrumPlot { SpectrumPlot { native = .None cell = cells.NullCell<spectrumPlotData>() } }
+
+fn spectrumPlotFields() spectrumPlotData {
+
+    spectrumPlotData {
+        db = samples.NewSingles(0)
+        overlay = samples.NoSingles()
+        rate = 48000
+        floorDb = -96.0
+    }
+}
+
+fn freshSpectrumPlot() SpectrumPlot {
+    const base = sit.NewDrawingArea()
+    SpectrumPlot { native = .Some(base) cell = cells.NewCell(spectrumPlotFields()) }
+}
+
+fn NewSpectrumPlot() SpectrumPlot {
+    const made = freshSpectrumPlot()
+    made.base().SetSizeRequest(200, 160)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Frequency analysis")))
+    made
+}
+
+fn SpectrumPlotXFor(hz f64, w f64) f64 {
+    return w * numeric.Log(numeric.Max(hz, 20.0) / 20.0) / numeric.Log(1000.0)
+}
+
+fn eqBands(eq wave.Effect) i32 { (eq.ParamCount() - 1) / 5 }
+
+struct eqGraphData {
+    eq wave.Effect
+    drag i32
+}
+
+struct EqGraph implements cells.Handle<EqGraph> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<eqGraphData>
+
+    fn Clone(self) EqGraph { EqGraph { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other EqGraph) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Eq(self) wave.Effect { cells.Read(self.cell, fn(data eqGraphData) wave.Effect { data.eq.Clone() }) }
+
+    fn SetEq(self, value wave.Effect) void { self.cell.Edit(fn(&data eqGraphData) void capture(value) { data.eq = value.Clone() }) }
+
+    fn Drag(self) i32 { cells.Read(self.cell, fn(data eqGraphData) i32 { data.drag }) }
+
+    fn SetDrag(self, value i32) void { self.cell.Edit(fn(&data eqGraphData) void capture(value) { data.drag = value }) }
+
+    fn FreqX(self, f f64, w i32) f64 {
+        return SpectrumPlotXFor(f, f64.From(w))
+    }
+
+    fn XFreq(self, x f64, w i32) f64 {
+        return 20.0 * numeric.Pow(1000.0, numeric.Clamp(x / f64.From(w), 0.0, 1.0))
+    }
+
+    fn Nearest(self, x f64, y f64) i32 {
+        const w = self.base().GetWidth()
+        const h = self.base().GetHeight()
+        var best = -1
+        var bd = 30.0
+        var i = 0
+        while i < eqBands(self.Eq()) {
+            const bx = self.FreqX(self.Eq().Value("b" + format.I32(i) + "_freq"), w)
+            const by = f64.From(h) / 2.0 - self.Eq().Value("b" + format.I32(i) + "_gain") / 24.0 * f64.From(h) / 2.0
+            const d = numeric.Hypot(bx - x, by - y)
+            if d < bd {
+                bd = d
+                best = i
+            }
+            i += 1
+        }
+        return best
+    }
+
+    fn MoveBand(self, i i32, x f64, y f64) void {
+        const w = self.base().GetWidth()
+        const h = self.base().GetHeight()
+        self.Eq().SetValue("b" + format.I32(i) + "_freq", self.XFreq(x, w))
+        const t = values.IntOfF64(self.Eq().Value("b" + format.I32(i) + "_type"))
+        if t <= 2 {
+            self.Eq().SetValue("b" + format.I32(i) + "_gain", numeric.Clamp((f64.From(h) / 2.0 - y) / (f64.From(h) / 2.0) * 24.0, -24.0, 24.0))
+        }
+    }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const fg = Fg(self.base().AsWidget())
+        Set(cr, fg, 0.05)
+        Rounded(cr, 0.0, 0.0, f64.From(w), f64.From(h), 6.0)
+        cr.Fill()
+        Set(cr, fg, 0.15)
+        cr.SetLineWidth(1.0)
+        for f in samples.DoublesOf([50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0]).Items() {
+            cr.MoveTo(self.FreqX(f, w), 0.0)
+            cr.LineTo(self.FreqX(f, w), f64.From(h))
+        }
+        for d in samples.DoublesOf([-12.0, 0.0, 12.0]).Items() {
+            cr.MoveTo(0.0, f64.From(h) / 2.0 - d / 24.0 * f64.From(h) / 2.0)
+            cr.LineTo(f64.From(w), f64.From(h) / 2.0 - d / 24.0 * f64.From(h) / 2.0)
+        }
+        cr.Stroke()
+        const analyzer = EqGraphAnalyzer()
+        if !analyzer.IsNull() {
+            const heard = analyzer.Read()
+            if heard.HasSpectrum {
+                Set(cr, fg, 0.25)
+                const bins = values.IntOfI64(heard.Spectrum.Len())
+                for b in range(1, bins, 1) {
+                    const hz = f64.From(b) * f64.From(analyzer.Rate()) / 2.0 / f64.From(bins - 1)
+                    if hz < 20.0 continue
+                    const x = self.FreqX(hz, w)
+                    const y = f64.From(h) * numeric.Clamp(-heard.Spectrum.At(i64.From(b)) / 96.0, 0.0, 1.0)
+                    if b == 1 { cr.MoveTo(x, f64.From(h)) }
+                    cr.LineTo(x, y)
+                }
+                cr.LineTo(f64.From(w), f64.From(h))
+                cr.ClosePath()
+                cr.Fill()
+            }
+        }
+        const n = numeric.MaxInt(2, w)
+        const freqs = samples.NewSingles(n)
+        for i in range(0, n, 1) {
+            freqs.Set(i, values.Single(self.XFreq(f64.From(i), w)))
+        }
+        const db = self.Eq().ResponseAt(freqs)
+        for i in range(0, n, 1) {
+            const y = f64.From(h) / 2.0 - numeric.Clamp(db.At(i) / 24.0, -1.0, 1.0) * f64.From(h) / 2.0
+            if i == 0 {
+                cr.MoveTo(f64.From(i), y)
+            } else {
+                cr.LineTo(f64.From(i), y)
+            }
+        }
+        Accent(cr, 1.0)
+        cr.SetLineWidth(2.0)
+        cr.StrokePreserve()
+        cr.LineTo(f64.From(w), f64.From(h) / 2.0)
+        cr.LineTo(0.0, f64.From(h) / 2.0)
+        Accent(cr, 0.12)
+        cr.Fill()
+        if self.Eq().IsGraphicEq() return
+        var i = 0
+        while i < eqBands(self.Eq()) {
+            if self.Eq().Value("b" + format.I32(i) + "_on") < 0.5 {
+                i += 1
+                continue
+            }
+            const bx = self.FreqX(self.Eq().Value("b" + format.I32(i) + "_freq"), w)
+            const t = values.IntOfF64(self.Eq().Value("b" + format.I32(i) + "_type"))
+            const by = f64.From(h) / 2.0 - self.Eq().Value("b" + format.I32(i) + "_gain") / 24.0 * f64.From(h) / 2.0 if t <= 2 else f64.From(h) / 2.0
+            Accent(cr, 1.0)
+            cr.Arc(bx, by, 7.0, 0.0, 2.0 * numeric.Pi())
+            cr.Fill()
+            cr.SetSourceRgb(1.0, 1.0, 1.0)
+            Text(cr, self.base().AsWidget(), format.I32(i + 1), bx - 3.0, by - 7.0, 8.0, true)
+            i += 1
+        }
+    }
+}
+
+fn NoEqGraph() EqGraph { EqGraph { native = .None cell = cells.NullCell<eqGraphData>() } }
+
+fn eqGraphFields() eqGraphData {
+
+    eqGraphData {
+        eq = wave.NoEffect()
+        drag = -1
+    }
+}
+
+fn freshEqGraph() EqGraph {
+    const base = sit.NewDrawingArea()
+    EqGraph { native = .Some(base) cell = cells.NewCell(eqGraphFields()) }
+}
+
+fn NewEqGraph(eq wave.Effect) EqGraph {
+    const made = freshEqGraph()
+    made.SetEq(eq.Clone())
+    made.base().SetSizeRequest(200, 150)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Equalizer curve")))
+    const owner2 = made.Clone()
+    discard Watch(eq.Changed, fn() void capture($owner2) {
+        owner2.base().QueueDraw()
+    })
+    const owner3 = made.Clone()
+    discard made.base().AddTickCallback(fn(valueValue sit.FrameClock) bool capture($owner3) {
+        if !EqGraphAnalyzer().IsNull() && EqGraphAnalyzer().HasSpectrum() {
+            owner3.base().QueueDraw()
+        }
+        return true
+    })
+    if !eq.IsGraphicEq() {
+        const g = sit.NewGestureDrag()
+        const owner4 = made.Clone()
+        const eq2 = eq.Clone()
+        discard g.OnDragBegin(fn(x f64, y f64) void capture($owner4, $eq2) {
+            owner4.SetDrag(owner4.Nearest(x, y))
+            if owner4.Drag() >= 0 {
+                eq2.SetValue("b" + format.I32(owner4.Drag()) + "_on", 1.0)
+            }
+        })
+        const owner5 = made.Clone()
+        discard g.OnDragUpdate(fn(dx f64, dy f64) void capture($owner5, g) {
+            if owner5.Drag() < 0 return
+            var sx = 0.0
+            var sy = 0.0
+            const found = g.GetStartPoint()
+            match found {
+                Some(place): {
+                    sx = place[0]
+                    sy = place[1]
+                }
+                None: {}
+            }
+            discard (!found.IsNone())
+            owner5.MoveBand(owner5.Drag(), sx + dx, sy + dy)
+        })
+        const owner6 = made.Clone()
+        discard g.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($owner6) {
+            owner6.SetDrag(-1)
+        })
+        made.base().AddController(g)
+    }
+    made
+}
+
+@threadlocal
+var eqGraphAnalyzerKept wave.LiveMeter = wave.NoLiveMeter()
+
+fn EqGraphAnalyzer() wave.LiveMeter { eqGraphAnalyzerKept.With(fn(value wave.LiveMeter) wave.LiveMeter { value.Clone() }) }
+
+fn SetEqGraphAnalyzer(fresh wave.LiveMeter) void {
+    eqGraphAnalyzerKept.Edit(fn(&value wave.LiveMeter) void capture(fresh) { value = fresh.Clone() })
+}
+
+struct dynamicsGraphData {
+    fx wave.Effect
+}
+
+struct DynamicsGraph implements cells.Handle<DynamicsGraph> {
+    native Option<sit.DrawingArea>
+    cell cells.Cell<dynamicsGraphData>
+
+    fn Clone(self) DynamicsGraph { DynamicsGraph { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other DynamicsGraph) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.DrawingArea { values.Must(self.native) }
+
+    fn Fx(self) wave.Effect { cells.Read(self.cell, fn(data dynamicsGraphData) wave.Effect { data.fx.Clone() }) }
+
+    fn SetFx(self, value wave.Effect) void { self.cell.Edit(fn(&data dynamicsGraphData) void capture(value) { data.fx = value.Clone() }) }
+
+    fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
+        const fg = Fg(self.base().AsWidget())
+        const side = numeric.MinInt(w - 22, h)
+        Set(cr, fg, 0.05)
+        Rounded(cr, 0.0, 0.0, f64.From(side), f64.From(side), 6.0)
+        cr.Fill()
+        Set(cr, fg, 0.2)
+        cr.SetLineWidth(1.0)
+        cr.MoveTo(0.0, f64.From(side))
+        cr.LineTo(f64.From(side), 0.0)
+        cr.Stroke()
+        for i in range(0, side + 1, 1) {
+            const inDb = -72.0 + 72.0 * f64.From(i) / f64.From(side)
+            const outDb = self.Fx().Curve(inDb)
+            const y = f64.From(side) - (outDb + 72.0) / 72.0 * f64.From(side)
+            if i == 0 {
+                cr.MoveTo(f64.From(i), y)
+            } else {
+                cr.LineTo(f64.From(i), y)
+            }
+        }
+        Accent(cr, 1.0)
+        cr.SetLineWidth(2.0)
+        cr.Stroke()
+        const gr = numeric.Clamp(self.Fx().Reduction() / 24.0, 0.0, 1.0)
+        Set(cr, fg, 0.08)
+        cr.Rectangle(f64.From(side + 8), 0.0, 12.0, f64.From(side))
+        cr.Fill()
+        Semantic(cr, "warning_color", 1.0)
+        cr.Rectangle(f64.From(side + 8), 0.0, 12.0, f64.From(side) * gr)
+        cr.Fill()
+    }
+}
+
+fn NoDynamicsGraph() DynamicsGraph { DynamicsGraph { native = .None cell = cells.NullCell<dynamicsGraphData>() } }
+
+fn dynamicsGraphFields() dynamicsGraphData {
+
+    dynamicsGraphData {
+        fx = wave.NoEffect()
+    }
+}
+
+fn freshDynamicsGraph() DynamicsGraph {
+    const base = sit.NewDrawingArea()
+    DynamicsGraph { native = .Some(base) cell = cells.NewCell(dynamicsGraphFields()) }
+}
+
+fn NewDynamicsGraph(fx wave.Effect) DynamicsGraph {
+    const made = freshDynamicsGraph()
+    made.SetFx(fx.Clone())
+    made.base().SetSizeRequest(150, 150)
+    const owner = made.Clone()
+    made.base().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner) { discard owner.Draw(value1, value2, value3, value4) })
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Tr("Transfer curve and gain reduction")))
+    const owner2 = made.Clone()
+    discard Watch(fx.Changed, fn() void capture($owner2) {
+        owner2.base().QueueDraw()
+    })
+    const owner3 = made.Clone()
+    discard made.base().AddTickCallback(fn(valueValue sit.FrameClock) bool capture($owner3) {
+        owner3.base().QueueDraw()
+        return true
+    })
+    made
+}
+
+struct paramRowData {
+    knob Knob
+    scale Option<sit.Scale>
+    sw Option<sit.Switch>
+    drop CompactMenu
+    valueLabel Option<sit.Label>
+    syncing bool
+    touchedEvent cells.Signal<bool>
+}
+
+struct ParamRow implements cells.Handle<ParamRow> {
+    native Option<sit.Box>
+    cell cells.Cell<paramRowData>
+
+    fn Clone(self) ParamRow { ParamRow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Knob(self) Knob { cells.Read(self.cell, fn(data paramRowData) Knob { data.knob.Clone() }) }
+
+    /// The control with its current value.
+    fn Param(self) wave.EffectParam { self.Knob().Param() }
+
+    fn SetKnob(self, value Knob) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.knob = value.Clone() }) }
+
+    fn Scale(self) Option<sit.Scale> { cells.Read(self.cell, fn(data paramRowData) Option<sit.Scale> { data.scale }) }
+
+    fn SetScale(self, value Option<sit.Scale>) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.scale = value }) }
+
+    fn Sw(self) Option<sit.Switch> { cells.Read(self.cell, fn(data paramRowData) Option<sit.Switch> { data.sw }) }
+
+    fn SetSw(self, value Option<sit.Switch>) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.sw = value }) }
+
+    fn Drop(self) CompactMenu { cells.Read(self.cell, fn(data paramRowData) CompactMenu { data.drop.Clone() }) }
+
+    fn SetDrop(self, value CompactMenu) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.drop = value.Clone() }) }
+
+    fn ValueLabel(self) sit.Label { cells.Read(self.cell, fn(data paramRowData) sit.Label { values.Must(data.valueLabel) }) }
+
+    fn SetValueLabel(self, value sit.Label) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.valueLabel = .Some(value) }) }
+
+    fn Syncing(self) bool { cells.Read(self.cell, fn(data paramRowData) bool { data.syncing }) }
+
+    fn SetSyncing(self, value bool) void { self.cell.Edit(fn(&data paramRowData) void capture(value) { data.syncing = value }) }
+
+    fn OnTouched(self, $handler fn(bool) void) u64 { cells.Read(self.cell, fn(data paramRowData) cells.Signal<bool> { data.touchedEvent.Clone() }).Connect($handler) }
+
+    fn EmitTouched(self, active bool) void { cells.Read(self.cell, fn(data paramRowData) cells.Signal<bool> { data.touchedEvent.Clone() }).Emit(active) }
+
+    fn ForgetTouched(self, id u64) void { cells.Read(self.cell, fn(data paramRowData) cells.Signal<bool> { data.touchedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data paramRowData) cells.Signal<bool> { data.touchedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn ToPos(self, v f64) f64 {
+        const p = self.Param()
+        if p.Logarithmic && p.Min > 0.0 return numeric.Log(v / p.Min) / numeric.Log(p.Max / p.Min)
+        return (v - p.Min) / (p.Max - p.Min)
+    }
+
+    fn FromPos(self, t f64) f64 {
+        const p = self.Param()
+        if p.Logarithmic && p.Min > 0.0 return p.Min * numeric.Pow(p.Max / p.Min, t)
+        return p.Min + t * (p.Max - p.Min)
+    }
+
+    fn Sync(self) void {
+        self.SetSyncing(true)
+        const p = self.Param()
+        self.ValueLabel().SetLabel(p.FormatValue(p.Value))
+        match self.Scale() {
+            Some(scale): {
+                if numeric.Abs(self.FromPos(scale.GetValue()) - p.Value) > (p.Max - p.Min) * 1e-4 { scale.SetValue(self.ToPos(p.Value)) }
+            }
+            None: {}
+        }
+        match self.Sw() {
+            Some(sw): sw.SetActive(p.Value >= 0.5)
+            None: {}
+        }
+        if !self.Drop().IsNull() { self.Drop().Select(values.IntOfF64(numeric.Round(p.Value))) }
+        self.SetSyncing(false)
+    }
+}
+
+fn NoParamRow() ParamRow { ParamRow { native = .None cell = cells.NullCell<paramRowData>() } }
+
+fn paramRowFields() paramRowData {
+
+    paramRowData {
+        knob = NoKnob()
+        scale = .None
+        sw = .None
+        drop = NoCompactMenu()
+        valueLabel = .None
+        syncing = false
+        touchedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshParamRow() ParamRow {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ParamRow { native = .Some(base) cell = cells.NewCell(paramRowFields()) }
+}
+
+fn NewParamRow(knob Knob) ParamRow {
+    const p = knob.Param()
+    const made = freshParamRow()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(2)
+    made.SetKnob(knob)
+    made.base().SetMarginStart(12)
+    made.base().SetMarginEnd(12)
+    const top = sit.NewBox(sit.Orientation.Horizontal, 6)
+    const name = sit.NewLabel(p.Label)
+    name.SetHalign(sit.Align.Start)
+    name.SetHexpand(true)
+    name.AddCssClass("caption")
+    top.Append(name)
+    made.SetValueLabel(sit.NewLabel(""))
+    made.ValueLabel().AddCssClass("caption")
+    made.ValueLabel().AddCssClass("dim-label")
+    made.ValueLabel().AddCssClass("numeric")
+    top.Append(made.ValueLabel())
+    made.base().Append(top)
+    if p.Toggle {
+        made.SetSw(.Some(sit.NewSwitch()))
+        values.Must(made.Sw()).SetHalign(sit.Align.End)
+        values.Must(made.Sw()).SetValign(sit.Align.Center)
+        values.Must(made.Sw()).SetActive(p.Value >= 0.5)
+        const owner = made.Clone()
+        const p2 = knob.Clone()
+        discard values.Must(made.Sw()).OnNotify("active", fn() void capture($owner, $p2) {
+            if !owner.Syncing() {
+                p2.SetValue(1.0 if values.Must(owner.Sw()).GetActive() else 0.0)
+            }
+        })
+        top.Append(values.Must(made.Sw()))
+        made.ValueLabel().SetVisible(false)
+    } else {
+        if p.Choices.Len() > 0 {
+            made.SetDrop(NewCompactMenu(p.Label, TextList(p.Choices), values.IntOfF64(p.Value)))
+            made.Drop().base().SetValign(sit.Align.Center)
+            const owner = made.Clone()
+            const p2 = knob.Clone()
+            discard made.Drop().OnChanged(fn(i i32) void capture($owner, $p2) {
+                if !owner.Syncing() {
+                    p2.SetValue(f64.From(i))
+                }
+            })
+            top.Append(made.Drop().base())
+            made.ValueLabel().SetVisible(false)
+        } else {
+            made.SetScale(.Some(sit.NewScaleWithRange(sit.Orientation.Horizontal, 0.0, 1.0, 0.001)))
+            values.Must(made.Scale()).SetDrawValue(false)
+            values.Must(made.Scale()).SetHexpand(true)
+            values.Must(made.Scale()).SetValue(made.ToPos(p.Value))
+            const owner = made.Clone()
+            const p2 = knob.Clone()
+            discard values.Must(made.Scale()).OnValueChanged(fn() void capture($owner, $p2) {
+                if !owner.Syncing() {
+                    p2.SetValue(owner.FromPos(values.Must(owner.Scale()).GetValue()))
+                }
+            })
+            values.Must(made.Scale()).UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(p.Label))
+            const click = sit.NewGestureClick()
+            click.SetButton(1)
+            const owner2 = made.Clone()
+            discard click.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner2) {
+                owner2.EmitTouched(true)
+            })
+            const owner3 = made.Clone()
+            discard click.OnReleased(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner3) {
+                owner3.EmitTouched(false)
+            })
+            click.SetPropagationPhase(sit.PropagationPhase.Capture)
+            values.Must(made.Scale()).AddController(click)
+            const dbl = sit.NewGestureClick()
+            const p3 = knob.Clone()
+            discard dbl.OnPressed(fn(n i32, x f64, y f64) void capture($p3) {
+                if n == 2 {
+                    p3.SetValue(p3.Param().Fallback)
+                }
+            })
+            values.Must(made.Scale()).AddController(dbl)
+            made.base().Append(values.Must(made.Scale()))
+        }
+    }
+    const owner = made.Clone()
+    discard Watch(knob.Effect.Changed, fn() void capture($owner) { owner.Sync() })
+    made.Sync()
+    made
+}
+
+struct effectEditorData {
+    effect wave.Effect
+    rows cells.List<ParamRow>
+}
+
+struct EffectEditor implements cells.Handle<EffectEditor> {
+    native Option<sit.Box>
+    cell cells.Cell<effectEditorData>
+
+    fn Clone(self) EffectEditor { EffectEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other EffectEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Effect(self) wave.Effect { cells.Read(self.cell, fn(data effectEditorData) wave.Effect { data.effect.Clone() }) }
+
+    fn SetEffect(self, value wave.Effect) void { self.cell.Edit(fn(&data effectEditorData) void capture(value) { data.effect = value.Clone() }) }
+
+    /// The rows of the controls, in order.
+    fn Rows(self) cells.List<ParamRow> { cells.Read(self.cell, fn(data effectEditorData) cells.List<ParamRow> { data.rows.Clone() }) }
+
+    fn row(self, id String) sit.Box {
+        const made = NewParamRow(Knob { Effect = self.Effect() Id = strings.Copy(id) })
+        self.Rows().Add(made)
+        made.base()
+    }
+}
+
+fn NoEffectEditor() EffectEditor { EffectEditor { native = .None cell = cells.NullCell<effectEditorData>() } }
+
+fn effectEditorFields() effectEditorData {
+
+    effectEditorData {
+        effect = wave.NoEffect()
+        rows = cells.Handles<ParamRow>()
+    }
+}
+
+fn freshEffectEditor() EffectEditor {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    EffectEditor { native = .Some(base) cell = cells.NewCell(effectEditorFields()) }
+}
+
+fn NewEffectEditor(e wave.Effect) EffectEditor {
+    const made = freshEffectEditor()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(8)
+    made.SetEffect(e.Clone())
+    made.base().SetMarginBottom(6)
+    if e.IsEq() {
+        const g = NewEqGraph(e)
+        g.base().SetMarginStart(12)
+        g.base().SetMarginEnd(12)
+        made.base().Append(g.base())
+    } else {
+        if e.IsDynamics() {
+            const g = NewDynamicsGraph(e)
+            g.base().SetMarginStart(12)
+            g.base().SetHalign(sit.Align.Start)
+            made.base().Append(g.base())
+        }
+    }
+    if e.IsPlugin() && e.HasNativeUi() {
+        const b = sit.NewButtonWithLabel(i18n.Tr("Show Plugin Window"))
+        b.SetHalign(sit.Align.Start)
+        b.SetMarginStart(12)
+        const plug2 = e.Clone()
+        discard b.OnClicked(fn() void capture($plug2) {
+            discard plug2.ShowNativeUi(true)
+        })
+        made.base().Append(b)
+    }
+    if e.IsEq() && !e.IsGraphicEq() {
+        const stack = sit.NewStack()
+        stack.SetVhomogeneous(false)
+        var names = cells.Texts()
+        var i = 0
+        while i < eqBands(e) {
+            const box = sit.NewBox(sit.Orientation.Vertical, 4)
+            for k in range(i * 5, i * 5 + 5, 1) {
+                box.Append(made.row(e.Param(k).Id))
+            }
+            discard stack.AddNamed(box, format.I32(i))
+            names.Add(i18n.Fill1(i18n.Tr("Band %d"), format.I32(i + 1)))
+            i += 1
+        }
+        const bands = NewChoiceRow(i18n.Tr("Band"), names, 0, .None)
+        const bands2 = bands.Clone()
+        discard bands.OnNotify("index", fn() void capture(stack, $bands2) {
+            stack.SetVisibleChildName(format.U32(bands2.Index()))
+        })
+        const bandList = sit.NewListBox()
+        bandList.SetSelectionMode(sit.SelectionMode.None)
+        bandList.AddCssClass("preferences-list")
+        bandList.Append(bands.base().AsWidget())
+        made.base().Append(bandList)
+        made.base().Append(stack)
+        made.base().Append(made.row("output"))
+        return made
+    }
+    const flow = sit.NewFlowBox()
+    flow.SetSelectionMode(sit.SelectionMode.None)
+    flow.SetMaxChildrenPerLine(2 if e.ParamCount() > 12 else 1)
+    flow.SetHomogeneous(true)
+    for p in e.Parameters().Items() {
+        flow.Append(made.row(p.Id))
+    }
+    made.base().Append(flow)
+    made
+}
+
+@threadlocal
+var probeKept Option<sit.Label> = .None
+
+fn Probe() Option<sit.Label> { probeKept.With(fn(value Option<sit.Label>) Option<sit.Label> { value }) }
+
+fn SetProbe(fresh Option<sit.Label>) void {
+    probeKept.Edit(fn(&value Option<sit.Label>) void capture(fresh) { value = fresh })
+}
+
+fn Fg(w sit.WidgetRef) sit.Rgba {
+    return w.GetColor()
+}
+
+fn Set(cr sit.Canvas, c sit.Rgba, alpha f64) void {
+    cr.SetSourceRgba(c.Red, c.Green, c.Blue, c.Alpha * alpha)
+}
+
+fn Accent(cr sit.Canvas, alpha f64) void {
+    Hex(cr, sinty.CurrentAccentHex(), alpha)
+}
+
+fn Token(name String) sit.Rgba {
+    if Probe().IsNone() {
+        SetProbe(.Some(sit.NewLabel("")))
+    }
+    const known = values.Must(Probe()).LookupColor(name)
+    match known {
+        Some(color): color
+        None: parsedColor("#2ec27e" if name == "success_color" else ("#e01b24" if name == "error_color" else "#e5a50a"))
+    }
+}
+
+fn parsedColor(text String) sit.Rgba {
+    match sit.ParseRgba(text) {
+        Some(color): color
+        None: sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    }
+}
+
+fn Semantic(cr sit.Canvas, name String, alpha f64) void {
+    const c = Token(name)
+    cr.SetSourceRgba(c.Red, c.Green, c.Blue, c.Alpha * alpha)
+}
+
+fn Hex(cr sit.Canvas, color String, alpha f64) void {
+    const c = match sit.ParseRgba(color) {
+        Some(known): known
+        None: parsedColor("#3584e4")
+    }
+    cr.SetSourceRgba(c.Red, c.Green, c.Blue, alpha)
+}
+
+fn Rounded(cr sit.Canvas, x f64, y f64, w f64, h f64, r f64) void {
+    var r2 = r
+    r2 = numeric.Min(r2, numeric.Min(w, h) / 2.0)
+    cr.NewSubPath()
+    cr.Arc(x + w - r2, y + r2, r2, -numeric.Pi() / 2.0, 0.0)
+    cr.Arc(x + w - r2, y + h - r2, r2, 0.0, numeric.Pi() / 2.0)
+    cr.Arc(x + r2, y + h - r2, r2, numeric.Pi() / 2.0, numeric.Pi())
+    cr.Arc(x + r2, y + r2, r2, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+    cr.ClosePath()
+}
+
+fn Text(cr sit.Canvas, w sit.WidgetRef, s String, x f64, y f64, size f64, bold bool) void {
+    const layout = w.CreatePangoLayout(s)
+    const fd = drawing.NewFontSpec()
+    fd.SetSize(values.IntOfF64(size * f64.From(1024)))
+    if bold {
+        fd.SetWeight(sit.FontWeight.Bold)
+    }
+    layout.SetFont(fd)
+    cr.MoveTo(x, y)
+    layout.Show(cr)
+}
+
+fn TextWidth(w sit.WidgetRef, s String, size f64) f64 {
+    const layout = w.CreatePangoLayout(s)
+    const fd = drawing.NewFontSpec()
+    fd.SetSize(values.IntOfF64(size * f64.From(1024)))
+    layout.SetFont(fd)
+    var pw = 0
+    var ph = 0
+    const size2 = layout.PixelSize()
+    pw = size2.Width
+    ph = size2.Height
+    return f64.From(pw)
+}
+
+fn DbToMeter(db f64) f64 {
+    if !numeric.IsFinite(db) || db < -60.0 return 0.0
+    return numeric.Pow((db + 60.0) / 60.0, 2.0)
+}

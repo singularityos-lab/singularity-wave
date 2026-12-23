@@ -1,0 +1,454 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sinty.wave
+import sit
+import std.text as strings
+
+struct rackPanelParamTouched {
+    effect wave.Effect
+    param wave.EffectParam
+    active bool
+}
+
+struct rackPanelData {
+    list Option<sit.Box>
+    group Option<sinty.PreferencesGroup>
+    canApply bool
+    windowRef Option<sit.Window>
+    rebuilding bool
+    watching i32
+    lastCount i32
+    rack wave.EffectRack
+    targetLabel String
+    offlineHint bool
+    applyRequestedEvent cells.Signal<bool>
+    changedEvent cells.Signal<bool>
+    paramTouchedEvent cells.Signal<rackPanelParamTouched>
+}
+
+struct RackPanel implements cells.Handle<RackPanel> {
+    native Option<sit.Box>
+    cell cells.Cell<rackPanelData>
+
+    fn Clone(self) RackPanel { RackPanel { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other RackPanel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn List(self) sit.Box { cells.Read(self.cell, fn(data rackPanelData) sit.Box { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.Box) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Group(self) Option<sinty.PreferencesGroup> { cells.Read(self.cell, fn(data rackPanelData) Option<sinty.PreferencesGroup> { data.group }) }
+
+    fn SetGroup(self, value Option<sinty.PreferencesGroup>) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.group = value }) }
+
+    fn CanApply(self) bool { cells.Read(self.cell, fn(data rackPanelData) bool { data.canApply }) }
+
+    fn SetCanApply(self, value bool) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.canApply = value }) }
+
+    fn WindowRef(self) Option<sit.Window> { cells.Read(self.cell, fn(data rackPanelData) Option<sit.Window> { data.windowRef }) }
+
+    fn SetWindowRef(self, value Option<sit.Window>) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.windowRef = value }) }
+
+    fn Rebuilding(self) bool { cells.Read(self.cell, fn(data rackPanelData) bool { data.rebuilding }) }
+
+    fn SetRebuilding(self, value bool) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.rebuilding = value }) }
+
+    fn LastCount(self) i32 { cells.Read(self.cell, fn(data rackPanelData) i32 { data.lastCount }) }
+
+    fn SetLastCount(self, value i32) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.lastCount = value }) }
+
+    fn Rack(self) wave.EffectRack { cells.Read(self.cell, fn(data rackPanelData) wave.EffectRack { data.rack.Clone() }) }
+
+    fn SetRack(self, value wave.EffectRack) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.rack = value.Clone() }) }
+
+    fn TargetLabel(self) String { cells.Read(self.cell, fn(data rackPanelData) String { strings.Copy(data.targetLabel) }) }
+
+    fn SetTargetLabel(self, value String) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.targetLabel = strings.Copy(value) }) }
+
+    fn OfflineHint(self) bool { cells.Read(self.cell, fn(data rackPanelData) bool { data.offlineHint }) }
+
+    fn SetOfflineHint(self, value bool) void { self.cell.Edit(fn(&data rackPanelData) void capture(value) { data.offlineHint = value }) }
+
+    fn OnApplyRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.applyRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitApplyRequested(self) void { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.applyRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetApplyRequested(self, id u64) void { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.applyRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnParamTouched(self, $handler fn(wave.Effect, wave.EffectParam, bool) void) u64 { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<rackPanelParamTouched> { data.paramTouchedEvent.Clone() }).Connect(fn(value rackPanelParamTouched) void capture($handler) { handler(value.effect, value.param, value.active) }) }
+
+    fn EmitParamTouched(self, effect wave.Effect, param wave.EffectParam, active bool) void { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<rackPanelParamTouched> { data.paramTouchedEvent.Clone() }).Emit(rackPanelParamTouched { effect = effect.Clone() param = param.Clone() active = active }) }
+
+    fn ForgetParamTouched(self, id u64) void { cells.Read(self.cell, fn(data rackPanelData) cells.Signal<rackPanelParamTouched> { data.paramTouchedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.applyRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data rackPanelData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data rackPanelData) cells.Signal<rackPanelParamTouched> { data.paramTouchedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn watching(self) i32 { cells.Read(self.cell, fn(data rackPanelData) i32 { data.watching }) }
+
+    fn Bind(self, r wave.EffectRack, label String, canApply bool) void {
+        if !self.Rack().IsNull() {
+            self.Rack().Changed.Disconnect(self.watching())
+        }
+        self.SetRack(r.Clone())
+        self.SetTargetLabel(strings.Copy(label))
+        self.SetCanApply(canApply)
+        if !self.Rack().IsNull() {
+            const owner = self.Clone()
+            const id = Watch(self.Rack().Changed, fn() void capture($owner) { owner.OnRackChanged() })
+            self.cell.Edit(fn(&data rackPanelData) void capture(id) { data.watching = id })
+        }
+        self.Rebuild()
+    }
+
+    fn OnRackChanged(self) void {
+        self.EmitChanged()
+        if !self.Rack().IsNull() && self.Rack().Effects().Size() != self.LastCount() {
+            self.Rebuild()
+        }
+    }
+
+    fn Rebuild(self) void {
+        if self.Rebuilding() return
+        self.SetRebuilding(true)
+        DialogsClear(self.List())
+        self.SetLastCount(self.Rack().Effects().Size() if !self.Rack().IsNull() else -1)
+        if self.Rack().IsNull() {
+            self.List().Append(sinty.InspectorEmptyState("dev.sinty.wave", i18n.Tr("No Effects"), i18n.Tr("Select a track or a clip to edit its effects.")))
+            self.SetRebuilding(false)
+            return
+        }
+        self.SetGroup(.Some(sinty.NewPreferencesGroup(self.TargetLabel())))
+        const add = DialogsHeaderButton(values.Must(self.Group()), "list-add-symbolic", i18n.Tr("Add Effect"))
+        const owner = self.Clone()
+        discard add.OnClicked(fn() void capture($owner, add) {
+            owner.ShowAddMenu(add.AsWidget())
+        })
+        const presets = DialogsHeaderButton(values.Must(self.Group()), "view-more-symbolic", i18n.Tr("Rack Presets"))
+        const owner2 = self.Clone()
+        discard presets.OnClicked(fn() void capture($owner2, presets) {
+            owner2.ShowPresetMenu(presets.AsWidget())
+        })
+        self.List().Append(values.Must(self.Group()).AsWidget())
+        if self.Rack().Effects().Size() == 0 {
+            values.Must(self.Group()).SetDescription(i18n.Tr("Add an equalizer, dynamics, reverb, restoration or a plugin."))
+            self.SetRebuilding(false)
+            return
+        }
+        var i = 0
+        while i < self.Rack().Effects().Size() {
+            values.Must(self.Group()).AddRow(self.Card(self.Rack().Effects().At(i), i))
+            i += 1
+        }
+        if self.CanApply() {
+            const ag = sinty.NewPreferencesGroup(i18n.Tr("Render"))
+            const owner3 = self.Clone()
+            discard DialogsButtonRow(ag, i18n.Tr("Apply to Selection"), i18n.Tr("Writes the rack into the audio"), i18n.Tr("Apply"), NewConfirmedFunc(fn() void capture($owner3) {
+                owner3.EmitApplyRequested()
+            }), true)
+            self.List().Append(ag.AsWidget())
+        }
+        self.SetRebuilding(false)
+    }
+
+    fn Card(self, e wave.Effect, index i32) sit.WidgetRef {
+        const row = sinty.NewExpanderRow(e.Title(), "", "")
+        row.Row().AddCssClass("wave-effect-row")
+        const on = sit.NewSwitch()
+        on.SetActive(!e.Bypass())
+        on.SetValign(sit.Align.Center)
+        on.SetMarginEnd(12)
+        on.SetTooltipText(i18n.Tr("Enabled"))
+        const e2 = e.Clone()
+        discard on.OnNotify("active", fn() void capture($e2, on) {
+            e2.SetBypass(!on.GetActive())
+        })
+        row.Action.AddPrefix(on)
+        if e.OfflineOnly() {
+            row.Action.SetSubtitle(i18n.Tr("Applied when rendering"))
+        }
+        const more = sit.NewButtonFromIconName("view-more-symbolic")
+        more.AddCssClass("flat")
+        more.SetValign(sit.Align.Center)
+        more.SetTooltipText(i18n.Tr("Effect Options"))
+        row.Action.AddSuffix(more)
+        if e.IsPlugin() && e.LoadError() != "" { row.Action.SetSubtitle(e.LoadError()) }
+        const editor = NewEffectEditor(e)
+        editor.base().SetMarginTop(6)
+        editor.base().SetMarginBottom(6)
+        row.AddRow(editor.base())
+        row.SetExpanded(index == self.Rack().Effects().Size() - 1 || self.Rack().Effects().Size() <= 2)
+        for prow in editor.Rows().Items() {
+            const p = prow.Param()
+            const owner = self.Clone()
+            const e3 = e.Clone()
+            const p2 = p.Clone()
+            discard prow.OnTouched(fn(a bool) void capture($owner, $e3, $p2) {
+                owner.EmitParamTouched(e3, p2, a)
+            })
+        }
+        const e3 = e.Clone()
+        const owner = self.Clone()
+        discard more.OnClicked(fn() void capture(more, index, $e3, $owner) {
+            const m = sinty.NewContextMenu(more)
+            if index > 0 {
+                const owner = owner.Clone()
+                const e3 = e3.Clone()
+                m.AddItem(i18n.Tr("Move Up"), "go-up-symbolic", fn() void capture($owner, $e3, index) {
+                    owner.Rack().Move(e3, index - 1)
+                })
+            }
+            if index < owner.Rack().Effects().Size() - 1 {
+                const owner = owner.Clone()
+                const e3 = e3.Clone()
+                m.AddItem(i18n.Tr("Move Down"), "go-down-symbolic", fn() void capture($owner, $e3, index) {
+                    owner.Rack().Move(e3, index + 1)
+                })
+            }
+            m.AddSeparator()
+            for name in TextList(wave.ListPresets(e3.Kind())).Items() {
+                const n = strings.Copy(name)
+                const e3 = e3.Clone()
+                const n2 = strings.Copy(n)
+                m.AddItem(i18n.Fill1(i18n.Tr("Preset: %s"), n), "", fn() void capture($e3, $n2) {
+                    const saved = wave.LoadPreset(e3.Kind(), n2) else { return }
+                    e3.LoadText(saved)
+                })
+            }
+            const owner = owner.Clone()
+            const e3 = e3.Clone()
+            m.AddItem(i18n.Tr("Save Preset…"), "document-save-symbolic", fn() void capture($owner, $e3) {
+                owner.SaveEffectPreset(e3)
+            })
+            const e4 = e3.Clone()
+            m.AddItem(i18n.Tr("Reset to Defaults"), "edit-clear-symbolic", fn() void capture($e4) {
+                for p in e4.Parameters().Items() { e4.SetValue(p.Id, p.Fallback) }
+            })
+            m.AddSeparator()
+            const owner2 = owner.Clone()
+            const e5 = e3.Clone()
+            m.AddStyledItem(i18n.Tr("Remove"), "user-trash-symbolic", "destructive-action", fn() void capture($owner2, $e5) {
+                owner2.Rack().Remove(e5)
+            })
+            DialogsPopupAt(m, more.AsWidget(), owner.base().AsWidget())
+            owner.RebuildLater()
+        })
+        return row.AsWidget()
+    }
+
+    fn RebuildLater(self) void {
+        const owner = self.Clone()
+        discard sit.AddTimeout(0, 50, fn() bool capture($owner) {
+            if !owner.Rack().IsNull() && owner.Rack().Effects().Size() != owner.LastCount() {
+                owner.Rebuild()
+            }
+            return false
+        })
+    }
+
+    fn Win(self) Option<sit.Window> {
+        const root = self.base().GetRoot() else { return .None }
+        return root.AsWindow()
+    }
+
+    fn SaveEffectPreset(self, e wave.Effect) void {
+        const w = self.Win()
+        if w.IsNone() return
+        var body = sit.NewBox(sit.Orientation.Vertical, 0)
+        const name = values.NewVar<Option<sinty.EntryRow>>(.None, fn(value Option<sinty.EntryRow>) Option<sinty.EntryRow> { value })
+        const e2 = e.Clone()
+        const name2 = name.Clone()
+        const outcome = DialogsForm(values.Must(w), i18n.Tr("Save Preset"), i18n.Tr("Save"), &body, NewConfirmedFunc(fn() void capture($e2, $name2) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = wave.SavePreset(e2.Kind(), cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.Tr("Preset"), e2.ToJson()) else fault {
+                    failure = .Some(FaultFrom(fault))
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(err): {
+                    values.Warn("Wave: preset: " + err.Message)
+                }
+                None: {}
+            }
+        }), 460)
+            const dlg = outcome
+        const g = sinty.NewPreferencesGroup(i18n.Tr("Preset"))
+        name.Set(.Some(DialogsEntryRow(g, i18n.Tr("Name"), "")))
+        body.Append(g.AsWidget())
+        dlg.OpenDialog()
+    }
+
+    fn ShowAddMenu(self, anchor sit.WidgetRef) void {
+        if self.Rack().IsNull() return
+        const m = sinty.NewContextMenu(anchor)
+        var last = ""
+        var sub Option<sinty.ContextMenu> = .None
+        for k in Listed<wave.EffectKind>(wave.BuiltinEffects()).Items() {
+            if k.Category != last {
+                sub = .Some(m.AddSubmenu(k.Category, ""))
+                last = strings.Copy(k.Category)
+            }
+            const kind = strings.Copy(k.Kind)
+            const owner = self.Clone()
+            const kind2 = strings.Copy(kind)
+            values.Must(sub).AddItem(k.Title, "", fn() void capture($owner, $kind2) {
+                owner.AddEffect(kind2)
+            })
+        }
+        if !wave.PluginsScanned() { wave.RescanPlugins() }
+        const known = Listed<wave.PluginInfo>(wave.PluginsOf(""))
+        if known.Size() > 0 {
+            const plugs = m.AddSubmenu(i18n.Tr("Plugins"), "")
+            for p in known.Items() {
+                if p.Unsupported != "" continue
+                const kind = strings.Copy(p.Kind)
+                const owner = self.Clone()
+                const kind2 = strings.Copy(kind)
+                plugs.AddItem(p.Name + " (" + p.Format + ")", "", fn() void capture($owner, $kind2) {
+                    owner.AddEffect(kind2)
+                })
+            }
+        }
+        DialogsPopupAt(m, anchor, self.base().AsWidget())
+    }
+
+    fn AddEffect(self, kind String) void {
+        const e = EffectOf(kind, self.Rack().IsolatePlugins())
+        if e.IsNull() {
+            const shown = self.Win() else { return }
+            const w = FindWaveWindow(shown) else { return }
+            w.Toast(i18n.Tr("This effect is not available"))
+            return
+        }
+        self.Rack().Add(e, -1)
+        self.Rebuild()
+    }
+
+    fn ShowPresetMenu(self, anchor sit.WidgetRef) void {
+        if self.Rack().IsNull() return
+        const m = sinty.NewContextMenu(anchor)
+        const factory = values.GridOf<String>(cells.TextsOf(["voice", i18n.Tr("Voice Clarity"), "podcast-master", i18n.Tr("Podcast Master"), "telephone", i18n.Tr("Telephone"), "music-bed", i18n.Tr("Music Bed")]), 2)
+        var i = 0
+        while i < factory.Rows() {
+            const id = factory.At(i, 0)
+            const owner = self.Clone()
+            const id2 = strings.Copy(id)
+            m.AddItem(factory.At(i, 1), "", fn() void capture($owner, $id2) {
+                owner.Rack().LoadJson(wave.FactoryRack(id2))
+                owner.Rebuild()
+            })
+            i += 1
+        }
+        const user = TextList(wave.ListPresets("rack"))
+        if user.Size() > 0 {
+            m.AddSeparator()
+        }
+        for n in user.Items() {
+            const name = strings.Copy(n)
+            const owner = self.Clone()
+            const name2 = strings.Copy(name)
+            m.AddItem(name, "", fn() void capture($owner, $name2) {
+                owner.Rack().LoadJson(cells.OrEmpty(wave.LoadPreset("rack", name2)))
+                owner.Rebuild()
+            })
+        }
+        m.AddSeparator()
+        const owner = self.Clone()
+        m.AddItem(i18n.Tr("Save Rack Preset…"), "document-save-symbolic", fn() void capture($owner) {
+            const w = owner.Win()
+            if w.IsNone() return
+            var body = sit.NewBox(sit.Orientation.Vertical, 0)
+            const name = values.NewVar<Option<sinty.EntryRow>>(.None, fn(value Option<sinty.EntryRow>) Option<sinty.EntryRow> { value })
+            const name2 = name.Clone()
+            const owner = owner.Clone()
+            const outcome = DialogsForm(values.Must(w), i18n.Tr("Save Rack Preset"), i18n.Tr("Save"), &body, NewConfirmedFunc(fn() void capture($name2, $owner) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = wave.SavePreset("rack", cells.Strip(values.Must(name2.Get()).Text()) if cells.Strip(values.Must(name2.Get()).Text()) != "" else i18n.Tr("Rack"), owner.Rack().ToJson()) else fault {
+                        failure = .Some(FaultFrom(fault))
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        values.Warn("Wave: preset: " + e.Message)
+                    }
+                    None: {}
+                }
+            }), 460)
+            const dlg = outcome
+            const g = sinty.NewPreferencesGroup(i18n.Tr("Preset"))
+            name.Set(.Some(DialogsEntryRow(g, i18n.Tr("Name"), "")))
+            body.Append(g.AsWidget())
+            dlg.OpenDialog()
+        })
+        const owner2 = self.Clone()
+        m.AddStyledItem(i18n.Tr("Clear Rack"), "edit-clear-symbolic", "destructive-action", fn() void capture($owner2) {
+            owner2.Rack().Clear()
+            owner2.Rebuild()
+        })
+        DialogsPopupAt(m, anchor, self.base().AsWidget())
+    }
+}
+
+fn NoRackPanel() RackPanel { RackPanel { native = .None cell = cells.NullCell<rackPanelData>() } }
+
+fn rackPanelFields() rackPanelData {
+
+    rackPanelData {
+        list = .None
+        group = .None
+        canApply = false
+        windowRef = .None
+        rebuilding = false
+        watching = -1
+        lastCount = -1
+        rack = wave.NoEffectRack()
+        targetLabel = ""
+        offlineHint = false
+        applyRequestedEvent = cells.NewSignal<bool>()
+        changedEvent = cells.NewSignal<bool>()
+        paramTouchedEvent = cells.NewSignal<rackPanelParamTouched>()
+    }
+}
+
+fn freshRackPanel() RackPanel {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    RackPanel { native = .Some(base) cell = cells.NewCell(rackPanelFields()) }
+}
+
+fn NewRackPanel() RackPanel {
+    const made = freshRackPanel()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetList(sit.NewBox(sit.Orientation.Vertical, 12))
+    made.List().SetVexpand(true)
+    made.base().Append(made.List())
+    made
+}

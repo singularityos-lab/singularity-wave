@@ -291,3 +291,65 @@ methods PcmSource {
 
     fn ReadInto(self, start i64, count i64, buffer samples.Singles) void { copyBack(self.ReadAll(start, count), buffer) }
 }
+
+methods LiveMeter {
+    fn IsNull(self) bool { self.state.IsNull() }
+
+    fn HasSpectrum(self) bool { Look<meterState, bool>(self.state, fn(s meterState) bool { s.hasSpectrum }) }
+}
+
+fn NoLiveMeter() LiveMeter { LiveMeter { state = Nothing<meterState>() } }
+
+methods Effect {
+    fn ToJson(self) String {
+        var writer = js.NewWriter(false)
+        self.WriteJson(&writer)
+        writer.Text()
+    }
+
+    /// Takes the settings written by ToJson.
+    fn LoadText(self, source String) void {
+        const object = parseObject(source) else { return }
+        self.LoadJson($object)
+    }
+}
+
+methods Metadata {
+    /// The tag with this name, such as "originator-reference".
+    fn Field(self, name String) String {
+        if name == "title" return text.Copy(self.Title)
+        if name == "artist" return text.Copy(self.Artist)
+        if name == "album" return text.Copy(self.Album)
+        if name == "genre" return text.Copy(self.Genre)
+        if name == "year" return text.Copy(self.Year)
+        if name == "track" return text.Copy(self.Track)
+        if name == "comment" return text.Copy(self.Comment)
+        if name == "copyright" return text.Copy(self.Copyright)
+        if name == "description" return text.Copy(self.Description)
+        if name == "originator" return text.Copy(self.Originator)
+        if name == "originator-reference" return text.Copy(self.OriginatorReference)
+        if name == "origination-date" return text.Copy(self.OriginationDate)
+        if name == "origination-time" return text.Copy(self.OriginationTime)
+        if name == "coding-history" return text.Copy(self.CodingHistory)
+        if name == "isrc" return text.Copy(self.Isrc)
+        ""
+    }
+
+    fn SetField(&self, name String, value String) void {
+        if name == "title" { self.Title = text.Copy(value) }
+        if name == "artist" { self.Artist = text.Copy(value) }
+        if name == "album" { self.Album = text.Copy(value) }
+        if name == "genre" { self.Genre = text.Copy(value) }
+        if name == "year" { self.Year = text.Copy(value) }
+        if name == "track" { self.Track = text.Copy(value) }
+        if name == "comment" { self.Comment = text.Copy(value) }
+        if name == "copyright" { self.Copyright = text.Copy(value) }
+        if name == "description" { self.Description = text.Copy(value) }
+        if name == "originator" { self.Originator = text.Copy(value) }
+        if name == "originator-reference" { self.OriginatorReference = text.Copy(value) }
+        if name == "origination-date" { self.OriginationDate = text.Copy(value) }
+        if name == "origination-time" { self.OriginationTime = text.Copy(value) }
+        if name == "coding-history" { self.CodingHistory = text.Copy(value) }
+        if name == "isrc" { self.Isrc = text.Copy(value) }
+    }
+}

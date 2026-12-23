@@ -1,0 +1,462 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sinty.wave
+import sit
+import std.format
+import std.text as strings
+
+struct testScriptData {
+    win WaveWindow
+    lines cells.List<String>
+    index i32
+}
+
+struct TestScript implements cells.Handle<TestScript> {
+    cell cells.Cell<testScriptData>
+
+    fn Clone(self) TestScript { TestScript { cell = self.cell.Clone() } }
+
+    fn Same(self, other TestScript) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) WaveWindow { cells.Read(self.cell, fn(data testScriptData) WaveWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value WaveWindow) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Lines(self) cells.List<String> { cells.Read(self.cell, fn(data testScriptData) cells.List<String> { data.lines.Clone() }) }
+
+    fn SetLines(self, value cells.List<String>) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.lines = value.Clone() }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data testScriptData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.index = value }) }
+
+    fn Step(self) void {
+        while self.Index() < self.Lines().Size() {
+            const before = self.Index()
+            self.SetIndex(self.Index() + 1)
+            const line = cells.Strip(self.Lines().At(before))
+            if line == "" || strings.StartsWith(line, "#") continue
+            var wait u32 = 500
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Run(line) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                wait = got
+                break
+            }
+            match failure {
+                Some(e): {
+                    values.PrintError("script: " + line + " failed: " + e.Message + "\n")
+                }
+                None: {}
+            }
+            values.PrintError("script: ok " + line + "\n")
+            const owner = self.Clone()
+            discard sit.AddTimeout(0, wait, fn() bool capture($owner) {
+                owner.Step()
+                return false
+            })
+            return
+        }
+        values.PrintError("script: finished\n")
+        unported("test_script:50", "function GLib.Object.unref")
+    }
+
+    fn Shot(self, name String) Result<bool, values.Fault> {
+        const dir = cells.Or(values.EnvironmentText("WAVE_SHOTS"), values.TemporaryDirectory())
+        const argv = cells.TextsOf(["grim", values.JoinPath([strings.Copy(dir), name + ".png"])])
+        var status = 0
+        unported("test_script:67", "function GLib.Process.spawn_sync")
+        .Ok(true)
+    }
+
+    fn Sec(self, s String) f64 {
+        return values.ParseReal(s)
+    }
+
+    fn Run(self, line String) Result<u32, values.Fault> {
+        const a = cells.Split(line, " ", 0)
+        const rest = cells.Substring(line, cells.Length(a.At(0)) + 1, -1) if cells.Length(line) > cells.Length(a.At(0)) else ""
+        const rate = self.Win().CurrentRate()
+        const subject = a.At(0)
+        if subject == "sleep" return .Ok(values.UintOfI32(numeric.ParseInt(a.At(1))))
+        if subject == "open" {
+            self.Win().OpenFile(platform.FileForPath(rest))
+            return .Ok(2500)
+        }
+        if subject == "session" {
+            self.Win().NewSession(a.At(1))
+            return .Ok(1200)
+        }
+        if subject == "import" {
+            self.Win().ImportIntoSession(rest, self.Win().SessionPage().Cursor())
+            return .Ok(1500)
+        }
+        if subject == "view" {
+            self.Win().ShowView(a.At(1))
+            return .Ok(700)
+        }
+        if subject == "panel" {
+            self.Win().SetPanelVisible(true)
+            self.Win().ShowPanel(a.At(1))
+            return .Ok(700)
+        }
+        if subject == "sidebar" {
+            self.Win().SetPanelVisible(a.At(1) == "on")
+            return .Ok(400)
+        }
+        if subject == "select" {
+            if self.Win().ViewName() == "waveform" {
+                self.Win().Wave().SetSelection(values.LongOfF64(self.Sec(a.At(1)) * f64.From(rate)), values.LongOfF64(self.Sec(a.At(2)) * f64.From(rate)))
+            } else {
+                self.Win().SessionPage().SetTimeSelection(values.LongOfF64(self.Sec(a.At(1)) * f64.From(rate)), values.LongOfF64(self.Sec(a.At(2)) * f64.From(rate)))
+            }
+            return .Ok(400)
+        }
+        if subject == "cursor" {
+            if self.Win().ViewName() == "waveform" {
+                self.Win().Wave().SetSelection(values.LongOfF64(self.Sec(a.At(1)) * f64.From(rate)), values.LongOfF64(self.Sec(a.At(1)) * f64.From(rate)))
+            } else {
+                self.Win().SessionPage().MoveCursor(values.LongOfF64(self.Sec(a.At(1)) * f64.From(rate)))
+            }
+            return .Ok(300)
+        }
+        if subject == "mode" {
+            self.Win().Wave().SetMode(ViewMode.Spectral if a.At(1) == "spectral" else (ViewMode.Split if a.At(1) == "split" else ViewMode.Waveform))
+            return .Ok(1500)
+        }
+        if subject == "spectral-rect" {
+            self.Win().Wave().SetTool(SpectralTool.Rectangle)
+            return .Ok(300)
+        }
+        if subject == "spectral-box" {
+            self.Win().Wave().SelectSpectralBox(values.LongOfF64(self.Sec(a.At(1)) * f64.From(rate)), values.LongOfF64(self.Sec(a.At(2)) * f64.From(rate)), values.ParseReal(a.At(3)), values.ParseReal(a.At(4)))
+            return .Ok(600)
+        }
+        if subject == "spectral-apply" {
+            self.Win().SpectralApply(unported("test_script:127", "enum value WaveDsp.SpectralMode.HEAL") if a.At(1) == "heal" else unported("test_script:127", "enum value WaveDsp.SpectralMode.ATTENUATE"), values.ParseReal(a.At(2) if a.Size() > 2 else "-40"))
+            return .Ok(2500)
+        }
+        if subject == "batch" {
+            self.Win().OpenBatch()
+            return .Ok(1200)
+        }
+        if subject == "match" {
+            self.Win().OpenMatch()
+            return .Ok(1200)
+        }
+        if subject == "montage" {
+            self.Win().OpenMontage(rest)
+            return .Ok(3000)
+        }
+        if subject == "zoom" {
+            if a.At(1) == "fit" {
+                self.Win().Wave().ZoomFit()
+                self.Win().SessionPage().ZoomFit()
+            } else {
+                if a.At(1) == "sel" {
+                    self.Win().Wave().ZoomSelection()
+                } else {
+                    self.Win().Wave().Zoom(values.ParseReal(a.At(1)), -1.0)
+                }
+            }
+            return .Ok(600)
+        }
+        if subject == "play" {
+            self.Win().TogglePlay()
+            return .Ok(values.UintOfI32(numeric.ParseInt(a.At(1) if a.Size() > 1 else "1000")))
+        }
+        if subject == "stop" {
+            self.Win().StopAll()
+            return .Ok(300)
+        }
+        if subject == "process" {
+            self.Win().Process(a.At(1))
+            return .Ok(1500)
+        }
+        if subject == "action" {
+            values.Must(self.Win().base().Window.AsApplicationWindow()).ActivateAction(a.At(1), appcore.PlainVariant(appcore.VariantString(a.At(2)) if a.Size() > 2 else appcore.NoVariant()))
+            return .Ok(1200)
+        }
+        if subject == "marker" {
+            self.Win().AddMarker()
+            return .Ok(300)
+        }
+        if subject == "rack-add" {
+            const rack = self.Win().RackPanel().Rack()
+            if !rack.IsNull() {
+                const e = wave.CreateEffect(a.At(1), true)
+                if !e.IsNull() {
+                    rack.Add(e, -1)
+                }
+                self.Win().RackPanel().Rebuild()
+            }
+            return .Ok(600)
+        }
+        if subject == "rack-preset" {
+            if !self.Win().RackPanel().Rack().IsNull() {
+                self.Win().RackPanel().Rack().LoadJson(wave.FactoryRack(a.At(1)))
+            }
+            self.Win().RackPanel().Rebuild()
+            return .Ok(600)
+        }
+        if subject == "set-param" {
+            const r = self.Win().RackPanel().Rack()
+            if !r.IsNull() {
+                r.Effects().At(numeric.ParseInt(a.At(1))).SetValue(a.At(2), values.ParseReal(a.At(3)))
+            }
+            return .Ok(300)
+        }
+        if subject == "track" {
+            if !self.Win().Session().IsNull() {
+                self.Win().SessionPage().SelectTrack(self.Win().Session().Tracks().At(numeric.ParseInt(a.At(1))))
+            }
+            return .Ok(400)
+        }
+        if subject == "clip" {
+            if !self.Win().Session().IsNull() {
+                const ti = numeric.ParseInt(a.At(1))
+                const ci = numeric.ParseInt(a.At(2))
+                if ti >= self.Win().Session().Tracks().Size() || ci >= self.Win().Session().Tracks().At(ti).Clips().Size() {
+                    return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no such clip"))
+                }
+                const t = self.Win().Session().Tracks().At(ti)
+                self.Win().SessionPage().SelectTrack(t)
+                self.Win().SessionPage().SelectClip(t.Clips().At(ci))
+            }
+            return .Ok(400)
+        }
+        if subject == "clip-at" {
+            if !self.Win().Session().IsNull() {
+                const t = self.Win().Session().Tracks().At(numeric.ParseInt(a.At(1)))
+                const got = wave.DecoderDecodeSync(a.At(3), wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
+                const c = self.Win().Session().AddClip(t, got.Source, a.At(3), values.LongOfF64(self.Sec(a.At(2)) * f64.From(self.Win().Session().Rate())))
+                discard wave.Pool(self.Win().Session()).IdFor(c.Source(), a.At(3))
+                c.SetName(values.BaseName(a.At(3)))
+                self.Win().Session().Checkpoint(i18n.Tr("Import"))
+                self.Win().AfterEdit()
+            }
+            return .Ok(800)
+        }
+        if subject == "lanes" {
+            if !self.Win().Session().IsNull() {
+                self.Win().SessionPage().ToggleLanes(self.Win().Session().Tracks().At(numeric.ParseInt(a.At(1))), true)
+            }
+            return .Ok(400)
+        }
+        if subject == "duck" {
+            if !self.Win().Session().IsNull() {
+                for t in self.Win().Session().Tracks().Items() {
+                    if t.Duck() {
+                        discard wave.ApplyDucking(self.Win().Session(), t, t.DuckDb(), 250.0, 500.0)
+                        self.Win().SessionPage().ToggleLanes(t, true)
+                    }
+                }
+            }
+            return .Ok(800)
+        }
+        if subject == "send" {
+            if !self.Win().Session().IsNull() {
+                const t = self.Win().Session().Tracks().At(numeric.ParseInt(a.At(1)))
+                const bus = self.Win().Session().Tracks().At(numeric.ParseInt(a.At(2)))
+                const s = wave.NewSend(bus.Id())
+                s.LevelDb = -8.0
+                t.AddSend(s.Clone())
+                self.Win().Session().Checkpoint(i18n.Tr("Add Send"))
+            }
+            return .Ok(300)
+        }
+        if subject == "save-session" {
+            const done = wave.SaveSession(self.Win().Session(), rest) else fault { return .Err(FaultFrom(fault)) }
+            discard done
+            return .Ok(600)
+        }
+        if subject == "export" {
+            const o = self.Win().ExportDefaults(wave.ExportFormatFrom(a.At(1)))
+            const src = self.Win().Doc().base.Clone() if self.Win().ViewName() == "waveform" else self.Win().Session().base.Clone()
+            if !self.Win().Session().IsNull() {
+                const done = self.Win().Session().Mixer.PrepareClips() else fault { return .Err(FaultFrom(fault)) }
+                discard done
+            }
+            const done = wave.ExporterExportSync(src, a.At(2), o, wave.NewCancel(), wave.NoProgress()) else fault { return .Err(FaultFrom(fault)) }
+            discard done
+            return .Ok(600)
+        }
+        if subject == "record" {
+            self.Win().Transport().RecordButton().SetActive(true)
+            return .Ok(values.UintOfI32(numeric.ParseInt(a.At(1))))
+        }
+        if subject == "record-stop" {
+            self.Win().Transport().RecordButton().SetActive(false)
+            return .Ok(800)
+        }
+        if subject == "arm" {
+            if !self.Win().Session().IsNull() {
+                self.Win().Session().Tracks().At(numeric.ParseInt(a.At(1))).SetArmed(true)
+            }
+            self.Win().SessionPage().Rebuild()
+            return .Ok(300)
+        }
+        if subject == "click" {
+            const w = TestScriptFindAnywhere(rest)
+            if w.IsNone() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no widget " + rest))
+            }
+            if !values.Must(w).AsButton().IsNone() {
+                values.Must(values.Must(w).AsButton()).Click()
+            }
+            return .Ok(900)
+        }
+        if subject == "shot" {
+            const done = self.Shot(a.At(1)) else fault { return .Err(fault) }
+            discard done
+            return .Ok(300)
+        }
+        if subject == "shot-dialog" {
+            const done = self.Shot(a.At(1)) else fault { return .Err(fault) }
+            discard done
+            return .Ok(300)
+        }
+        if subject == "print" {
+            values.Must(self.Win().base().Window.AsApplicationWindow()).ActivateAction("print", .None)
+            return .Ok(4000)
+        }
+        if subject == "dark" {
+            unported("test_script:258", "call Singularity.Style.StyleManager.apply_color_scheme on Singularity.Style.StyleManager")
+            return .Ok(800)
+        }
+        if subject == "size" {
+            self.Win().base().Window.SetDefaultSize(numeric.ParseInt(a.At(1)), numeric.ParseInt(a.At(2)))
+            return .Ok(800)
+        }
+        if subject == "analyze" {
+            self.Win().AnalysisPanel().AnalyzeSelection()
+            return .Ok(800)
+        }
+        if subject == "measure" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.Win().AnalyzeLoudness()
+            })
+            return .Ok(3000)
+        }
+        if subject == "state" {
+            values.PrintError("script: state fullscreened=" + format.Bool(unported("test_script:270", "member Sit.Window.fullscreened of Singularity.Widgets.Window")) + " maximized=" + format.Bool(self.Win().base().Window.IsMaximized()) + "\n")
+            return .Ok(100)
+        }
+        if subject == "unmaximize" {
+            self.Win().base().Window.Unmaximize()
+            return .Ok(1000)
+        }
+        if subject == "maximize" {
+            self.Win().base().Window.Maximize()
+            return .Ok(1000)
+        }
+        if subject == "quit" {
+            const app = values.Must(self.Win().base().Window.GetApplication())
+            self.Win().base().Window.Close()
+            if !app.IsNull() {
+                app.Quit()
+            }
+            return .Ok(100)
+        }
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "unknown command"))
+    }
+}
+
+fn NoTestScript() TestScript { TestScript { cell = cells.NullCell<testScriptData>() } }
+
+fn testScriptFields() testScriptData {
+
+    testScriptData {
+        win = NoWaveWindow()
+        lines = cells.NullList<String>()
+        index = 0
+    }
+}
+
+fn freshTestScript() TestScript {
+
+    TestScript { cell = cells.NewCell(testScriptFields()) }
+}
+
+fn NewTestScript() TestScript {
+    const made = freshTestScript()
+    made
+}
+
+@threadlocal
+var testScriptStartedKept bool = false
+
+fn TestScriptStarted() bool { testScriptStartedKept.With(fn(value bool) bool { value }) }
+
+fn SetTestScriptStarted(fresh bool) void {
+    testScriptStartedKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn TestScriptMaybeRun(win WaveWindow) void {
+    const path = values.EnvironmentText("SINGULARITY_WAVE_TEST_SCRIPT")
+    if path.IsNone() || TestScriptStarted() return
+    SetTestScriptStarted(true)
+    var text Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(cells.OrEmpty(path)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(got.Text())
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("script: " + e.Message + "\n")
+            return
+        }
+        None: {}
+    }
+    const s = NewTestScript()
+    s.SetWin(win.Clone())
+    s.SetLines(cells.Split(cells.OrEmpty(text), "\n", 0))
+    unported("test_script:25", "call GLib.Object.ref on x")
+    const s2 = s.Clone()
+    discard sit.AddTimeout(0, 1200, fn() bool capture($s2) {
+        s2.Step()
+        return false
+    })
+}
+
+fn TestScriptFindLabel(w sit.WidgetRef, text String) Option<sit.WidgetRef> {
+    if !w.AsButton().IsNone() && values.Must(w.AsButton()).GetLabel() == text && w.IsVisible() return .Some(w)
+    if !w.AsLabel().IsNone() && values.Must(w.AsLabel()).GetLabel() == text && w.IsVisible() return .Some(w)
+    var c = w.GetFirstChild()
+    while !c.IsNone() {
+        const r = TestScriptFindLabel(values.Must(c), text)
+        if !r.IsNone() return r
+        c = values.Must(c).GetNextSibling()
+    }
+    return .None
+}
+
+fn TestScriptFindAnywhere(text String) Option<sit.WidgetRef> {
+    for tl in unported("test_script:71", "function Sit.Window.list_toplevels").Items() {
+        if !tl.IsVisible() continue
+        const r = TestScriptFindLabel(tl.AsWidget(), text)
+        if !r.IsNone() return r
+    }
+    return .None
+}

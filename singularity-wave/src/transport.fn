@@ -1,0 +1,185 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sit
+
+struct transportBarData {
+    playButton Option<sit.Button>
+    stopButton Option<sit.Button>
+    recordButton Option<sit.ToggleButton>
+    loopButton Option<sit.ToggleButton>
+    metronomeButton Option<sit.ToggleButton>
+    timeLabel Option<sit.Label>
+    selLabel Option<sit.Label>
+    meter LevelMeter
+    extra Option<sit.Box>
+    playClickedEvent cells.Signal<bool>
+    stopClickedEvent cells.Signal<bool>
+    startClickedEvent cells.Signal<bool>
+    endClickedEvent cells.Signal<bool>
+}
+
+struct TransportBar implements cells.Handle<TransportBar> {
+    native Option<sinty.ControlStrip>
+    cell cells.Cell<transportBarData>
+
+    fn Clone(self) TransportBar { TransportBar { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other TransportBar) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ControlStrip { values.Must(self.native) }
+
+    fn PlayButton(self) sit.Button { cells.Read(self.cell, fn(data transportBarData) sit.Button { values.Must(data.playButton) }) }
+
+    fn SetPlayButton(self, value sit.Button) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.playButton = .Some(value) }) }
+
+    fn StopButton(self) sit.Button { cells.Read(self.cell, fn(data transportBarData) sit.Button { values.Must(data.stopButton) }) }
+
+    fn SetStopButton(self, value sit.Button) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.stopButton = .Some(value) }) }
+
+    fn RecordButton(self) sit.ToggleButton { cells.Read(self.cell, fn(data transportBarData) sit.ToggleButton { values.Must(data.recordButton) }) }
+
+    fn SetRecordButton(self, value sit.ToggleButton) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.recordButton = .Some(value) }) }
+
+    fn LoopButton(self) sit.ToggleButton { cells.Read(self.cell, fn(data transportBarData) sit.ToggleButton { values.Must(data.loopButton) }) }
+
+    fn SetLoopButton(self, value sit.ToggleButton) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.loopButton = .Some(value) }) }
+
+    fn MetronomeButton(self) sit.ToggleButton { cells.Read(self.cell, fn(data transportBarData) sit.ToggleButton { values.Must(data.metronomeButton) }) }
+
+    fn SetMetronomeButton(self, value sit.ToggleButton) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.metronomeButton = .Some(value) }) }
+
+    fn TimeLabel(self) sit.Label { cells.Read(self.cell, fn(data transportBarData) sit.Label { values.Must(data.timeLabel) }) }
+
+    fn SetTimeLabel(self, value sit.Label) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.timeLabel = .Some(value) }) }
+
+    fn SelLabel(self) sit.Label { cells.Read(self.cell, fn(data transportBarData) sit.Label { values.Must(data.selLabel) }) }
+
+    fn SetSelLabel(self, value sit.Label) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.selLabel = .Some(value) }) }
+
+    fn Meter(self) LevelMeter { cells.Read(self.cell, fn(data transportBarData) LevelMeter { data.meter.Clone() }) }
+
+    fn SetMeter(self, value LevelMeter) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.meter = value.Clone() }) }
+
+    fn Extra(self) sit.Box { cells.Read(self.cell, fn(data transportBarData) sit.Box { values.Must(data.extra) }) }
+
+    fn SetExtra(self, value sit.Box) void { self.cell.Edit(fn(&data transportBarData) void capture(value) { data.extra = .Some(value) }) }
+
+    fn OnPlayClicked(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.playClickedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPlayClicked(self) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.playClickedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPlayClicked(self, id u64) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.playClickedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStopClicked(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.stopClickedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitStopClicked(self) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.stopClickedEvent.Clone() }).Emit(true) }
+
+    fn ForgetStopClicked(self, id u64) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.stopClickedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStartClicked(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.startClickedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitStartClicked(self) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.startClickedEvent.Clone() }).Emit(true) }
+
+    fn ForgetStartClicked(self, id u64) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.startClickedEvent.Clone() }).Disconnect(id) }
+
+    fn OnEndClicked(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.endClickedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitEndClicked(self) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.endClickedEvent.Clone() }).Emit(true) }
+
+    fn ForgetEndClicked(self, id u64) void { cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.endClickedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.playClickedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.stopClickedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.startClickedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data transportBarData) cells.Signal<bool> { data.endClickedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn SetPlaying(self, playing bool) void {
+        self.PlayButton().SetIconName("media-playback-pause-symbolic" if playing else "media-playback-start-symbolic")
+    }
+}
+
+fn NoTransportBar() TransportBar { TransportBar { native = .None cell = cells.NullCell<transportBarData>() } }
+
+fn transportBarFields() transportBarData {
+
+    transportBarData {
+        playButton = .None
+        stopButton = .None
+        recordButton = .None
+        loopButton = .None
+        metronomeButton = .None
+        timeLabel = .None
+        selLabel = .None
+        meter = NoLevelMeter()
+        extra = .None
+        playClickedEvent = cells.NewSignal<bool>()
+        stopClickedEvent = cells.NewSignal<bool>()
+        startClickedEvent = cells.NewSignal<bool>()
+        endClickedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshTransportBar() TransportBar {
+    const base = sinty.NewControlStrip(6, 6)
+    TransportBar { native = .Some(base) cell = cells.NewCell(transportBarFields()) }
+}
+
+fn NewTransportBar() TransportBar {
+    const made = freshTransportBar()
+    made.base().Box.AddCssClass("wave-transport")
+    const start = made.base().AddIconButton("media-skip-backward-symbolic", i18n.Tr("Go to Start (Home)"), .None)
+    const owner = made.Clone()
+    discard start.OnClicked(fn() void capture($owner) {
+        owner.EmitStartClicked()
+    })
+    made.SetPlayButton(made.base().AddIconButton("media-playback-start-symbolic", i18n.Tr("Play or Pause (Space)"), .None))
+    const owner2 = made.Clone()
+    discard made.PlayButton().OnClicked(fn() void capture($owner2) {
+        owner2.EmitPlayClicked()
+    })
+    made.SetStopButton(made.base().AddIconButton("media-playback-stop-symbolic", i18n.Tr("Stop"), .None))
+    const owner3 = made.Clone()
+    discard made.StopButton().OnClicked(fn() void capture($owner3) {
+        owner3.EmitStopClicked()
+    })
+    const end = made.base().AddIconButton("media-skip-forward-symbolic", i18n.Tr("Go to End (End)"), .None)
+    const owner4 = made.Clone()
+    discard end.OnClicked(fn() void capture($owner4) {
+        owner4.EmitEndClicked()
+    })
+    made.SetRecordButton(made.base().AddIconToggle("media-record-symbolic", i18n.Tr("Record (Shift+R)"), .None))
+    made.RecordButton().AddCssClass("wave-record")
+    made.SetLoopButton(made.base().AddIconToggle("media-playlist-repeat-symbolic", i18n.Tr("Loop the Selection"), .None))
+    made.SetMetronomeButton(made.base().AddIconToggle("alarm-symbolic", i18n.Tr("Metronome"), .None))
+    made.SetTimeLabel(made.base().AddNumericLabel())
+    made.TimeLabel().SetLabel("00:00:00.000")
+    made.TimeLabel().AddCssClass("title-4")
+    made.TimeLabel().SetMarginStart(6)
+    made.TimeLabel().SetMarginEnd(6)
+    made.SetSelLabel(sit.NewLabel(""))
+    made.SelLabel().AddCssClass("dim-label")
+    made.SelLabel().AddCssClass("numeric")
+    made.SelLabel().SetHexpand(true)
+    made.SelLabel().SetXalign(0)
+    made.SelLabel().SetEllipsize(sit.EllipsizeMode.End)
+    made.SelLabel().SetWidthChars(8)
+    made.base().Box.Append(made.SelLabel())
+    made.SetExtra(sit.NewBox(sit.Orientation.Horizontal, 4))
+    made.base().Box.Append(made.Extra())
+    made.SetMeter(NewLevelMeter(false))
+    made.Meter().base().SetValign(sit.Align.Center)
+    made.Meter().base().SetSizeRequest(120, 10)
+    made.Meter().base().SetTooltipText(i18n.Tr("Output Level"))
+    made.base().Box.Append(made.Meter().base())
+    made
+}

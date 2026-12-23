@@ -165,6 +165,15 @@ fn Spectrogram(mono Samples, frames i64, size i32, hop i32, window i32, &out Sam
     unsafe { return dspSpectrogram(mono.at(0), minWide(frames, mono.Len()), size, hop, window, out.at(0), columns) }
 }
 
+/// The windows of the analysis, as the native code numbers them.
+fn WindowHann() i32 { 0 }
+
+fn WindowHamming() i32 { 1 }
+
+fn WindowBlackmanHarris() i32 { 2 }
+
+fn WindowRectangular() i32 { 3 }
+
 /// Average magnitudes of a run, in decibels.
 fn SpectrumAverage(mono Samples, frames i64, size i32, window i32) Samples {
     const out = NewSamples(wide(size / 2 + 1))
