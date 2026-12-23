@@ -1172,10 +1172,10 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const owner = self.Clone()
         self.SetMeterTimer(sit.AddTimeout(0, 50, fn() bool capture($owner) {
             const m = owner.Player().Meter.Clone()
-            const reading = m.Read()
             if !owner.Player().Playing() {
                 m.Decay()
             }
+            const reading = m.Read()
             if owner.Recorder().Recording() {
                 const lv = samples.SinglesOf([owner.Recorder().Level(), owner.Recorder().Level()])
                 owner.Transport().Meter().SetLevels(lv, 2)
