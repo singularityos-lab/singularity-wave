@@ -117,6 +117,7 @@ static void shape_gains(float *g, float *prev, int bins, float smoothing, float 
 
 static int reduce_fn(void *ctx, int channel, int column, float *re, float *im, int bins)
 {
+    (void) column;
     ReduceCtx *r = ctx;
     float *prev = r->prev + (int64_t) channel * bins * 2;
     int first = r->last_channel != channel;
@@ -171,6 +172,7 @@ typedef struct {
 
 static int adaptive_fn(void *ctx, int channel, int column, float *re, float *im, int bins)
 {
+    (void) column;
     AdaptiveCtx *a = ctx;
     float *power = a->power + (int64_t) channel * bins;
     float *mins = a->mins + (int64_t) channel * bins * MS_SUB;
@@ -499,6 +501,7 @@ typedef struct {
 
 static int dereverb_fn(void *ctx, int channel, int column, float *re, float *im, int bins)
 {
+    (void) column;
     DereverbCtx *d = ctx;
     int D = d->delay;
     float *hist = d->hist + (int64_t) channel * bins * (D + 1);

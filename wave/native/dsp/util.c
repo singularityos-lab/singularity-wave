@@ -264,11 +264,6 @@ int wd_vad(const float *mono, int64_t frames, int rate, int frame_ms, uint8_t *f
     return (int) count;
 }
 
-static double clamp01(double v)
-{
-    return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
 static int cmp_double(const void *a, const void *b)
 {
     double x = *(const double *) a, y = *(const double *) b;
@@ -347,12 +342,11 @@ void wd_classify(const float *mono, int64_t frames, int rate, float *scores)
     if (floor_db < max_db - 40) floor_db = max_db - 40;
     if (floor_db < -65) floor_db = -65;
     int64_t act = 0, vc = 0, sw = 0;
-    double mean_db = 0, flat_sum = 0;
+    double flat_sum = 0;
     int last = -1;
     for (int64_t f = 0; f < nf; f++) {
         if (edb[f] < floor_db) continue;
         act++;
-        mean_db += edb[f];
         flat_sum += flat[f];
         if (voiced[f]) vc++;
         if (last >= 0 && last != voiced[f]) sw++;
@@ -363,34 +357,10 @@ void wd_classify(const float *mono, int64_t frames, int rate, float *scores)
         scores[3] = 0.85f;
         goto done;
     }
-    mean_db /= act;
-    double var = 0;
-    for (int64_t f = 0; f < nf; f++) {
-        if (edb[f] < floor_db) continue;
-        var += (edb[f] - mean_db) * (edb[f] - mean_db);
-    }
-    double lstd = sqrt(var / act);
     double ar = (double) act / nf;
     double vf = (double) vc / act;
     double swr = sw / ((double) act * hop / rate);
     double fl = flat_sum / act;
-    double m_in = 0, m_all = 0;
-    double env_mean = 0;
-    for (int64_t f = 0; f < nf; f++) env_mean += edb[f] < floor_db ? floor_db : edb[f];
-    env_mean /= nf;
-    for (double fr = 0.5; fr <= 20.0; fr += 0.25) {
-        double cr = 0, ci = 0;
-        for (int64_t f = 0; f < nf; f++) {
-            double v = (edb[f] < floor_db ? floor_db : edb[f]) - env_mean;
-            double ang = 2 * M_PI * fr * f / 100.0;
-            cr += v * cos(ang);
-            ci += v * sin(ang);
-        }
-        double p = cr * cr + ci * ci;
-        m_all += p;
-        if (fr >= 3 && fr <= 8) m_in += p;
-    }
-    double mod = m_all > 0 ? m_in / m_all : 0;
     double vbell = 1 - fabs(vf - 0.55) / 0.45;
     double s[4];
     double dyn = cl01((p95 - p10 - 8) / 12);
