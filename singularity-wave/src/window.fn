@@ -777,7 +777,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
 
     fn CurrentPanel(self) String {
         const found = self.Inspector().Page()
-        return strings.Copy(found) if !false else ""
+        return strings.Copy(found)
     }
 
     fn SetPanelVisible(self, visible bool) void {
@@ -1240,7 +1240,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 if self.SessionPage().TimeSelection(&a, &b) {
                     self.Transport().SelLabel().SetLabel(i18n.Fill2(i18n.TrIn("singularity-wave", "Range %s to %s"), wave.FormatTime(a, rate, true), wave.FormatTime(b, rate, true)))
                 } else {
-                    self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.TrIn("singularity-wave", "%d tracks, %s, %.0f BPM"), format.I32(self.Session().Tracks().Size()), wave.FormatTime(self.Session().Length(), rate, true), values.Fixed(self.Session().Tempo(), 0)))
+                    self.Transport().SelLabel().SetLabel(i18n.Fill3(i18n.TrIn("singularity-wave", "%d tracks, %s, %.0f BPM"), format.I32(self.Session().Tracks().Size()), wave.FormatTime(self.Session().Length(), rate, true), i18n.FormatFixed(self.Session().Tempo(), 0)))
                 }
             }
         }
@@ -2772,7 +2772,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             const owner = self.Clone()
             discard sit.AddTimeout(0, 500, fn() bool capture($owner) {
                 const ns = owner.Recorder().MonitorLatency()
-                owner.Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Monitoring with %.1f ms of latency"), values.Fixed(values.RealOfI64(ns) / 1e6, 1)) if ns >= 0 else i18n.TrIn("singularity-wave", "Monitoring the input"))
+                owner.Toast(i18n.Fill1(i18n.TrIn("singularity-wave", "Monitoring with %.1f ms of latency"), i18n.FormatFixed(values.RealOfI64(ns) / 1e6, 1)) if ns >= 0 else i18n.TrIn("singularity-wave", "Monitoring the input"))
                 return false
             })
             break

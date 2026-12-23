@@ -47,12 +47,12 @@ fn NewLoudnessResult() LoudnessResult {
 }
 
 fn FormatLufs(value f64) String {
-    if num.IsFinite(value) return num.Fixed(value, 1) + " LUFS"
+    if num.IsFinite(value) return i18n.FormatFixed(value, 1) + " LUFS"
     i18n.TrIn("singularity-wave", "Silent")
 }
 
 fn FormatDb(value f64, unit String) String {
-    if num.IsFinite(value) return num.Fixed(value, 1) + " " + unit
+    if num.IsFinite(value) return i18n.FormatFixed(value, 1) + " " + unit
     "-inf " + unit
 }
 

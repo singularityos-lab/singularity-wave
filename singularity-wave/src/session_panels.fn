@@ -434,7 +434,7 @@ struct EssentialPanel implements cells.Handle<EssentialPanel> {
                     typeValue3.SetIndex(values.UintOfI32(i))
                 }
             }
-            owner2.Win().Toast(i18n.Fill2(i18n.TrIn("singularity-wave", "Looks like %s (%.0f%% sure)"), values.Down(r.Label()), values.Fixed(values.Single(scores.At(i64.From(rolePlace(r))) * 100.0), 0)))
+            owner2.Win().Toast(i18n.Fill2(i18n.TrIn("singularity-wave", "Looks like %s (%.0f%% sure)"), values.Down(r.Label()), i18n.FormatFixed(values.Single(scores.At(i64.From(rolePlace(r))) * 100.0), 0)))
         })
         if !cells.IsText(role, "") {
             self.BuildControls(controls, rack, cells.OrEmpty(role))
@@ -754,7 +754,7 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
         self.SetStatus(i18n.TrIn("singularity-wave", "Listening…"))
         const owner = self.Clone()
         discard tr.Progress.Connect(fn(event wave.Event) void capture($owner) {
-            owner.SetStatus(i18n.Fill1(i18n.TrIn("singularity-wave", "Transcribing, %.0f%%"), values.Fixed(event.Real * 100.0, 0)))
+            owner.SetStatus(i18n.Fill1(i18n.TrIn("singularity-wave", "Transcribing, %.0f%%"), i18n.FormatFixed(event.Real * 100.0, 0)))
         })
         self.SetCancel(wave.NewCancel())
         var failure Option<values.Fault> = .None

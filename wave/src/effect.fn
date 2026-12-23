@@ -52,7 +52,7 @@ struct EffectParam implements col.Cloner<EffectParam> {
         if size >= 100.0 {
             decimals = 0
         }
-        const digits = num.Fixed(value, decimals)
+        const digits = i18n.FormatFixed(value, decimals)
         if text.IsEmpty(self.Unit) return digits
         digits + " " + self.Unit
     }

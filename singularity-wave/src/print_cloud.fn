@@ -181,7 +181,7 @@ struct WavePrintSource implements cells.Handle<WavePrintSource> {
                 var kind = i18n.Fill1(i18n.TrNIn("singularity-wave", "%d clip", "%d clips", count), format.I32(count))
                 if t.Kind() == wave.TrackKind.Bus { kind = i18n.TrIn("singularity-wave", "Bus") }
                 if t.Kind() == wave.TrackKind.Video { kind = i18n.TrIn("singularity-wave", "Video") }
-                lines.Add(t.Name() + "    " + kind + "    " + values.Fixed(t.VolumeDb(), 1) + " dB    " + fx)
+                lines.Add(t.Name() + "    " + kind + "    " + i18n.FormatFixed(t.VolumeDb(), 1) + " dB    " + fx)
             }
             lines.Add("")
         }

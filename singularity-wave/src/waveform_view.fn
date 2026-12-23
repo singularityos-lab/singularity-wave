@@ -978,7 +978,7 @@ struct WaveformView implements cells.Handle<WaveformView> {
             cr.MoveTo(x + 0.5, f64.From(WaveformViewRuler() - 8))
             cr.LineTo(x + 0.5, f64.From(WaveformViewRuler()))
             cr.Stroke()
-            const label = values.Fixed(t, 4 if step < 0.001 else (3 if step < 0.01 else (2 if step < 0.1 else 1))) if step < 1.0 else wave.FormatTime(values.LongOfF64(t * f64.From(self.Doc().Rate())), self.Doc().Rate(), false)
+            const label = i18n.FormatFixed(t, 4 if step < 0.001 else (3 if step < 0.01 else (2 if step < 0.1 else 1))) if step < 1.0 else wave.FormatTime(values.LongOfF64(t * f64.From(self.Doc().Rate())), self.Doc().Rate(), false)
             Text(cr, self.base().AsWidget(), label, x + 3.0, 2.0, 8.0, false)
             t += step
         }

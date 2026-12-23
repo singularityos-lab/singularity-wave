@@ -604,7 +604,7 @@ fn ShowMatch(win WaveWindow) void {
                 good
             })
             win2Kept.ApplyBusy(false)
-            win2Kept.Toast(i18n.Fill2(i18n.TrIn("singularity-wave", "%d files matched to %.0f LUFS"), format.I32(ok), values.Fixed(level, 0)))
+            win2Kept.Toast(i18n.Fill2(i18n.TrIn("singularity-wave", "%d files matched to %.0f LUFS"), format.I32(ok), i18n.FormatFixed(level, 0)))
         })
     }), 560)
     const dlg = outcome

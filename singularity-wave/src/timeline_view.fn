@@ -582,7 +582,7 @@ struct TimelineCanvas implements cells.Handle<TimelineCanvas> {
             cr.Fill()
         }
         Set(cr, Fg(self.base().AsWidget()), 0.9)
-        const label = c.Name() + ("  " + values.Fixed(c.Stretch() * 100.0, 0) + "%" if c.Stretch() != 1.0 else "") + ("  " + values.Signed(values.Fixed(c.Pitch(), 1)) + " st" if c.Pitch() != 0.0 else "") + ("  " + i18n.Fill2(i18n.TrIn("singularity-wave", "take %d of %d"), format.I32(c.ActiveTake() + 1), format.I32(c.Takes().Size())) if c.Takes().Size() > 1 else "")
+        const label = c.Name() + ("  " + i18n.FormatFixed(c.Stretch() * 100.0, 0) + "%" if c.Stretch() != 1.0 else "") + ("  " + values.Signed(i18n.FormatFixed(c.Pitch(), 1)) + " st" if c.Pitch() != 0.0 else "") + ("  " + i18n.Fill2(i18n.TrIn("singularity-wave", "take %d of %d"), format.I32(c.ActiveTake() + 1), format.I32(c.Takes().Size())) if c.Takes().Size() > 1 else "")
         Text(cr, self.base().AsWidget(), label, x0 + 6.0, top + 1.0, 8.0, true)
         Set(cr, Fg(self.base().AsWidget()), 0.8)
         cr.SetLineWidth(1.5)
@@ -1002,7 +1002,7 @@ struct SessionPage implements cells.Handle<SessionPage> {
 
     fn SyncTempo(self) void {
         if !self.Session().IsNull() {
-            self.Tempo().Item.SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "%.0f BPM"), values.Fixed(self.Session().Tempo(), 0)))
+            self.Tempo().Item.SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "%.0f BPM"), i18n.FormatFixed(self.Session().Tempo(), 0)))
         }
     }
 

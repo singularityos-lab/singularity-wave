@@ -204,7 +204,7 @@ struct ChannelStrip implements cells.Handle<ChannelStrip> {
         match m {
             Some(heard): {
                 self.Meter().SetLevels(wave.SinglesFrom(heard.Peak), numeric.MinInt(self.Track().Channels(), 8))
-                self.Gr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "GR %.1f dB"), values.Fixed(heard.Reduction, 1)) if heard.Reduction > 0.1 else "")
+                self.Gr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "GR %.1f dB"), i18n.FormatFixed(heard.Reduction, 1)) if heard.Reduction > 0.1 else "")
             }
             None: {}
         }
@@ -340,7 +340,7 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
     const page2 = page.Clone()
     discard made.Fader().OnValueChanged(fn() void capture($t2, $owner, $page2) {
         t2.SetVolumeDb(owner.Fader().GetValue())
-        owner.VolLabel().SetLabel(values.Fixed(t2.VolumeDb(), 1) + " dB")
+        owner.VolLabel().SetLabel(i18n.FormatFixed(t2.VolumeDb(), 1) + " dB")
         page2.Win().Automation().Touch(t2, "volume", t2.VolumeDb())
     })
     const press = sit.NewGestureClick()
@@ -365,7 +365,7 @@ fn NewChannelStrip(page SessionPage, t wave.Track, isMaster bool) ChannelStrip {
     made.base().Append(mid)
     made.SetBottom(sit.NewBox(sit.Orientation.Vertical, 6))
     made.base().Append(made.Bottom())
-    made.SetVolLabel(sit.NewLabel(values.Fixed(t.VolumeDb(), 1) + " dB"))
+    made.SetVolLabel(sit.NewLabel(i18n.FormatFixed(t.VolumeDb(), 1) + " dB"))
     made.VolLabel().AddCssClass("caption")
     made.VolLabel().AddCssClass("numeric")
     made.Bottom().Append(made.VolLabel())

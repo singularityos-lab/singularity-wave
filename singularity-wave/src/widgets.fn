@@ -201,14 +201,14 @@ struct LoudnessGauge implements cells.Handle<LoudnessGauge> {
             cr.Arc(cx, cy, r - 14.0, numeric.Pi() * 0.75, self.Angle(self.Momentary()))
             cr.Stroke()
         }
-        const big = values.Fixed(self.Integrated(), 1) if numeric.IsFinite(self.Integrated()) else "--"
+        const big = i18n.FormatFixed(self.Integrated(), 1) if numeric.IsFinite(self.Integrated()) else "--"
         const bw = TextWidth(self.base().AsWidget(), big, 26.0)
         Set(cr, fg, 1.0)
         Text(cr, self.base().AsWidget(), big, cx - bw / 2.0, cy - 22.0, 26.0, true)
         const unit = i18n.TrIn("singularity-wave", "LUFS integrated")
         Set(cr, fg, 0.6)
         Text(cr, self.base().AsWidget(), unit, cx - TextWidth(self.base().AsWidget(), unit, 9.0) / 2.0, cy + 14.0, 9.0, false)
-        const tgt = i18n.Fill1(i18n.TrIn("singularity-wave", "Target %.0f"), values.Fixed(self.Target(), 0))
+        const tgt = i18n.Fill1(i18n.TrIn("singularity-wave", "Target %.0f"), i18n.FormatFixed(self.Target(), 0))
         Text(cr, self.base().AsWidget(), tgt, cx - TextWidth(self.base().AsWidget(), tgt, 9.0) / 2.0, cy + 30.0, 9.0, false)
     }
 }

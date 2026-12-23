@@ -347,7 +347,7 @@ struct LoudnessPanel implements cells.Handle<LoudnessPanel> {
         self.Integrated().SetLabel(wave.FormatLufs(r.Integrated))
         self.ShortTerm().SetLabel(wave.FormatLufs(r.ShortTermMax))
         self.Momentary().SetLabel(wave.FormatLufs(r.MomentaryMax))
-        self.Range().SetLabel(values.Fixed(r.Range, 1) + " LU")
+        self.Range().SetLabel(i18n.FormatFixed(r.Range, 1) + " LU")
         self.TruePeak().SetLabel(wave.FormatDb(r.TruePeak, "dBTP"))
         self.Gauge().Update(r.MomentaryMax, r.ShortTermMax, r.Integrated)
     }
@@ -504,7 +504,7 @@ struct AnalysisPanel implements cells.Handle<AnalysisPanel> {
     fn Live(self, m wave.LiveMeter) void {
         const heard = m.Read()
         self.Scope().Update(wave.SinglesFrom(heard.Scope), heard.ScopeFrames, heard.Correlation)
-        self.Corr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "Correlation %.2f"), values.Fixed(heard.Correlation, 2)))
+        self.Corr().SetLabel(i18n.Fill1(i18n.TrIn("singularity-wave", "Correlation %.2f"), i18n.FormatFixed(heard.Correlation, 2)))
     }
 }
 
