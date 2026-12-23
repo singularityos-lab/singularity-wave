@@ -977,6 +977,18 @@ struct VideoPanel implements cells.Handle<VideoPanel> {
         discard playbin.Seek(1.0, flags, milliseconds * 1000000, -1)
     }
 
+    fn CurrentUri(self) String { cells.Read(self.cell, fn(data videoPanelData) String { strings.Copy(data.currentUri) }) }
+
+    fn SetCurrentUri(self, value String) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.currentUri = strings.Copy(value) }) }
+
+    fn Info(self) sinty.ActionRow { cells.Read(self.cell, fn(data videoPanelData) sinty.ActionRow { values.Must(data.info) }) }
+
+    fn SetInfo(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.info = .Some(value) }) }
+
+    fn LastSeek(self) i64 { cells.Read(self.cell, fn(data videoPanelData) i64 { data.lastSeek }) }
+
+    fn SetLastSeek(self, value i64) void { self.cell.Edit(fn(&data videoPanelData) void capture(value) { data.lastSeek = value }) }
+
     fn Refresh(self) void {
         const s = self.Win().Session()
         const has = !s.IsNull() && self.Win().ViewName() != "waveform" && s.VideoTrack().IsSome()
