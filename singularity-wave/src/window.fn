@@ -603,7 +603,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     }
 
     fn FillRecent(self) void {
-        self.RecentList().Clear()
+        self.RecentList().EndRows()
         const items = cells.NewList<sit.RecentInfo>(copyRecent, sameRecent)
         const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
         const each = cells.NewList<sit.RecentInfo>(copyRecent, sameRecent)

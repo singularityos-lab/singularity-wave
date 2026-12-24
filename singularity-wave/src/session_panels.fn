@@ -675,7 +675,9 @@ struct TranscriptPanel implements cells.Handle<TranscriptPanel> {
         while true {
             c = self.Words().GetFirstChild()
             if !(!c.IsNone()) break
-            self.Words().Remove(values.Must(c))
+            const gone = values.Must(c)
+            self.Words().Remove(gone)
+            sit.ReleaseWidget(gone)
         }
         self.Chips().Clear()
         self.WordsGroup().Root.SetVisible(!self.Transcript().IsNull() && self.Transcript().Words.Len() > 0)
