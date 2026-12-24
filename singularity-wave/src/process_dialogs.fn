@@ -167,7 +167,7 @@ fn Open(win WaveWindow, what String, doc wave.Document, a i64, b i64) void {
         done = NewConfirmedFunc(fn() void capture($win2, $doc2, dur, freq, lvl) {
             const doc2Kept = doc2.Clone()
             const win2Kept = win2.Clone()
-            win2Kept.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, $win2Kept, dur, freq, lvl) {
+            win2.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($doc2Kept, $win2Kept, dur, freq, lvl) {
                 wave.GenerateTone(doc2Kept, win2Kept.Wave().Cursor(), dur.GetValue(), freq.GetValue(), lvl.GetValue()) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))

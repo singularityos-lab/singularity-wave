@@ -677,7 +677,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         const owner3 = self.Clone()
         discard self.Wave().OnFadeApplied(fn(fadeIn bool, frames i64, curve i32) void capture($owner3) {
             const owner3Kept = owner3.Clone()
-            owner3Kept.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner3Kept, fadeIn, frames, curve) {
+            owner3.RunDoc(NewDocOp(fn() Result<bool, values.Fault> capture($owner3Kept, fadeIn, frames, curve) {
                 wave.Fade(owner3Kept.Doc(), 0 if fadeIn else owner3Kept.Doc().Length() - frames, frames if fadeIn else owner3Kept.Doc().Length(), fadeIn, curve) else fault { return .Err(FaultFrom(fault)) }
                 .Ok(true)
             }))
