@@ -22,6 +22,8 @@ struct waveAppData {
     newKind String
     montagePath String
     carried cells.Map<String, wave.PcmSource>
+    restoring cells.Map<String, u64>
+    moveFault Option<String>
 }
 
 /// The application as its windows see it. Copies reach the same application.
@@ -36,6 +38,8 @@ struct WaveApp {
     fn settings(self) appcore.Settings { cells.Read(self.cell, fn(data waveAppData) appcore.Settings { data.settings.Clone() }) }
 
     fn Devices(self) wave.DeviceList { cells.Read(self.cell, fn(data waveAppData) wave.DeviceList { data.devices.Clone() }) }
+
+    fn restoring(self) cells.Map<String, u64> { cells.Read(self.cell, fn(data waveAppData) cells.Map<String, u64> { data.restoring.Clone() }) }
 
     fn RateSetting(self) i32 { numeric.ParseInt(self.Str("sample-rate", "48000")) }
 
@@ -259,13 +263,37 @@ struct waveState implements sinty.AppState<waveState> {
         const w = NewWaveWindow(self.app)
         const target = w.Clone()
         const saved = appcore.VariantFromSinty(data)
-        fibers.Start(fn() void capture($target, $saved) {
+        const key = sinty.WidgetKey(w.base().Window)
+        const app = self.app.Clone()
+        self.app.cell.Edit(fn(&data waveAppData) void { data.moveFault = .None })
+        self.app.restoring().Set(strings.Copy(key), 0)
+        fibers.Start(fn() void capture($target, $saved, $key, $app) {
             match target.RestoreMigration(saved) {
                 Ok(_): {}
-                Err(fault): { values.PrintError("Wave: " + fault.Message + "\n") }
+                Err(fault): { app.cell.Edit(fn(&data waveAppData) void capture(fault) { data.moveFault = .Some(strings.Copy(fault.Message)) }) }
             }
+            const code = values.ValueOr<u64>(app.restoring().Get(key), 0)
+            discard app.restoring().Unset(key)
+            if code != 0 { app.host.Emitter().Emit(code) }
         })
+        if self.RebuildFault().IsSome() {
+            w.base().Window.Destroy()
+            return .None
+        }
         .Some(w.base().Window)
+    }
+
+    fn RebuildFault(&self) Option<sinty.MigrationError> {
+        const fault = cells.Read(self.app.cell, fn(data waveAppData) Option<String> { cells.CopyOption(data.moveFault) })
+        if fault.IsNone() return .None
+        .Some(sinty.MigrationError { Failure = .Failed Message = cells.OrEmpty(fault) })
+    }
+
+    fn WaitForWindow(&self, window sit.Window, code u64) bool {
+        const key = sinty.WidgetKey(window)
+        if !self.app.restoring().Has(key) return false
+        self.app.restoring().Set(strings.Copy(key), code)
+        true
     }
 
     fn Shutdown(&self) void { self.app.Devices().Stop() }
@@ -352,6 +380,8 @@ fn main(args [String]) i32 {
                     newKind = ""
                     montagePath = ""
                     carried = cells.TextMap<wave.PcmSource>(fn(s wave.PcmSource) wave.PcmSource { s.Clone() })
+                    restoring = cells.TextMap<u64>(fn(value u64) u64 { value })
+                    moveFault = .None
                 })
             }
         }
