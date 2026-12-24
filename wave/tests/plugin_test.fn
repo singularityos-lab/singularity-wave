@@ -10,22 +10,22 @@ import texts
 
 fn oneWord(source String) texts.List {
     var list = texts.NewList()
-    list.Add(source)
+    list.Append(source)
     list
 }
 
 fn build(output String, sources texts.List) void {
     var command = texts.NewList()
-    command.Add(filled(gio.Getenv("CC"), "cc"))
-    command.Add("-shared")
-    command.Add("-fPIC")
-    command.Add("-w")
-    command.Add("-Inative/plugins")
-    command.Add("-o")
-    command.Add(output)
+    command.Append(filled(gio.Getenv("CC"), "cc"))
+    command.Append("-shared")
+    command.Append("-fPIC")
+    command.Append("-w")
+    command.Append("-Inative/plugins")
+    command.Append("-o")
+    command.Append(output)
     var index = 0
     while index < sources.Len() {
-        command.Add(sources.At(index))
+        command.Append(sources.At(index))
         index += 1
     }
     finish(command)
@@ -62,9 +62,9 @@ fn pluginFixtures() void {
     const host = joined(directory, "singularity-wave-plugin-host")
     const parts = ["-w", "-Inative/plugins", "-o", text.Copy(host), "native/plugins/host_main.c", "native/plugins/ttl.c", "native/plugins/wp_util.c", "native/plugins/lv2.c", "native/plugins/ladspa.c", "native/plugins/clap.c", "native/plugins/plugin.c", "native/plugins/instance.c", "native/plugins/presets.c", "-ldl", "-lm", "-lpthread"]
     var command = texts.NewList()
-    command.Add(filled(gio.Getenv("CC"), "cc"))
+    command.Append(filled(gio.Getenv("CC"), "cc"))
     for piece in parts {
-        command.Add(piece)
+        command.Append(piece)
     }
     finish(command)
     discard gio.Setenv("SINGULARITY_WAVE_PLUGIN_HOST", host, true)

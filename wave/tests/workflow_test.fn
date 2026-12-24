@@ -246,7 +246,7 @@ test "damaged files are refused" {
             flips -= 1
         }
         match probed(data) {
-            Some(file): expect(check(file.Frames >= 0 && file.Channels >= 1 && file.Channels <= 64, "mutated wav sane"))
+            Some(file): expect(check(file.Frames() >= 0 && file.Channels >= 1 && file.Channels <= 64, "mutated wav sane"))
             None: {}
         }
         round += 1

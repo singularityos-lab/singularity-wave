@@ -23,7 +23,8 @@ test "every effect runs and comes back from JSON" {
         expect(check(!text.IsEmpty(effect.Title()), "create " + kind))
         effect.Prepare(48000, 2)
         var buffer = sine(48000, 2, 0.2, 440.0, 0.3)
-        effect.Run(&buffer, buffer.Len() / 2)
+        const bufferFrames = buffer.Len() / 2
+        effect.Run(&buffer, bufferFrames)
         var finite = true
         var at i64 = 0
         while at < buffer.Len() {
@@ -51,7 +52,8 @@ test "equalizer and compressor report what they do" {
     compressor.SetValue("threshold", -30.0)
     compressor.SetValue("ratio", 4.0)
     var loud = sine(48000, 2, 0.5, 440.0, 0.9)
-    compressor.Run(&loud, loud.Len() / 2)
+    const loudFrames = loud.Len() / 2
+    compressor.Run(&loud, loudFrames)
     expect(check(compressor.Reduction() > 6.0, "compressor reports gain reduction"))
 }
 
@@ -62,11 +64,13 @@ test "a rack applies its effects and presets are kept" {
     rack.Add(gain, -1)
     gain.SetValue("gain", -6.0)
     var buffer = sine(48000, 2, 0.1, 440.0, 0.5)
-    rack.Process(&buffer, buffer.Len() / 2)
+    const bufferFrames = buffer.Len() / 2
+    rack.Process(&buffer, bufferFrames)
     expect(check(near(PeakOf(buffer, buffer.Len()), 0.25, 0.01), "rack applies gain"))
     gain.SetBypass(true)
     var untouched = sine(48000, 2, 0.1, 440.0, 0.5)
-    rack.Process(&untouched, untouched.Len() / 2)
+    const untouchedFrames = untouched.Len() / 2
+    rack.Process(&untouched, untouchedFrames)
     expect(check(near(PeakOf(untouched, untouched.Len()), 0.5, 0.001), "bypass passes audio"))
     expect(worked(SavePreset("utility", "Half", effectText(gain))))
     expect(check(col.HasText(ListPresets("utility"), "Half") && !LoadPreset("utility", "Half").IsNone(), "effect presets saved and listed"))
