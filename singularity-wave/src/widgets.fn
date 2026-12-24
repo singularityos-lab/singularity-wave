@@ -44,15 +44,19 @@ struct LevelMeter implements cells.Handle<LevelMeter> {
     fn SetVertical(self, value bool) void { self.cell.Edit(fn(&data levelMeterData) void capture(value) { data.vertical = value }) }
 
     fn SetLevels(self, p samples.Singles, n i32) void {
+        var moved = false
         if self.Peaks().Size() != n {
+            moved = true
             self.SetPeaks(samples.NewSingles(n))
             self.SetHolds(samples.NewSingles(n))
         }
         for i in range(0, n, 1) {
+            const hold = values.Single(numeric.Max(values.Single(self.Holds().At(i) * 0.9700000286102295), p.At(i)))
+            if meterPlace(self.Peaks().At(i)) != meterPlace(p.At(i)) || meterPlace(self.Holds().At(i)) != meterPlace(hold) { moved = true }
             self.Peaks().Set(i, p.At(i))
-            self.Holds().Set(i, values.Single(numeric.Max(values.Single(self.Holds().At(i) * 0.9700000286102295), p.At(i))))
+            self.Holds().Set(i, hold)
         }
-        self.base().QueueDraw()
+        if moved { self.base().QueueDraw() }
     }
 
     fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
@@ -61,9 +65,8 @@ struct LevelMeter implements cells.Handle<LevelMeter> {
         Rounded(cr, 0.0, 0.0, f64.From(w), f64.From(h), 3.0)
         cr.Fill()
         for i in range(0, n, 1) {
-            const db = 20.0 * numeric.Log10(self.Peaks().At(i)) if self.Peaks().At(i) > 0.0 else -100.0
-            const v = DbToMeter(db)
-            const hold = DbToMeter(20.0 * numeric.Log10(self.Holds().At(i)) if self.Holds().At(i) > 0.0 else -100.0)
+            const v = meterPlace(self.Peaks().At(i))
+            const hold = meterPlace(self.Holds().At(i))
             if self.Vertical() {
                 const bw = f64.From(w - (n - 1)) / f64.From(n)
                 const x = f64.From(i) * (bw + 1.0)
@@ -705,6 +708,7 @@ fn SetEqGraphAnalyzer(fresh wave.LiveMeter) void {
 
 struct dynamicsGraphData {
     fx wave.Effect
+    shown f64
 }
 
 struct DynamicsGraph implements cells.Handle<DynamicsGraph> {
@@ -724,6 +728,17 @@ struct DynamicsGraph implements cells.Handle<DynamicsGraph> {
     fn Fx(self) wave.Effect { cells.Read(self.cell, fn(data dynamicsGraphData) wave.Effect { data.fx.Clone() }) }
 
     fn SetFx(self, value wave.Effect) void { self.cell.Edit(fn(&data dynamicsGraphData) void capture(value) { data.fx = value.Clone() }) }
+
+    fn Reduction(self) f64 { numeric.Clamp(self.Fx().Reduction() / 24.0, 0.0, 1.0) }
+
+    /// Tells whether the gain reduction moved since the last call.
+    fn Moved(self) bool {
+        const now = self.Reduction()
+        const before = cells.Read(self.cell, fn(data dynamicsGraphData) f64 { data.shown })
+        if before == now return false
+        self.cell.Edit(fn(&data dynamicsGraphData) void capture(now) { data.shown = now })
+        true
+    }
 
     fn Draw(self, a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void {
         const fg = Fg(self.base().AsWidget())
@@ -749,7 +764,7 @@ struct DynamicsGraph implements cells.Handle<DynamicsGraph> {
         Accent(cr, 1.0)
         cr.SetLineWidth(2.0)
         cr.Stroke()
-        const gr = numeric.Clamp(self.Fx().Reduction() / 24.0, 0.0, 1.0)
+        const gr = self.Reduction()
         Set(cr, fg, 0.08)
         cr.Rectangle(f64.From(side + 8), 0.0, 12.0, f64.From(side))
         cr.Fill()
@@ -765,6 +780,7 @@ fn dynamicsGraphFields() dynamicsGraphData {
 
     dynamicsGraphData {
         fx = wave.NoEffect()
+        shown = 0.0
     }
 }
 
@@ -786,7 +802,7 @@ fn NewDynamicsGraph(fx wave.Effect) DynamicsGraph {
     })
     const owner3 = made.Clone()
     discard made.base().AddTickCallback(fn(valueValue sit.FrameClock) bool capture($owner3) {
-        owner3.base().QueueDraw()
+        if owner3.Moved() { owner3.base().QueueDraw() }
         return true
     })
     made
@@ -1196,6 +1212,9 @@ fn TextWidth(w sit.WidgetRef, s String, size f64) f64 {
     ph = size2.Height
     return f64.From(pw)
 }
+
+/// The place of a level along the meter, from 0 to 1.
+fn meterPlace(level f64) f64 { DbToMeter(20.0 * numeric.Log10(level) if level > 0.0 else -100.0) }
 
 fn DbToMeter(db f64) f64 {
     if !numeric.IsFinite(db) || db < -60.0 return 0.0

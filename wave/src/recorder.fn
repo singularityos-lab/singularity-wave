@@ -370,6 +370,12 @@ struct Recorder {
     /// Plays an input straight to the output with that many samples of delay.
     fn StartMonitor(self, input InputDevice, rate i32, channels i32, latency i32) Result<void, Fault> {
         self.StopMonitor()
+        const middle = match media.ParseBin("audioconvert ! audioresample ! capsfilter caps=\"" + rawCaps(rate, channels, false) + "\"") {
+            Ok(made): made
+            Err(problem): {
+                return .Err(FaultOf($problem))
+            }
+        }
         const source = match MakeSource(input) {
             Ok(made): made
             Err(fault): {
@@ -380,12 +386,6 @@ struct Recorder {
             Ok(made): made
             Err(fault): {
                 return .Err(fault)
-            }
-        }
-        const middle = match media.ParseBin("audioconvert ! audioresample ! " + rawCaps(rate, channels, false)) {
-            Ok(made): made
-            Err(problem): {
-                return .Err(FaultOf($problem))
             }
         }
         discard source.SetState(.Ready)
