@@ -215,7 +215,7 @@ struct HistoryPanel implements cells.Handle<HistoryPanel> {
     fn SetGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data historyPanelData) void capture(value) { data.group = .Some(value) }) }
 
     fn Refresh(self) void {
-        self.Group().Clear()
+        self.Group().EndRows()
         var labels = cells.NullList<String>()
         var index = 0
         self.Win().HistoryLabels(&labels, &index)

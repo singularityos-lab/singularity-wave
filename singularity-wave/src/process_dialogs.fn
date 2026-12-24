@@ -626,7 +626,7 @@ fn ShowMatch(win WaveWindow) void {
             if outcome2.Size() == 0 return
             for file in outcome2.Items() { files3Kept.Add(cells.OrEmpty(file.GetPath())) }
             entries2Kept.Set(Listed<wave.MatchEntry>(wave.AnalyzeLoudness(TextVec(files3Kept))))
-            g.Clear()
+            g.EndRows()
             for e in entries2Kept.Get().Items() {
                 g.AddRow(sinty.NewActionRow(values.BaseName(e.Path), matchDetail(e)).AsWidget())
             }
