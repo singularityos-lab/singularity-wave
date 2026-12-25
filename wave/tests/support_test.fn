@@ -139,7 +139,7 @@ fn clipOf(track Track, index i32) Clip {
     }
 }
 
-fn contains(value String, piece String) bool { !text.IsEmpty(texts.Cut(value, piece).After) }
+fn contains(value String, piece String) bool { text.Contains(value, piece) }
 
 fn takeList(&object tree.Object, key String) Option<own tree.Array> { js.TakeArray(&object, key) }
 

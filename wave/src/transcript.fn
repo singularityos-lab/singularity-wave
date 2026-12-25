@@ -239,7 +239,7 @@ fn transcribeWithCommand(arguments col.Vec<String>, file String, language String
         discard index
         command.Append(texts.Replace(texts.Replace(argument, "%f", file), "%l", filled(language, "auto")))
     })
-    match sinty.RunCommand(command, 4 | 8 | 32) {
+    match sinty.RunCommand(command, 4 | 32) {
         Err(problem): .Err(FaultOf($problem))
         Ok(result): {
             if !result.Succeeded return .Err(FaultOf(i18n.TrIn("singularity-wave", "The speech engine stopped unexpectedly")))

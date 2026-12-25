@@ -13,6 +13,8 @@ extern c fn postSend(signal u64, whole i64, real f64, words *const u8) void as w
 extern c fn postTake(signal *u64, whole *i64, real *f64) *void as wave_post_take
 extern c fn postText(entry *void) *const u8 as wave_post_text
 extern c fn postFree(entry *void) void as wave_post_free
+extern c fn postEnd() void as wave_post_end
+extern c fn postHasEnded() i32 as wave_post_has_ended
 
 /// What a signal tells its handlers.
 struct Event {
@@ -24,6 +26,8 @@ struct Event {
 struct signalTable {
     handlers col.Map<sinty.HandlersOf<Event>>
     watching bool
+
+    fn drop(&self) void { postEnd() }
 }
 
 @threadlocal
@@ -89,8 +93,10 @@ struct Signal {
         unsafe { postSend(self.Id, 0, 0.0, native.Pointer()) }
     }
 
-    /// Forgets the handlers once the sender is gone.
+    /// Forgets the handlers once the sender is gone. A sender that outlives them, when the program ends,
+    /// has nothing to forget.
     fn Close(self) void {
+        if postHasEnded() != 0 return
         if postIsHome() == 0 {
             self.sendClose()
             return

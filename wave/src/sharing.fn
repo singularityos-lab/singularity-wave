@@ -78,6 +78,7 @@ fn SessionFromShared(state String) Result<Session, Fault> {
 
 /// Puts a sound in the place of an absent one, in every clip that uses it.
 fn Supply(session Session, id String, source PcmSource) void {
+    const state = SessionText(session)
     var done = false
     session.State.Edit(fn(&s SessionData) void capture(&done, id, source) {
         var kept = col.NewVec<poolEntry>()
@@ -93,7 +94,7 @@ fn Supply(session Session, id String, source PcmSource) void {
         s.pool = kept
     })
     if !done return
-    restoreSession(session, SessionText(session))
+    restoreSession(session, state)
     session.StructureChanged.Emit()
     session.Changed.Emit()
 }

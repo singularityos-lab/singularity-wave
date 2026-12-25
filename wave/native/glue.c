@@ -185,6 +185,16 @@ int wave_post_is_home(void) {
     return post_thread == 0 || post_thread == syscall(SYS_gettid);
 }
 
+static _Thread_local int post_ended;
+
+void wave_post_end(void) {
+    post_ended = 1;
+}
+
+int wave_post_has_ended(void) {
+    return post_ended;
+}
+
 int wave_post_is_open(void) {
     return post_fd >= 0;
 }
