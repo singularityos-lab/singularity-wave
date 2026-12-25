@@ -1,0 +1,99 @@
+package wave
+
+import sinty.collections as col
+import sinty.i18n as i18n
+import sinty.json as js
+import sinty.numeric as num
+import std.json as tree
+import std.text as text
+
+fn absentPeaks(frames i64, channels i32) Peaks {
+    const block = 65536
+    const count = (frames + i64.From(block) - 1) / i64.From(block)
+    var levels = col.NewVec<PeakLevel>()
+    levels.Push(PeakLevel { Block = block Data = NewSamples(count * wide(channels) * 2) Count = count })
+    Peaks { Channels = channels Levels = levels }
+}
+
+fn absentMap() *void {
+    // SAFETY: the address of nothing is only compared, never read.
+    unsafe { return pointerFromAddress<*void>(0) }
+}
+
+/// Stands for a sound that is not on this computer: silence as long as the sound.
+fn AbsentSource(rate i32, channels i32, frames i64) PcmSource {
+    const count = if channels > 0 { channels } else { 1 }
+    const length = maxWide(0, frames)
+    const state = Hold<sourceState>(sourceState {
+        map = absentMap()
+        size = 0
+        path = ""
+        temporary = false
+        origin = ""
+        peaks = absentPeaks(length, count)
+    })
+    PcmSource { Rate = rate Channels = count Frames = length data = 0 state = state }
+}
+
+fn listMedia(session Session, $source own tree.Object) void {
+    var object = source
+    const rate = session.Rate()
+    const pool = poolOf(session)
+    eachObject(js.TakeArray(&object, "media"), fn($item own tree.Object) void capture(session, rate, pool) {
+        var entry = item
+        const id = js.TakeText(&entry, "id", "")
+        if text.IsEmpty(id) || hasEntry(pool, id) return
+        const path = js.TakeText(&entry, "path", "")
+        const sound = AbsentSource(num.IntOf(js.TakeInt(&entry, "rate", wide(rate))), num.IntOf(js.TakeInt(&entry, "channels", 2)), js.TakeInt(&entry, "frames", 0))
+        Pool(session).Put(id, sound, path)
+    })
+}
+
+fn unreadable() Fault { FaultOf(i18n.TrIn("singularity-wave", "This is not a Wave session")) }
+
+/// Shows a session as another person changed it. Sounds that are not on this
+/// computer stay in it, silent, until Supply brings them.
+fn TakeShared(session Session, state String) Result<bool, Fault> {
+    const media = parseObject(state) else { return .Err(unreadable()) }
+    listMedia(session, $media)
+    const object = parseObject(state) else { return .Err(unreadable()) }
+    applySession(session, $object)
+    session.SetModified(true)
+    session.StructureChanged.Emit()
+    session.Changed.Emit()
+    .Ok(true)
+}
+
+/// Opens the session another person shares.
+fn SessionFromShared(state String) Result<Session, Fault> {
+    const read = parseObject(state) else { return .Err(unreadable()) }
+    var object = read
+    const session = NewSession(num.IntOf(js.TakeInt(&object, "rate", 48000)), num.IntOf(js.TakeInt(&object, "channels", 2)))
+    const taken = TakeShared(session, state) else fault { return .Err(fault) }
+    discard taken
+    session.Checkpoint(i18n.TrIn("singularity-wave", "Open"))
+    session.SetModified(false)
+    .Ok(session)
+}
+
+/// Puts a sound in the place of an absent one, in every clip that uses it.
+fn Supply(session Session, id String, source PcmSource) void {
+    var done = false
+    session.State.Edit(fn(&s SessionData) void capture(&done, id, source) {
+        var kept = col.NewVec<poolEntry>()
+        s.pool.Each(fn(index i32, entry poolEntry) void capture(&kept, &done, id, source) {
+            discard index
+            if !text.Equal(entry.id, id) || !entry.source.IsAbsent() {
+                kept.Push(entry.Clone())
+                return
+            }
+            kept.Push(poolEntry { id = text.Copy(id) source = source.Clone() path = text.Copy(entry.path) })
+            done = true
+        })
+        s.pool = kept
+    })
+    if !done return
+    restoreSession(session, SessionText(session))
+    session.StructureChanged.Emit()
+    session.Changed.Emit()
+}

@@ -113,16 +113,14 @@ fn checkFormat(doc Document, format ExportFormat) bool {
 test "every format keeps length, level, tags and chapters" {
     const doc = formatDocument()
     const formats = ExportFormats()
-    var index = 0
-    while index < formats.Len() {
-        const format = col.At(formats, index)
-        index += 1
+    formats.Each(fn(index i32, format ExportFormat) void capture(doc) {
+        discard index
         if !format.Available() {
             warn("skip " + format.Label() + " (encoder missing)")
-            continue
+            return
         }
         expect(checkFormat(doc, format))
-    }
+    })
 }
 
 test "exports convert, and write cue sheets and chapters" {

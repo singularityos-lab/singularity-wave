@@ -1,0 +1,47 @@
+package wave
+
+import sinty.collections as col
+import std.text as text
+
+fn readShared(state String) Session {
+    const session = SessionFromShared(state) else problem { panic(problem.Message) }
+    session
+}
+
+fn takeInto(session Session, state String) void {
+    const taken = TakeShared(session, state) else problem { panic(problem.Message) }
+    expect(taken)
+}
+
+test "a clip whose sound is missing stays in a shared session" {
+    const session = NewSession(48000, 2)
+    const track = session.AddTrack("Voice", .Audio, 2)
+    const sound = SourceFromSamples(NewFrames(48000, 2), 48000, 2) else problem { panic(problem.Message) }
+    session.ClaimNames(1000)
+    discard session.AddClip(track, sound, "/nowhere/voice.wav", 4800)
+    const state = SessionText(session)
+    expect(text.Contains(state, "\"m1001\""))
+    const other = readShared(state)
+    const clips = other.TrackAt(0).ClipVec()
+    expect(clips.Len() == 1)
+    const clip = col.At(clips, 0)
+    expect(clip.Source().IsAbsent() && clip.Length() == 48000 && clip.Position() == 4800)
+    expect(clip.Source().Sample(100, 0) == 0.0)
+    expect(text.Equal(SessionText(other), state))
+    Supply(other, "m1001", sound)
+    expect(!col.At(other.TrackAt(0).ClipVec(), 0).Source().IsAbsent())
+    expect(text.Equal(SessionText(other), state))
+}
+
+test "a step of the history keeps what other people changed" {
+    const session = NewSession(48000, 2)
+    session.Checkpoint("Open")
+    session.SetTempo(90.0)
+    session.Checkpoint("Tempo")
+    const changed = NewSession(48000, 2)
+    changed.SetTitle("Together")
+    session.RestoreAs(0, SessionText(changed))
+    expect(session.HistoryIndex() == 0 && session.Title() == "Together" && session.CanRedo())
+    takeInto(session, SessionText(changed))
+    expect(session.Tempo() == 120.0)
+}

@@ -217,6 +217,8 @@ test('wave-dsp', dsp_test, timeout: 300)
 
 subdir('wave/tests/plugins')
 
+install_data('data/capabilities/dev.sinty.Collab.AudioProject1.ini',
+  install_dir: get_option('datadir') / 'singularity' / 'capabilities')
 wave_service_conf = configuration_data()
 wave_service_conf.set('bindir', get_option('prefix') / get_option('bindir'))
 configure_file(

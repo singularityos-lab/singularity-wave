@@ -183,7 +183,7 @@ static void process_limiter(WdDynamics *d, float *buf, int frames)
             slot[ch] = x;
             d->hist[ch][d->hpos] = x;
             if (d->true_peak) {
-                double tp = wd__tp_eval(d->tp_coef, d->hist[ch], d->hpos);
+                double tp = wd__tp_eval((const double (*)[WD_TP_TAPS]) d->tp_coef, d->hist[ch], d->hpos);
                 if (tp > peak) peak = tp;
             } else if (fabs(x) > peak) {
                 peak = fabs(x);

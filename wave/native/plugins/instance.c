@@ -78,8 +78,8 @@ const char *wp_helper_path(void)
             const char *rel[] = { HOST_NAME, "src/plugins/" HOST_NAME, "../src/plugins/" HOST_NAME, "../../src/plugins/" HOST_NAME, NULL };
             for (int i = 0; rel[i]; i++) {
                 char cand[PATH_MAX];
-                snprintf(cand, sizeof cand, "%s/%s", exe, rel[i]);
-                if (executable(cand)) {
+                int size = snprintf(cand, sizeof cand, "%s/%s", exe, rel[i]);
+                if (size > 0 && (size_t) size < sizeof cand && executable(cand)) {
                     snprintf(helper_path, sizeof helper_path, "%s", cand);
                     return helper_path;
                 }

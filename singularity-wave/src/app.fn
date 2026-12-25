@@ -6,6 +6,7 @@ import sinty.cells
 import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
+import sinty.live
 import sinty.numeric
 import sinty.platform
 import sinty.values
@@ -178,6 +179,8 @@ struct waveState implements sinty.AppState<waveState> {
         host.Application.SetAbout($about)
         waveMenu(host.Application)
         WaveIntentsInstall(self.app)
+        const joiner = self.app.Clone()
+        live.ServeInvitations(host, togetherKind(), "/dev/sinty/wave/Collab", fn(session String, snapshot String, from String) void capture($joiner) { TogetherJoin(joiner, session, snapshot, from) })
         waveAccels(host.Application)
     }
 

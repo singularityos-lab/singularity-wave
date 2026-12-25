@@ -233,6 +233,9 @@ struct PcmSource implements col.Cloner<PcmSource> {
         self.state.Edit(fn(&s sourceState) void capture(visit) { visit(s.peaks) })
     }
 
+    /// Tells whether the sound is not on this computer.
+    fn IsAbsent(self) bool { self.data == 0 }
+
     /// Address of a frame, valid while any owner of the source lives.
     fn row(self, frame i64) *const f32 {
         // SAFETY: the mapping holds Frames rows; callers pass a frame inside it.
@@ -240,7 +243,7 @@ struct PcmSource implements col.Cloner<PcmSource> {
     }
 
     fn Sample(self, frame i64, channel i32) f64 {
-        if frame < 0 || frame >= self.Frames || channel < 0 || channel >= self.Channels return 0.0
+        if self.IsAbsent() || frame < 0 || frame >= self.Frames || channel < 0 || channel >= self.Channels return 0.0
         // SAFETY: the frame and the channel lie inside the mapping.
         unsafe { return f64.From(*(self.row(frame) + asSize(wide(channel)))) }
     }
@@ -258,7 +261,7 @@ struct PcmSource implements col.Cloner<PcmSource> {
             const at = (destFrame + index) * outer
             index += 1
             var channel i64 = 0
-            if frame < 0 || frame >= self.Frames {
+            if self.IsAbsent() || frame < 0 || frame >= self.Frames {
                 while channel < outer {
                     dest.put(at + channel, 0.0)
                     channel += 1

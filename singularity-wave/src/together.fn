@@ -1,0 +1,95 @@
+package main
+
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.i18n
+import sinty.live
+import sinty.values
+import wave
+
+fn togetherKind() String { "AudioProject" }
+
+fn faultOf(problem wave.Fault) values.Fault { values.NewFault("GLib.IOError.INVALID_DATA", problem.Message) }
+
+fn newSharedAudio(window WaveWindow) live.SharedDocument {
+    const reader = window.Weak()
+    const writer = window.Weak()
+    const titled = window.Weak()
+    const claimer = window.Weak()
+    const teller = window.Weak()
+    live.NewSharedDocument(togetherKind(), "wave-live", cells.TextsOf(["metronome", "snap", "tracks/*/armed", "tracks/*/monitor", "tracks/*/input"]), live.SharedDocumentHooks {
+        Read = fn() String capture($reader) {
+            const w = reader.Get()
+            if w.IsNull() || w.Session().IsNull() return "{}"
+            wave.SessionText(w.Session())
+        }
+        Write = fn(source String) Result<bool, values.Fault> capture($writer) {
+            const w = writer.Get()
+            if w.IsNull() return .Ok(false)
+            if w.Joining().IsNull() {
+                if w.Session().IsNull() return .Ok(false)
+                const taken = wave.TakeShared(w.Session(), source) else problem { return .Err(faultOf(problem)) }
+                bringSounds(w)
+                return .Ok(taken)
+            }
+            const session = wave.SessionFromShared(source) else problem { return .Err(faultOf(problem)) }
+            w.openShared(session)
+            bringSounds(w)
+            .Ok(true)
+        }
+        Title = fn() String capture($titled) {
+            const w = titled.Get()
+            if w.IsNull() || w.Session().IsNull() || w.Session().Title() == "" return i18n.TrIn("singularity-wave", "Untitled")
+            w.Session().Title()
+        }
+        Busy = fn() bool { false }
+        Claim = fn(floor i32) void capture($claimer) {
+            const w = claimer.Get()
+            if !w.IsNull() && !w.Session().IsNull() { w.Session().ClaimNames(floor) }
+        }
+        Tell = fn(message String) void capture($teller) {
+            const w = teller.Get()
+            if !w.IsNull() { w.Toast(message) }
+        }
+    })
+}
+
+/// Reads the sounds of the shared session that this computer has too.
+fn bringSounds(window WaveWindow) void {
+    const session = window.Session()
+    const pool = wave.Pool(session)
+    for index in range(0, pool.Size(), 1) {
+        const path = pool.PathAt(index)
+        if !pool.SourceAt(index).IsAbsent() || path == "" || !wave.FileExists(path) continue
+        const id = pool.IdAt(index)
+        const into = session.Clone()
+        fibers.Start(fn() void capture($into, $path, $id) {
+            const read = Apart<Result<wave.DecodedMedia, wave.Fault>>(fn() Result<wave.DecodedMedia, wave.Fault> capture($path) { wave.DecodeFile(path, wave.NewCancel(), wave.NoProgress()) })
+            const media = read else problem {
+                values.Warn("shared session: " + problem.Message)
+                return
+            }
+            wave.Supply(into, id, media.Source)
+        })
+    }
+}
+
+/// Returns the shared session of the window, made anew when the last one ended.
+fn TogetherOf(window WaveWindow) live.SharedDocument {
+    if window.Session().IsNull() return live.NoSharedDocument()
+    const held = window.Shared()
+    if !held.IsNull() && !held.Ended() return held
+    const made = newSharedAudio(window)
+    window.SetShared(made)
+    made
+}
+
+/// Opens a window on the session another person shares.
+fn TogetherJoin(app WaveApp, session String, snapshot String, from String) void {
+    const window = NewWaveWindow(app)
+    window.base().Present()
+    const made = newSharedAudio(window)
+    window.SetJoining(made)
+    made.Join(session, snapshot, from)
+}

@@ -1,7 +1,7 @@
 format foundation.lock/v1
 root wave 0.1.0
 target linux
-foreign c wave-native 0.1.0 path native abi c/v1 sha256:905fa7397568bbf06981be86ac67831d72204eacc8cc10a52762987008381868
+foreign c wave-native 0.1.0 path native abi c/v1 sha256:fa31e41ab7993df92e375ce544f75d1da04e53ef8dd901b89bfd498d7dda8f85
 package dbus 0.1.9 sha256:ab9190361ba02d85cb9f6132c4ba5dc8e65f4e13666bcb559106448ae807e119 registry foundation
 package dirwatch 0.1.1 sha256:328f2788933a3fd132e2ba1f668ab70f4ef3bf394652afbbde0ec46b57148b87 registry foundation
 package download 0.1.5 sha256:cbe158093005ad2f8c86e1e79f60b0252a39a3e54785763603fe708bb00589f0 registry foundation

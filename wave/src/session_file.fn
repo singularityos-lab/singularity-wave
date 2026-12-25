@@ -23,7 +23,7 @@ fn PoolId(session Session, source PcmSource, file String) String {
             }
         })
         if !text.IsEmpty(id) return
-        var fresh = "m" + wholeInt(s.pool.Len() + 1)
+        var fresh = "m" + wholeInt(num.MaxInt(s.pool.Len(), s.poolFloor) + 1)
         while hasEntry(s.pool, fresh) {
             fresh = fresh + "x"
         }
@@ -414,7 +414,7 @@ fn SaveSession(session Session, file String) Result<void, Fault> {
     while index < pool.Len() {
         const entry = col.At(pool, index)
         index += 1
-        if !text.IsEmpty(entry.path) && FileExists(entry.path) continue
+        if entry.source.IsAbsent() || !text.IsEmpty(entry.path) && FileExists(entry.path) continue
         makeDirectories(directory, 493)
         const target = joined(directory, entry.id + ".wav")
         match writeFloatWav(entry.source, target) {
@@ -508,6 +508,9 @@ fn sessionFrom($source own tree.Object, base String, file String, cancel Cancel,
             id = js.TakeText(&entry, "id", "")
             path = js.TakeText(&entry, "path", "")
             near = js.TakeText(&entry, "relative", "")
+            rate = num.IntOf(js.TakeInt(&entry, "rate", 48000))
+            channels = num.IntOf(js.TakeInt(&entry, "channels", 2))
+            frames = js.TakeInt(&entry, "frames", 0)
         })
     })
     var opened = 0
@@ -518,6 +521,7 @@ fn sessionFrom($source own tree.Object, base String, file String, cancel Cancel,
         const found = locateMedia(entry.path, entry.near, base)
         if text.IsEmpty(found) {
             warn("Wave: missing media " + entry.path)
+            Pool(session).Put(entry.id, AbsentSource(entry.rate, entry.channels, entry.frames), entry.path)
             continue
         }
         const decoded = match DecodeFile(found, cancel, NoProgress()) {
@@ -542,6 +546,11 @@ struct poolRecord implements col.Cloner<poolRecord> {
     id String
     path String
     near String
+    rate i32
+    channels i32
+    frames i64
 
-    fn Clone(self) poolRecord { poolRecord { id = text.Copy(self.id) path = text.Copy(self.path) near = text.Copy(self.near) } }
+    fn Clone(self) poolRecord {
+        poolRecord { id = text.Copy(self.id) path = text.Copy(self.path) near = text.Copy(self.near) rate = self.rate channels = self.channels frames = self.frames }
+    }
 }

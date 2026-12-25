@@ -189,7 +189,7 @@ void wd_loud_add(WdLoudness *l, const float *buf, int64_t frames)
             if (ax > l->sample_peak) l->sample_peak = ax;
             l->hist[ch][l->hpos] = x;
             if (l->seen >= WD_TP_HALF) {
-                double tp = wd__tp_eval(l->tp_coef, l->hist[ch], l->hpos);
+                double tp = wd__tp_eval((const double (*)[WD_TP_TAPS]) l->tp_coef, l->hist[ch], l->hpos);
                 if (tp > l->true_peak) l->true_peak = tp;
             }
             if (l->weight[ch] == 0) continue;

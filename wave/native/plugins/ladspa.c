@@ -107,7 +107,8 @@ WpDesc **wp_ladspa_describe(const char *path, int *count)
     *count = 0;
     void *lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!lib) return NULL;
-    LADSPA_Descriptor_Function fn = (LADSPA_Descriptor_Function) dlsym(lib, "ladspa_descriptor");
+    LADSPA_Descriptor_Function fn;
+    *(void **) &fn = dlsym(lib, "ladspa_descriptor");
     if (!fn) {
         dlclose(lib);
         return NULL;
@@ -159,7 +160,8 @@ static WpUnit *ladspa_create(WpDesc *desc, int rate, int max_block, char *err, s
         unit_free(u);
         return NULL;
     }
-    LADSPA_Descriptor_Function fn = (LADSPA_Descriptor_Function) dlsym(u->lib, "ladspa_descriptor");
+    LADSPA_Descriptor_Function fn;
+    *(void **) &fn = dlsym(u->lib, "ladspa_descriptor");
     if (!fn) {
         snprintf(err, errlen, "The library has no ladspa_descriptor");
         unit_free(u);

@@ -910,6 +910,7 @@ struct SessionData {
     HistoryIndex i32
     Transcript String
     pool col.Vec<poolEntry>
+    poolFloor i32
     changed Signal
     structureChanged Signal
 
@@ -1170,6 +1171,22 @@ struct Session implements col.Cloner<Session> {
         self.Changed.Emit()
     }
 
+    /// Goes to a step of the history that other people's changes were put in.
+    fn RestoreAs(self, index i32, state String) void {
+        self.State.Edit(fn(&s SessionData) void capture(index, state) {
+            if index < 0 || index >= s.History.Len() return
+            var history = col.NewVec<String>()
+            s.History.Each(fn(at i32, known String) void capture(&history, index, state) { history.Push(text.Copy(state) if at == index else text.Copy(known)) })
+            s.History = history
+        })
+        self.Restore(index)
+    }
+
+    /// Raises the number the names of new sounds start from.
+    fn ClaimNames(self, floor i32) void {
+        self.State.Edit(fn(&s SessionData) void capture(floor) { if floor > s.poolFloor { s.poolFloor = floor } })
+    }
+
     fn Undo(self) void {
         if self.CanUndo() {
             self.Restore(self.HistoryIndex() - 1)
@@ -1213,6 +1230,7 @@ fn NewSession(rate i32, channels i32) Session {
         HistoryIndex = -1
         Transcript = ""
         pool = col.NewVec<poolEntry>()
+        poolFloor = 0
         changed = changed
         structureChanged = structure
     })

@@ -355,7 +355,8 @@ static WpUnit *lv2_create(WpDesc *desc, int rate, int max_block, char *err, size
         unit_free(u);
         return NULL;
     }
-    LV2_Descriptor_Function fn = (LV2_Descriptor_Function) dlsym(u->lib, "lv2_descriptor");
+    LV2_Descriptor_Function fn;
+    *(void **) &fn = dlsym(u->lib, "lv2_descriptor");
     if (!fn) {
         snprintf(err, errlen, "The library has no lv2_descriptor");
         unit_free(u);
@@ -549,7 +550,8 @@ int wp_lv2_ui_show(WpUnit *unit, int show, WpUiWrite write, void *ctx, char *err
             snprintf(err, errlen, "%s", dlerror());
             return -1;
         }
-        LV2UI_DescriptorFunction fn = (LV2UI_DescriptorFunction) dlsym(u->ui_lib, "lv2ui_descriptor");
+        LV2UI_DescriptorFunction fn;
+        *(void **) &fn = dlsym(u->ui_lib, "lv2ui_descriptor");
         if (!fn) {
             snprintf(err, errlen, "The interface library has no lv2ui_descriptor");
             return -1;

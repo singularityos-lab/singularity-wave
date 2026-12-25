@@ -7,6 +7,7 @@ import sinty.cells
 import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
+import sinty.live
 import sinty.media as gst
 import sinty.numeric
 import sinty.platform
@@ -114,6 +115,9 @@ struct weakWaveWindow {
 }
 
 struct waveWindowData {
+    shared live.SharedDocument
+    joining live.SharedDocument
+    noted String
     app Option<WaveApp>
     player wave.Player
     recorder wave.Recorder
@@ -936,6 +940,15 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         discard self.Track(self.base().AddBubbleIcon("sidebar-show-right-symbolic", i18n.TrIn("singularity-wave", "Inspector (F9)"), fn() void capture($owner12) {
             owner12.SetPanelVisible(!owner12.GetPanelVisible())
         }))
+        const sharer = self.Weak()
+        match live.AddWorkTogether(self.base(), fn() live.SharedDocument capture($sharer) {
+            const w = sharer.Get()
+            if w.IsNull() return live.NoSharedDocument()
+            TogetherOf(w)
+        }) {
+            Some(button): { self.DocBubbles().Add(button) }
+            None: {}
+        }
     }
 
     fn InstallActions(self) void {
@@ -1368,7 +1381,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.Doc().Restore(i)
         } else {
             if !self.Session().IsNull() {
-                self.Session().Restore(i)
+                self.restoreStep(i)
             }
         }
         self.AfterEdit()
@@ -1609,7 +1622,58 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         }
     }
 
+    /// The session as people share it, or a null one.
+    fn Shared(self) live.SharedDocument { cells.Read(self.cell, fn(data waveWindowData) live.SharedDocument { data.shared.Clone() }) }
+
+    fn SetShared(self, value live.SharedDocument) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.shared = value.Clone() }) }
+
+    /// The session of another person this window waits for.
+    fn Joining(self) live.SharedDocument { cells.Read(self.cell, fn(data waveWindowData) live.SharedDocument { data.joining.Clone() }) }
+
+    fn SetJoining(self, value live.SharedDocument) void { self.cell.Edit(fn(&data waveWindowData) void capture(value) { data.joining = value.Clone() }) }
+
+    fn stopSharing(self) void {
+        if !self.Shared().IsNull() { self.Shared().Stop() }
+        self.SetShared(live.NoSharedDocument())
+    }
+
+    fn openShared(self, s wave.Session) void {
+        const joined = self.Joining()
+        self.SetJoining(live.NoSharedDocument())
+        self.BindSession(s)
+        self.SetShared(joined)
+        self.shareChange()
+    }
+
+    fn note(self, step String) void {
+        if cells.Read(self.cell, fn(data waveWindowData) bool capture(step) { strings.Equal(data.noted, step) }) return
+        self.cell.Edit(fn(&data waveWindowData) void capture(step) { data.noted = strings.Copy(step) })
+        self.Shared().Remember(step)
+    }
+
+    fn shareChange(self) void {
+        if self.Shared().IsNull() || self.Session().IsNull() return
+        const steps = self.Session().StateVec()
+        const index = self.Session().HistoryIndex()
+        if index >= 0 && index < steps.Len() { self.note(col.TextAt(steps, index)) }
+        self.Shared().Changed()
+    }
+
+    fn restoreStep(self, index i32) void {
+        const s = self.Session()
+        const steps = s.StateVec()
+        if index < 0 || index >= steps.Len() return
+        if self.Shared().IsNull() {
+            s.Restore(index)
+            return
+        }
+        const step = self.Shared().Rebase(col.TextAt(steps, index))
+        self.note(step)
+        s.RestoreAs(index, step)
+    }
+
     fn BindSession(self, s wave.Session) void {
+        self.stopSharing()
         self.StopAll()
         self.SetSession(s.Clone())
         for t in s.Tracks().Items() {
@@ -1617,10 +1681,12 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
         }
         const owner = self.Clone()
         discard Watch(s.Changed, fn() void capture($owner) {
+            owner.shareChange()
             owner.AfterEdit()
         })
         const owner2 = self.Clone()
         discard Watch(s.StructureChanged, fn() void capture($owner2) {
+            owner2.shareChange()
             owner2.SessionPage().Rebuild()
         })
         s.Mixer.SetRecorder(.Some(self.Automation()))
@@ -1756,6 +1822,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
                 return
             }
         } else {
+            self.stopSharing()
             self.SetSession(wave.NoSession())
             if !self.Doc().IsNull() {
                 self.ShowView("waveform")
@@ -1766,9 +1833,13 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
     }
 
     fn OnCloseRequest(self) bool {
-        if self.CloseConfirmed() return false
+        if self.CloseConfirmed() {
+            self.stopSharing()
+            return false
+        }
         const dirty = !self.Doc().IsNull() && self.Doc().Modified() || !self.Session().IsNull() && self.Session().Modified()
         if !dirty {
+            self.stopSharing()
             self.StopAll()
             return false
         }
@@ -1893,7 +1964,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.Doc().Undo()
         } else {
             if !self.Session().IsNull() {
-                self.Session().Undo()
+                self.restoreStep(self.Session().HistoryIndex() - 1)
             }
         }
         self.AfterEdit()
@@ -1905,7 +1976,7 @@ struct WaveWindow implements cells.Handle<WaveWindow> {
             self.Doc().Redo()
         } else {
             if !self.Session().IsNull() {
-                self.Session().Redo()
+                self.restoreStep(self.Session().HistoryIndex() + 1)
             }
         }
         self.AfterEdit()
@@ -2841,6 +2912,9 @@ fn waveWindowFields() waveWindowData {
         clipClipboard = clipList()
         ribbon = NoWaveRibbon()
         busy = .None
+        shared = live.NoSharedDocument()
+        joining = live.NoSharedDocument()
+        noted = ""
         closeConfirmed = false
         meterTimer = 0
         automation = wave.NewAutomationRecorder()
