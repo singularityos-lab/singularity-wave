@@ -29,18 +29,18 @@ native_link m target linux
 native_link dl target linux
 native_link pthread target linux
 foreign c wave-native 0.1.0 path native abi c/v1
-dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
-dependency sit.gio 1.0.0 path ../../libsinty-own/sit/foundation/gio
-dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
+dependency sit ^1.0.0 registry foundation
+dependency sit.gio ^1.0.0 registry foundation
+dependency sinty ^0.2.0 registry foundation
 dependency sinty.collections ^0.1.1 registry foundation
-dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
-dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
-dependency sinty.samples 0.1.0 path ../../libsinty-own/repo/samples
-dependency sinty.json 0.1.4 path ../../libsinty-own/repo/json
-dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
-dependency sinty.xml 0.1.0 path ../../libsinty-own/repo/xml
-dependency sinty.media 0.1.0 path ../../libsinty-own/repo/media
-dependency sinty.zip 0.1.0 path ../../libsinty-own/repo/zip
+dependency sinty.cells ^0.1.0 registry foundation
+dependency sinty.numeric ^0.1.5 registry foundation
+dependency sinty.samples ^0.1.0 registry foundation
+dependency sinty.json ^0.1.5 registry foundation
+dependency sinty.i18n ^0.1.7 registry foundation
+dependency sinty.xml ^0.1.1 registry foundation
+dependency sinty.media ^0.2.0 registry foundation
+dependency sinty.zip ^0.1.0 registry foundation
 dependency gvariant ^0.1.0 registry foundation
 dependency keyfile ^0.1.0 registry foundation
 dependency reals ^0.1.5 registry foundation

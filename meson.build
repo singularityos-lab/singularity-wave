@@ -124,6 +124,7 @@ if get_option('legacy_vala')
   test('wave-engine', engine_test, timeout: 900, is_parallel: false, env: ['WAVE_TEST_DIR=' + meson.current_build_dir() / 'engine-test', 'LC_ALL=C.UTF-8'])
 elif foundation_binary == ''
   foundationc = find_program('foundationc')
+  run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-wave', check: true)
   custom_target('singularity-wave',
     output: 'singularity-wave',
     command: [foundationc, 'build', meson.current_source_dir() / 'singularity-wave',
