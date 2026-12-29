@@ -170,7 +170,7 @@ struct AudioTarget {
             layout = "stereo"
         }
         const history = "A=PCM,F=" + wholeInt(self.Rate) + ",W=" + wholeInt(self.Bits) + ",M=" + layout +
-            ",T=Singularity Wave\r\n"
+            ",T=Sinty Wave\r\n"
         b.Text(filled(self.Metadata.CodingHistory, history))
         b.Pad()
         h.Tag("bext")
@@ -266,7 +266,7 @@ struct AudioTarget {
         writeField(&info, "ICMT", self.Metadata.Comment)
         writeField(&info, "ICOP", self.Metadata.Copyright)
         writeField(&info, "ITRK", self.Metadata.Track)
-        writeField(&info, "ISFT", "Singularity Wave")
+        writeField(&info, "ISFT", "Sinty Wave")
         w.Tag("LIST")
         w.U32(num.UnsignedOf(info.Len()))
         w.Append(info)

@@ -606,7 +606,7 @@ fn BuildId3(m Metadata, chapters col.Vec<Marker>, rate i32, total i64) Blob {
         text.Copy(m.Track),
         text.Copy(m.Copyright),
         text.Copy(m.Isrc),
-        "Singularity Wave"
+        "Sinty Wave"
     ]
     var field = 0
     while field < 9 {

@@ -512,7 +512,7 @@ fn copyTexts(list col.Vec<String>) col.Vec<String> { col.CloneTexts(list) }
 fn numInt(value i64) i32 { num.IntOf(value) }
 
 fn warn(message String) void {
-    discard io.WriteStderrText("Singularity Wave: " + message + "\n")
+    discard io.WriteStderrText("Sinty Wave: " + message + "\n")
 }
 
 extern c fn collateTexts(a *const u8, b *const u8) i32 as wave_collate
