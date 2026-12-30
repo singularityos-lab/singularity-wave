@@ -2005,7 +2005,7 @@ msgid "Threshold"
 msgstr "Umbral"
 
 msgid "Time"
-msgstr "Hora"
+msgstr "Tiempo"
 
 msgid "Time Selection"
 msgstr "Selección de tiempo"
