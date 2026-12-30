@@ -1,0 +1,2229 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-wave\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%.0f BPM"
+msgstr "%.0f BPM"
+
+#, c-format
+msgid "%d Channels"
+msgstr "%d canali"
+
+#, c-format
+msgid "%d clip"
+msgid_plural "%d clips"
+msgstr[0] "%d clip"
+msgstr[1] "%d clip"
+
+#, c-format
+msgid "%d cut made"
+msgid_plural "%d cuts made"
+msgstr[0] "%d taglio fatto"
+msgstr[1] "%d tagli fatti"
+
+#, c-format
+msgid "%d effect"
+msgid_plural "%d effects"
+msgstr[0] "%d effetto"
+msgstr[1] "%d effetti"
+
+#, c-format
+msgid "%d file"
+msgid_plural "%d files"
+msgstr[0] "%d file"
+msgstr[1] "%d file"
+
+#, c-format
+msgid "%d file written"
+msgid_plural "%d files written"
+msgstr[0] "%d file scritto"
+msgstr[1] "%d file scritti"
+
+#, c-format
+msgid "%d files matched to %.0f LUFS"
+msgstr "%d file portati a %.0f LUFS"
+
+#, c-format
+msgid "%d of %d files processed"
+msgstr "%d di %d file elaborati"
+
+#, c-format
+msgid "%d spot repaired"
+msgid_plural "%d spots repaired"
+msgstr[0] "%d punto riparato"
+msgstr[1] "%d punti riparati"
+
+#, c-format
+msgid "%d stem written"
+msgid_plural "%d stems written"
+msgstr[0] "%d stem scritto"
+msgstr[1] "%d stem scritti"
+
+#, c-format
+msgid "%d tracks, %s, %.0f BPM"
+msgstr "%d tracce, %s, %.0f BPM"
+
+#, c-format
+msgid "%d word"
+msgid_plural "%d words"
+msgstr[0] "%d parola"
+msgstr[1] "%d parole"
+
+#, c-format
+msgid "%s %s"
+msgstr "%s %s"
+
+#, c-format
+msgid "%s export needs an encoder that is not installed"
+msgstr "L'esportazione in %s richiede un codificatore non installato"
+
+#, c-format
+msgid "%s: %s"
+msgstr "%s: %s"
+
+msgid "0 for a point marker"
+msgstr "0 per un marcatore puntuale"
+
+msgid "1024 points"
+msgstr "1024 punti"
+
+msgid "16 bit"
+msgstr "16 bit"
+
+msgid "16384 points"
+msgstr "16384 punti"
+
+msgid "24 bit"
+msgstr "24 bit"
+
+msgid "32 bit float"
+msgstr "32 bit in virgola mobile"
+
+msgid "4096 points"
+msgstr "4096 punti"
+
+msgid "5.1 Bus"
+msgstr "Bus 5.1"
+
+msgid "5.1 Session"
+msgstr "Sessione 5.1"
+
+msgid "5.1 Surround"
+msgstr "Surround 5.1"
+
+msgid "5.1 Track"
+msgstr "Traccia 5.1"
+
+msgid "AAC (M4A)"
+msgstr "AAC (M4A)"
+
+msgid "Adaptive Noise Reduction"
+msgstr "Riduzione rumore adattiva"
+
+msgid "Add"
+msgstr "Aggiungi"
+
+msgid "Add Automation"
+msgstr "Aggiungi automazione"
+
+msgid "Add Effect"
+msgstr "Aggiungi effetto"
+
+msgid "Add Files"
+msgstr "Aggiungi file"
+
+msgid "Add Files…"
+msgstr "Aggiungi file…"
+
+msgid "Add Folder"
+msgstr "Aggiungi cartella"
+
+msgid "Add Folder…"
+msgstr "Aggiungi cartella…"
+
+msgid "Add Lane"
+msgstr "Aggiungi corsia"
+
+msgid "Add Marker"
+msgstr "Aggiungi marcatore"
+
+msgid "Add Marker (M)"
+msgstr "Aggiungi marcatore (M)"
+
+msgid "Add Send"
+msgstr "Aggiungi mandata"
+
+msgid "Add Send…"
+msgstr "Aggiungi mandata…"
+
+msgid "Add Track"
+msgstr "Aggiungi traccia"
+
+msgid "Add Video"
+msgstr "Aggiungi video"
+
+msgid "Add a track, a bus or a video reference"
+msgstr "Aggiungi una traccia, un bus o un video di riferimento"
+
+msgid "Add a video reference from Add Track in a multitrack session; it follows the playhead."
+msgstr "Aggiungi un video di riferimento da Aggiungi traccia in una sessione multitraccia: segue il cursore di riproduzione."
+
+msgid "Add an effect to the track first"
+msgstr "Aggiungi prima un effetto alla traccia"
+
+msgid "Add an equalizer, dynamics, reverb, restoration or a plugin."
+msgstr "Aggiungi un equalizzatore, dinamica, riverbero, restauro o un plugin."
+
+msgid "Add markers where the file should be split"
+msgstr "Aggiungi marcatori dove dividere il file"
+
+msgid "Advanced"
+msgstr "Avanzate"
+
+msgid "Album or Show"
+msgstr "Album o programma"
+
+msgid "Ambience"
+msgstr "Ambiente"
+
+msgid "Amount"
+msgstr "Intensità"
+
+msgid "Amplify"
+msgstr "Amplifica"
+
+msgid "Amplify…"
+msgstr "Amplifica…"
+
+msgid "Analysis"
+msgstr "Analisi"
+
+msgid "Analyze"
+msgstr "Analizza"
+
+msgid "Analyze Selection"
+msgstr "Analizza selezione"
+
+msgid "Applied when rendering"
+msgstr "Applicato al rendering"
+
+msgid "Apply"
+msgstr "Applica"
+
+msgid "Apply Effects"
+msgstr "Applica effetti"
+
+msgid "Apply Effects Rack"
+msgstr "Applica rack effetti"
+
+msgid "Apply Time and Pitch"
+msgstr "Applica tempo e intonazione"
+
+msgid "Apply to Selection"
+msgstr "Applica alla selezione"
+
+msgid "Arm a track for recording first"
+msgstr "Arma prima una traccia per la registrazione"
+
+msgid "Arm for Recording"
+msgstr "Arma per la registrazione"
+
+msgid "Artist"
+msgstr "Artista"
+
+msgid "At the cursor or around the selection"
+msgstr "Al cursore o attorno alla selezione"
+
+msgid "Attack"
+msgstr "Attacco"
+
+msgid "Attenuate Selection"
+msgstr "Attenua selezione"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Audio Type"
+msgstr "Tipo di audio"
+
+msgid "Audio files"
+msgstr "File audio"
+
+msgid "Audio files and sessions"
+msgstr "File audio e sessioni"
+
+msgid "Audiobook, -20 LUFS"
+msgstr "Audiolibro, -20 LUFS"
+
+msgid "Auto Duck"
+msgstr "Ducking automatico"
+
+msgid "Auto Ducking"
+msgstr "Ducking automatico"
+
+msgid "Automate"
+msgstr "Automatizza"
+
+msgid "Automate an Effect Parameter…"
+msgstr "Automatizza un parametro di un effetto…"
+
+msgid "Automatic Ducking"
+msgstr "Ducking automatico"
+
+msgid "Automatic Pitch Correction"
+msgstr "Correzione automatica dell'intonazione"
+
+msgid "Automation"
+msgstr "Automazione"
+
+msgid "Average spectrum of the selection"
+msgstr "Spettro medio della selezione"
+
+msgid "BPM"
+msgstr "BPM"
+
+msgid "Band"
+msgstr "Banda"
+
+#, c-format
+msgid "Band %d"
+msgstr "Banda %d"
+
+msgid "Band Pass"
+msgstr "Passa banda"
+
+msgid "Batch Process"
+msgstr "Elaborazione in serie"
+
+msgid "Batch Process…"
+msgstr "Elaborazione in serie…"
+
+msgid "Beats per Bar"
+msgstr "Battiti per misura"
+
+msgid "Before the Fader"
+msgstr "Prima del fader"
+
+msgid "Before the fader"
+msgstr "Prima del fader"
+
+msgid "Bell"
+msgstr "Campana"
+
+msgid "Bit Depth"
+msgstr "Profondità di bit"
+
+msgid "Bitrate"
+msgstr "Bitrate"
+
+msgid "Boost Selection"
+msgstr "Rafforza selezione"
+
+msgid "Both"
+msgstr "Entrambi"
+
+msgid "Broadcast ATSC A/85, -24 LKFS"
+msgstr "Trasmissione ATSC A/85, -24 LKFS"
+
+msgid "Broadcast EBU R128, -23 LUFS"
+msgstr "Trasmissione EBU R128, -23 LUFS"
+
+msgid "Broadcast Wave"
+msgstr "Broadcast Wave"
+
+msgid "Broadcast Wave (BWF)"
+msgstr "Broadcast Wave (BWF)"
+
+msgid "Brush"
+msgstr "Pennello"
+
+msgid "Brush Selection in the Spectrum"
+msgstr "Selezione a pennello nello spettro"
+
+msgid "Bus"
+msgstr "Bus"
+
+#, c-format
+msgid "Bus %d"
+msgstr "Bus %d"
+
+msgid "CUE Sheet"
+msgstr "CUE sheet"
+
+msgid "CUE sheet"
+msgstr "CUE sheet"
+
+msgid "CUE sheets and podcast chapter files"
+msgstr "CUE sheet e file di capitoli per podcast"
+
+msgid "CUE sheets and podcast chapters"
+msgstr "CUE sheet e capitoli per podcast"
+
+msgid "Can't Create"
+msgstr "Impossibile creare"
+
+msgid "Can't Export"
+msgstr "Impossibile esportare"
+
+msgid "Can't Import"
+msgstr "Impossibile importare"
+
+msgid "Can't Open"
+msgstr "Impossibile aprire"
+
+msgid "Can't Open the Clip"
+msgstr "Impossibile aprire la clip"
+
+msgid "Can't Process"
+msgstr "Impossibile elaborare"
+
+msgid "Can't Render"
+msgstr "Impossibile elaborare"
+
+msgid "Can't Render Clips"
+msgstr "Impossibile elaborare le clip"
+
+msgid "Can't Save"
+msgstr "Impossibile salvare"
+
+msgid "Can't Send Back"
+msgstr "Impossibile rimandare indietro"
+
+msgid "Can't Update the Clip"
+msgstr "Impossibile aggiornare la clip"
+
+msgid "Can't make a temporary folder"
+msgstr "Impossibile creare una cartella temporanea"
+
+msgid "Can't open the audio input"
+msgstr "Impossibile aprire l'ingresso audio"
+
+#, c-format
+msgid "Can't open this file: %s"
+msgstr "Impossibile aprire questo file: %s"
+
+msgid "Can't read this Audition session"
+msgstr "Impossibile leggere questa sessione di Audition"
+
+msgid "Can't use the audio input"
+msgstr "Impossibile usare l'ingresso audio"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Cancelled"
+msgstr "Annullato"
+
+#, c-format
+msgid "Cannot map %s"
+msgstr "Impossibile mappare %s"
+
+#, c-format
+msgid "Cannot open %s"
+msgstr "Impossibile aprire %s"
+
+#, c-format
+msgid "Cannot write %s"
+msgstr "Impossibile scrivere %s"
+
+msgid "Capture Noise Print"
+msgstr "Cattura impronta del rumore"
+
+msgid "Capture a noise print first"
+msgstr "Cattura prima un'impronta del rumore"
+
+msgid "Cathedral"
+msgstr "Cattedrale"
+
+msgid "Ceiling"
+msgstr "Parte intera superiore"
+
+msgid "Change Pitch"
+msgstr "Cambia intonazione"
+
+msgid "Channels"
+msgstr "Canali"
+
+msgid "Chapter"
+msgstr "Capitolo"
+
+msgid "Chapters and Cues"
+msgstr "Capitoli e cue"
+
+msgid "Chapters and Selection"
+msgstr "Capitoli e selezione"
+
+msgid "Character"
+msgstr "Carattere"
+
+msgid "Choose Take"
+msgstr "Scegli ripresa"
+
+msgid "Choose a Folder for the Parts"
+msgstr "Scegli una cartella per le parti"
+
+msgid "Choose a Folder for the Stems"
+msgstr "Scegli una cartella per gli stem"
+
+msgid "Choose a clip to tag it as dialogue, music, effects or ambience and get simple controls."
+msgstr "Scegli una clip per segnarla come dialogo, musica, effetti o ambiente e avere controlli semplici."
+
+msgid "Choose a step to go back to it"
+msgstr "Scegli un passaggio a cui tornare"
+
+msgid "Choose…"
+msgstr "Scegli…"
+
+msgid "Chorus"
+msgstr "Chorus"
+
+msgid "Chromatic"
+msgstr "Cromatica"
+
+msgid "Clarity"
+msgstr "Chiarezza"
+
+msgid "Clear Automation"
+msgstr "Cancella automazione"
+
+msgid "Clear Lane"
+msgstr "Svuota corsia"
+
+msgid "Clear Rack"
+msgstr "Svuota rack"
+
+msgid "Click and Crackle Removal"
+msgstr "Rimozione di clic e crepitii"
+
+msgid "Clicks"
+msgstr "Clic"
+
+msgid "Clicks while playing and recording, never exported"
+msgstr "Suona durante riproduzione e registrazione, mai esportato"
+
+msgid "Clip"
+msgstr "Clip"
+
+msgid "Clip Effect"
+msgstr "Effetto della clip"
+
+msgid "Clip Fade"
+msgstr "Dissolvenza clip"
+
+msgid "Clip Gain"
+msgstr "Guadagno clip"
+
+msgid "Clip Level"
+msgstr "Livello di saturazione"
+
+#, c-format
+msgid "Clip: %s"
+msgstr "Clip: %s"
+
+msgid "Clipping"
+msgstr "Saturazione"
+
+msgid "Clipping Repair"
+msgstr "Riparazione della saturazione"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Close (Ctrl+W)"
+msgstr "Chiudi (Ctrl+W)"
+
+msgid "Close Without Saving?"
+msgstr "Chiudere senza salvare?"
+
+msgid "Coding History"
+msgstr "Cronologia di codifica"
+
+msgid "Comment"
+msgstr "Commento"
+
+msgid "Compressor"
+msgstr "Compressore"
+
+msgid "Convert"
+msgstr "Converti"
+
+msgid "Convert Sample Type"
+msgstr "Converti tipo di campione"
+
+msgid "Convert Sample Type…"
+msgstr "Converti tipo di campione…"
+
+msgid "Convolution Reverb"
+msgstr "Riverbero a convoluzione"
+
+msgid "Copy"
+msgstr "Copia"
+
+msgid "Copyright"
+msgstr "Copyright"
+
+msgid "Core Audio (CAF)"
+msgstr "Core Audio (CAF)"
+
+msgid "Correction Speed"
+msgstr "Velocità di correzione"
+
+#, c-format
+msgid "Correlation %.2f"
+msgstr "Correlazione %.2f"
+
+msgid "Couldn't load the plugin"
+msgstr "Impossibile caricare il plugin"
+
+msgid "Crop"
+msgstr "Ritaglia"
+
+msgid "Crop to Selection"
+msgstr "Ritaglia sulla selezione"
+
+msgid "Cue"
+msgstr "Cue"
+
+#, c-format
+msgid "Curve: %s"
+msgstr "Curva: %s"
+
+msgid "Cut"
+msgstr "Taglia"
+
+msgid "Cut Struck Words"
+msgstr "Taglia parole barrate"
+
+msgid "Cut Struck Words from the Audio"
+msgstr "Taglia dall'audio le parole barrate"
+
+msgid "Damping"
+msgstr "Smorzamento"
+
+msgid "Date"
+msgstr "Data"
+
+msgid "De-esser"
+msgstr "De-esser"
+
+msgid "Delay and Echo"
+msgstr "Ritardo ed eco"
+
+msgid "Delete"
+msgstr "Elimina"
+
+msgid "Delete Clip"
+msgstr "Elimina clip"
+
+msgid "Delete Point"
+msgstr "Elimina punto"
+
+msgid "Delete Range"
+msgstr "Elimina intervallo"
+
+msgid "Delete Track"
+msgstr "Elimina traccia"
+
+msgid "Delete Words"
+msgstr "Elimina parole"
+
+msgid "Denoise with a Local Model"
+msgstr "Riduci rumore con un modello locale"
+
+msgid "Denoise with a Local Model…"
+msgstr "Riduci rumore con un modello locale…"
+
+msgid "Depth"
+msgstr "Profondità"
+
+msgid "Description"
+msgstr "Descrizione"
+
+msgid "Detect"
+msgstr "Rileva"
+
+msgid "Detect Automatically"
+msgstr "Rileva automaticamente"
+
+msgid "Dialogue"
+msgstr "Dialogo"
+
+msgid "Display"
+msgstr "Schermo"
+
+msgid "Dither"
+msgstr "Dither"
+
+msgid "Draw a selection in the spectral display first"
+msgstr "Disegna prima una selezione nella vista spettrale"
+
+msgid "Drive"
+msgstr "Disco"
+
+msgid "Dry"
+msgstr "Diretto"
+
+msgid "Duck"
+msgstr "Abbassa"
+
+msgid "Duck Under Dialogue"
+msgstr "Abbassa sotto il dialogo"
+
+msgid "Duck Under Speech"
+msgstr "Abbassa sotto il parlato"
+
+msgid "Ducking Depth"
+msgstr "Intensità del ducking"
+
+msgid "Duplicate"
+msgstr "Duplica"
+
+msgid "Duplicate Clip"
+msgstr "Duplica clip"
+
+msgid "Duplicate Track"
+msgstr "Duplica traccia"
+
+msgid "Duration"
+msgstr "Durata"
+
+msgid "Dynamics"
+msgstr "Dinamica"
+
+msgid "EBU R128 and ITU-R BS.1770"
+msgstr "EBU R128 e ITU-R BS.1770"
+
+msgid "Each Channel Separately"
+msgstr "Ogni canale separatamente"
+
+msgid "Echo Tone"
+msgstr "Tono dell'eco"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Edit Automation"
+msgstr "Modifica automazione"
+
+msgid "Edit Clip"
+msgstr "Modifica clip"
+
+msgid "Edit Marker"
+msgstr "Modifica marcatore"
+
+msgid "Edit in Waveform Editor"
+msgstr "Modifica nell'editor forma d'onda"
+
+msgid "Edit the Spectral Selection"
+msgstr "Modifica la selezione spettrale"
+
+msgid "Edit the sound of a Montage project and send it back"
+msgstr "Modifica l'audio di un progetto di Montage e lo rimanda indietro"
+
+msgid "Edit…"
+msgstr "Modifica…"
+
+msgid "Effect Options"
+msgstr "Opzioni effetto"
+
+msgid "Effects"
+msgstr "Effetti"
+
+msgid "Effects Chain"
+msgstr "Catena di effetti"
+
+msgid "Effects Rack"
+msgstr "Rack effetti"
+
+msgid "Enabled"
+msgstr "Attivato"
+
+msgid "Encoding"
+msgstr "Codifica"
+
+msgid "Enhance Speech"
+msgstr "Migliora parlato"
+
+msgid "Equalizer curve"
+msgstr "Curva dell'equalizzatore"
+
+msgid "Essential Sound"
+msgstr "Audio essenziale"
+
+msgid "Even Out the Level"
+msgstr "Livella il volume"
+
+msgid "Every file is measured and written again at the same loudness"
+msgstr "Ogni file viene misurato e riscritto con lo stesso volume percepito"
+
+msgid "Expander"
+msgstr "Espansore"
+
+msgid "Exponential"
+msgstr "Esponenziale"
+
+msgid "Export"
+msgstr "Esporta"
+
+msgid "Export Audio"
+msgstr "Esporta audio"
+
+msgid "Export Audio…"
+msgstr "Esporta audio…"
+
+msgid "Export CUE Sheet…"
+msgstr "Esporta CUE sheet…"
+
+msgid "Export Markers"
+msgstr "Esporta marcatori"
+
+msgid "Export Podcast Chapters…"
+msgstr "Esporta capitoli del podcast…"
+
+msgid "Export Stems…"
+msgstr "Esporta stem…"
+
+msgid "Export Subtitles"
+msgstr "Esporta sottotitoli"
+
+msgid "Export Timeline"
+msgstr "Esporta timeline"
+
+msgid "Export Timeline (OpenTimelineIO)…"
+msgstr "Esporta timeline (OpenTimelineIO)…"
+
+msgid "Export Transcript as Subtitles…"
+msgstr "Esporta trascrizione come sottotitoli…"
+
+#, c-format
+msgid "Exported %s"
+msgstr "Esportata %s"
+
+msgid "Export…"
+msgstr "Esporta…"
+
+msgid "Fade In"
+msgstr "Dissolvenza in entrata"
+
+msgid "Fade In Curve"
+msgstr "Curva della dissolvenza in entrata"
+
+msgid "Fade Out"
+msgstr "Dissolvenza in uscita"
+
+msgid "Fade Out Curve"
+msgstr "Curva della dissolvenza in uscita"
+
+msgid "Feedback"
+msgstr "Feedback"
+
+msgid "File"
+msgstr "File"
+
+msgid "Files"
+msgstr "File"
+
+msgid "Filter and EQ"
+msgstr "Filtri ed EQ"
+
+msgid "Fine"
+msgstr "Sottile"
+
+msgid "Flanger"
+msgstr "Flanger"
+
+msgid "Fold"
+msgstr "Ripiegata"
+
+msgid "Folder"
+msgstr "Cartella"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Frame"
+msgstr "Fotogramma"
+
+msgid "Frequency"
+msgstr "Frequenza"
+
+msgid "Frequency Analysis"
+msgstr "Analisi di frequenza"
+
+msgid "Frequency analysis"
+msgstr "Analisi di frequenza"
+
+msgid "Full Screen"
+msgstr "Schermo intero"
+
+msgid "GNU General Public License, version 3 only"
+msgstr "GNU General Public License, solo versione 3"
+
+#, c-format
+msgid "GR %.1f dB"
+msgstr "GR %.1f dB"
+
+msgid "Gain"
+msgstr "Guadagno"
+
+msgid "Gain and Channels"
+msgstr "Guadagno e canali"
+
+msgid "Gain to reach the target, limited at the ceiling"
+msgstr "Guadagno per raggiungere l'obiettivo, limitato al tetto"
+
+msgid "Generate Tone"
+msgstr "Genera tono"
+
+msgid "Generate Tone…"
+msgstr "Genera tono…"
+
+msgid "Genre"
+msgstr "Genere"
+
+msgid "Gentle compression for steady speech"
+msgstr "Compressione leggera per un parlato costante"
+
+msgid "Go to End (End)"
+msgstr "Vai alla fine (Fine)"
+
+msgid "Go to Marker"
+msgstr "Vai al marcatore"
+
+msgid "Go to Start (Home)"
+msgstr "Vai all'inizio (Home)"
+
+#, c-format
+msgid "Graphic Equalizer (%d Bands)"
+msgstr "Equalizzatore grafico (%d bande)"
+
+msgid "Graphic Equalizer (10 Bands)"
+msgstr "Equalizzatore grafico (10 bande)"
+
+msgid "Graphic Equalizer (31 Bands)"
+msgstr "Equalizzatore grafico (31 bande)"
+
+msgid "Guest"
+msgstr "Ospite"
+
+msgid "Hall"
+msgstr "Sala"
+
+msgid "Hard"
+msgstr "Dura"
+
+msgid "Harmonics"
+msgstr "Armoniche"
+
+msgid "Heal Selection"
+msgstr "Correggi selezione"
+
+msgid "High Cut"
+msgstr "Taglio degli alti"
+
+msgid "High Shelf"
+msgstr "Shelf alto"
+
+msgid "History"
+msgstr "Cronologia"
+
+msgid "Hold"
+msgstr "Mantieni"
+
+msgid "Host"
+msgstr "Conduttore"
+
+msgid "Host and guest voices, music with automatic ducking, loudness for podcast apps"
+msgstr "Voci di conduttore e ospite, musica con ducking automatico, volume per le app di podcast"
+
+msgid "Hum"
+msgstr "Ronzio"
+
+msgid "Hum Removal"
+msgstr "Rimozione del ronzio"
+
+msgid "ID3 chapters, Vorbis chapters, WAV cue points"
+msgstr "Capitoli ID3, capitoli Vorbis, punti cue WAV"
+
+msgid "Import"
+msgstr "Importa"
+
+msgid "Import Audio"
+msgstr "Importa audio"
+
+msgid "Import Audio Here…"
+msgstr "Importa audio qui…"
+
+msgid "Import CUE Sheet or Chapters…"
+msgstr "Importa CUE sheet o capitoli…"
+
+msgid "Import Chapters"
+msgstr "Importa capitoli"
+
+msgid "Import Markers"
+msgstr "Importa marcatori"
+
+msgid "Import into Session…"
+msgstr "Importa nella sessione…"
+
+msgid "Impulse File"
+msgstr "File di impulso"
+
+msgid "In use"
+msgstr "In uso"
+
+msgid "Input"
+msgstr "Immissione"
+
+msgid "Input Gain"
+msgstr "Guadagno d'ingresso"
+
+msgid "Input monitoring off"
+msgstr "Ascolto dell'ingresso disattivato"
+
+msgid "Insert Silence"
+msgstr "Inserisci silenzio"
+
+msgid "Inspector"
+msgstr "Ispettore"
+
+msgid "Inspector (F9)"
+msgstr "Ispettore (F9)"
+
+msgid "Integrated"
+msgstr "Integrato"
+
+msgid "Intro"
+msgstr "Introduzione"
+
+msgid "Intro and Outro"
+msgstr "Introduzione e chiusura"
+
+msgid "Invert"
+msgstr "Inverti"
+
+msgid "Invert Polarity"
+msgstr "Inverti polarità"
+
+msgid "Invert and Reverse"
+msgstr "Inversione e riproduzione al contrario"
+
+msgid "JSON chapters for podcast hosts"
+msgstr "Capitoli JSON per i servizi di podcast"
+
+msgid "Key"
+msgstr "Tonalità"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Knee"
+msgstr "Ginocchio"
+
+msgid "LFE send"
+msgstr "Mandata LFE"
+
+msgid "LUFS integrated"
+msgstr "LUFS integrati"
+
+msgid "Lane"
+msgstr "Corsia"
+
+msgid "Lasso"
+msgstr "Lazo"
+
+msgid "Lasso Selection in the Spectrum"
+msgstr "Selezione a lazo nello spettro"
+
+msgid "Latch"
+msgstr "Latch"
+
+msgid "Length"
+msgstr "Lunghezza"
+
+msgid "Level"
+msgstr "Livello"
+
+msgid "Level meter"
+msgstr "Indicatore di livello"
+
+msgid "Limiter"
+msgstr "Limitatore"
+
+msgid "Linear"
+msgstr "Lineare"
+
+msgid "Listening…"
+msgstr "In ascolto…"
+
+msgid "Logarithmic"
+msgstr "Logaritmica"
+
+msgid "Lookahead"
+msgstr "Anticipo"
+
+#, c-format
+msgid "Looks like %s (%.0f%% sure)"
+msgstr "Sembra %s (sicurezza %.0f%%)"
+
+msgid "Loop Selection"
+msgstr "Ripeti selezione"
+
+msgid "Loop the Selection"
+msgstr "Ripeti la selezione"
+
+msgid "Loudness"
+msgstr "Compensazione del volume"
+
+msgid "Loudness Range"
+msgstr "Intervallo di loudness"
+
+msgid "Loudness radar"
+msgstr "Radar di loudness"
+
+msgid "Low Cut"
+msgstr "Taglio dei bassi"
+
+msgid "Low Shelf"
+msgstr "Shelf basso"
+
+msgid "Lower the music under speech"
+msgstr "Abbassa la musica sotto il parlato"
+
+msgid "Lowered while dialogue tracks are speaking"
+msgstr "Si abbassa mentre parlano le tracce di dialogo"
+
+msgid "Lowers the music while someone speaks"
+msgstr "Abbassa la musica mentre qualcuno parla"
+
+msgid "MP3, Ogg, Opus and AAC"
+msgstr "MP3, Ogg, Opus e AAC"
+
+msgid "Mains Frequency"
+msgstr "Frequenza di rete"
+
+msgid "Major"
+msgstr "Maggiore"
+
+msgid "Makeup"
+msgstr "Compensazione"
+
+msgid "Mark a track as music in the Essential Sound panel first"
+msgstr "Segna prima una traccia come musica nel pannello Audio essenziale"
+
+msgid "Marker"
+msgstr "Marcatore"
+
+#, c-format
+msgid "Marker %d"
+msgstr "Marcatore %d"
+
+#, c-format
+msgid "Marker %u"
+msgstr "Marcatore %u"
+
+msgid "Marker Actions"
+msgstr "Azioni marcatore"
+
+msgid "Marker Options"
+msgstr "Opzioni marcatore"
+
+msgid "Markers"
+msgstr "Marcatori"
+
+msgid "Markers and Chapters"
+msgstr "Marcatori e capitoli"
+
+msgid "Markers as Chapters"
+msgstr "Marcatori come capitoli"
+
+msgid "Markers exported"
+msgstr "Marcatori esportati"
+
+msgid "Master"
+msgstr "Master"
+
+msgid "Match"
+msgstr "Corrispondenza"
+
+msgid "Match Clip Loudness"
+msgstr "Uniforma volume della clip"
+
+msgid "Match Loudness"
+msgstr "Uniforma volume"
+
+msgid "Match Loudness of Files…"
+msgstr "Uniforma volume dei file…"
+
+msgid "Match Loudness…"
+msgstr "Uniforma volume…"
+
+msgid "Matched files get a -matched suffix next to the originals"
+msgstr "I file uniformati prendono il suffisso -matched accanto agli originali"
+
+msgid "Matches -16 LUFS"
+msgstr "Porta a -16 LUFS"
+
+msgid "Max Reduction"
+msgstr "Riduzione massima"
+
+msgid "Measurement"
+msgstr "Misura"
+
+msgid "Metadata"
+msgstr "Metadati"
+
+msgid "Metronome"
+msgstr "Metronomo"
+
+msgid "Minor"
+msgstr "Lieve"
+
+msgid "Mix"
+msgstr "Mix"
+
+msgid "Mixer"
+msgstr "Mixer"
+
+msgid "Model based and spot repairs"
+msgstr "Riparazioni con modello e puntuali"
+
+msgid "Modulation"
+msgstr "Modulazione"
+
+msgid "Momentary Maximum"
+msgstr "Massimo momentaneo"
+
+msgid "Monitor Input"
+msgstr "Ascolta ingresso"
+
+msgid "Monitoring Failed"
+msgstr "Ascolto non riuscito"
+
+msgid "Monitoring cannot start"
+msgstr "Impossibile avviare l'ascolto"
+
+msgid "Monitoring the input"
+msgstr "Ascolto dell'ingresso"
+
+#, c-format
+msgid "Monitoring with %.1f ms of latency"
+msgstr "Ascolto con %.1f ms di latenza"
+
+msgid "Mono"
+msgstr "Mono"
+
+msgid "Mono Track"
+msgstr "Traccia mono"
+
+msgid "Move Clip"
+msgstr "Sposta clip"
+
+msgid "Move Down"
+msgstr "Sposta in basso"
+
+msgid "Move Marker"
+msgstr "Sposta marcatore"
+
+msgid "Move Up"
+msgstr "Sposta in alto"
+
+msgid "Multitrack"
+msgstr "Multitraccia"
+
+msgid "Multitrack Only"
+msgstr "Solo multitraccia"
+
+msgid "Multitrack timeline"
+msgstr "Timeline multitraccia"
+
+msgid "Music"
+msgstr "Musica"
+
+msgid "Music Bed"
+msgstr "Sottofondo musicale"
+
+msgid "Music Streaming, -14 LUFS"
+msgstr "Streaming musicale, -14 LUFS"
+
+#, c-format
+msgid "Music ducked under %d speech passages"
+msgstr "Musica abbassata sotto %d passaggi parlati"
+
+msgid "Mute"
+msgstr "Disattiva audio"
+
+msgid "Mute Clip"
+msgstr "Disattiva audio della clip"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Name Suffix"
+msgstr "Suffisso del nome"
+
+msgid "New"
+msgstr "Nuovo"
+
+msgid "New 5.1 Session"
+msgstr "Nuova sessione 5.1"
+
+msgid "New Audio File"
+msgstr "Nuovo file audio"
+
+msgid "New Multitrack Session"
+msgstr "Nuova sessione multitraccia"
+
+msgid "New Podcast"
+msgstr "Nuovo podcast"
+
+msgid "New Session"
+msgstr "Nuova sessione"
+
+msgid "Next to each file"
+msgstr "Accanto a ogni file"
+
+msgid "No Effects"
+msgstr "Nessun effetto"
+
+msgid "No Markers"
+msgstr "Nessun marcatore"
+
+msgid "No Metadata"
+msgstr "Nessun metadato"
+
+msgid "No Video Reference"
+msgstr "Nessun video di riferimento"
+
+msgid "No audio input is available on this system"
+msgstr "Nessun ingresso audio disponibile su questo sistema"
+
+msgid "No audio output is available on this system"
+msgstr "Nessuna uscita audio disponibile su questo sistema"
+
+msgid "No effects"
+msgstr "Nessun effetto"
+
+msgid "No files yet"
+msgstr "Ancora nessun file"
+
+msgid "No rack presets"
+msgstr "Nessuna preimpostazione del rack"
+
+msgid "No speech engine is available. Install the desktop dictation models or configure a transcription command."
+msgstr "Nessun motore vocale disponibile. Installa i modelli di dettatura del desktop o configura un comando di trascrizione."
+
+msgid "No speech engine is available. Install the dictation models from Settings, or set a command in the [Transcription] section of singularity/wave.conf."
+msgstr "Nessun motore vocale disponibile. Installa i modelli di dettatura da Impostazioni, oppure imposta un comando nella sezione [Transcription] di singularity/wave.conf."
+
+msgid "Noise Gate"
+msgstr "Noise gate"
+
+msgid "Noise Reduction"
+msgstr "Riduzione rumore"
+
+msgid "Noise Reduction…"
+msgstr "Riduzione rumore…"
+
+#, c-format
+msgid "Noise print captured from %s"
+msgstr "Impronta del rumore catturata da %s"
+
+msgid "Noise shaped dither when reducing to 16 bit"
+msgstr "Dither con noise shaping quando si riduce a 16 bit"
+
+msgid "None"
+msgstr "Nessuno"
+
+msgid "Normalize"
+msgstr "Normalizza"
+
+msgid "Normalize…"
+msgstr "Normalizza…"
+
+msgid "Not Set"
+msgstr "Non impostato"
+
+#, c-format
+msgid "Not saved to %s: %s"
+msgstr "Non salvato in %s: %s"
+
+msgid "Notch"
+msgstr "Notch"
+
+msgid "Off"
+msgstr "Disattivato"
+
+msgid "On"
+msgstr "Attivato"
+
+msgid "Online Account"
+msgstr "Account online"
+
+msgid "Online Video, -14 LUFS"
+msgstr "Video online, -14 LUFS"
+
+msgid "Only LV2 plugins have presets"
+msgstr "Solo i plugin LV2 hanno preimpostazioni"
+
+msgid "Only the Selection"
+msgstr "Solo la selezione"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Open a file or a session to edit its tags."
+msgstr "Apri un file o una sessione per modificarne i tag."
+
+msgid "Open from Online Account…"
+msgstr "Apri da un account online…"
+
+msgid "Open…"
+msgstr "Apri…"
+
+msgid "Originator"
+msgstr "Autore originale"
+
+msgid "Output"
+msgstr "Uscita"
+
+msgid "Output Folder"
+msgstr "Cartella di uscita"
+
+msgid "Output Level"
+msgstr "Livello di uscita"
+
+msgid "Overview of the whole file"
+msgstr "Panoramica di tutto il file"
+
+msgid "Pan"
+msgstr "Pan"
+
+msgid "Parameter"
+msgstr "Parametro"
+
+msgid "Parameters"
+msgstr "Parametri"
+
+msgid "Parametric Equalizer"
+msgstr "Equalizzatore parametrico"
+
+msgid "Paste"
+msgstr "Incolla"
+
+msgid "Peak"
+msgstr "Picco"
+
+msgid "Peak Level"
+msgstr "Livello di picco"
+
+msgid "Phase and Stereo Image"
+msgstr "Fase e immagine stereo"
+
+msgid "Phase vocoder rendering, the source file is not changed"
+msgstr "Rendering con phase vocoder, il file originale non cambia"
+
+msgid "Phaser"
+msgstr "Phaser"
+
+msgid "Ping Pong"
+msgstr "Ping pong"
+
+msgid "Pitch"
+msgstr "Tono"
+
+msgid "Pitch Shifter"
+msgstr "Cambio di intonazione"
+
+msgid "Plate"
+msgstr "Piastra"
+
+msgid "Play or Pause"
+msgstr "Riproduci o metti in pausa"
+
+msgid "Play or Pause (Space)"
+msgstr "Riproduci o metti in pausa (Spazio)"
+
+msgid "Play to see the live phase correlation"
+msgstr "Riproduci per vedere la correlazione di fase in tempo reale"
+
+msgid "Plugins"
+msgstr "Plugin"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Podcast Chapters File"
+msgstr "File dei capitoli del podcast"
+
+msgid "Podcast Loudness"
+msgstr "Volume da podcast"
+
+msgid "Podcast Master"
+msgstr "Master per podcast"
+
+msgid "Podcast chapters"
+msgstr "Capitoli del podcast"
+
+msgid "Podcast, -16 LUFS"
+msgstr "Podcast, -16 LUFS"
+
+msgid "Polarity, direction and DC offset"
+msgstr "Polarità, direzione e componente continua"
+
+msgid "Pre-delay"
+msgstr "Pre-ritardo"
+
+msgid "Preset"
+msgstr "Preimpostazione"
+
+#, c-format
+msgid "Preset: %s"
+msgstr "Preimpostazione: %s"
+
+msgid "Press M while playing to drop a marker. Markers become chapters when you export."
+msgstr "Premi M durante la riproduzione per mettere un marcatore. All'esportazione i marcatori diventano capitoli."
+
+msgid "Print…"
+msgstr "Stampa…"
+
+msgid "Process"
+msgstr "Processo"
+
+msgid "Process files without a window: --batch FORMAT:TARGET_LUFS:OUTPUT_DIR FILE…"
+msgstr "Elabora file senza finestra: --batch FORMAT:TARGET_LUFS:OUTPUT_DIR FILE…"
+
+msgid "Processing"
+msgstr "Elaborazione"
+
+msgid "Punch In"
+msgstr "Punch-in"
+
+msgid "Punch In: record only inside the selected range"
+msgstr "Punch-in: registra solo nell'intervallo selezionato"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Quit Without Saving?"
+msgstr "Uscire senza salvare?"
+
+msgid "Rack"
+msgstr "Rack"
+
+msgid "Rack Presets"
+msgstr "Preimpostazioni del rack"
+
+msgid "Range"
+msgstr "Intervallo"
+
+#, c-format
+msgid "Range %s to %s"
+msgstr "Intervallo da %s a %s"
+
+msgid "Range Length"
+msgstr "Lunghezza intervallo"
+
+msgid "Rate"
+msgstr "Velocità"
+
+msgid "Ratio"
+msgstr "Rapporto"
+
+msgid "Read"
+msgstr "Leggi"
+
+msgid "Recent"
+msgstr "Recenti"
+
+msgid "Record"
+msgstr "Registra"
+
+msgid "Record (Shift+R)"
+msgstr "Registra (Maiusc+R)"
+
+msgid "Record Audio"
+msgstr "Registra audio"
+
+msgid "Record a new file from any input and edit it in the waveform editor"
+msgstr "Registra un nuovo file da qualsiasi ingresso e modificalo nell'editor forma d'onda"
+
+msgid "Record, edit, restore and mix audio"
+msgstr "Registra, modifica, restaura e mixa audio"
+
+#, c-format
+msgid "Recording %s"
+msgstr "Registrazione di %s"
+
+msgid "Recording Failed"
+msgstr "Registrazione non riuscita"
+
+#, c-format
+msgid "Recording from %s"
+msgstr "Registrazione da %s"
+
+msgid "Rectangle"
+msgstr "Rettangolo"
+
+msgid "Rectangle Selection in the Spectrum"
+msgstr "Selezione rettangolare nello spettro"
+
+msgid "Redo"
+msgstr "Ripeti"
+
+msgid "Reduce Noise"
+msgstr "Riduci rumore"
+
+msgid "Reduce Reverb"
+msgstr "Riduci riverbero"
+
+msgid "Reduce Rumble"
+msgstr "Riduci rimbombo"
+
+msgid "Reduction"
+msgstr "Riduzione"
+
+msgid "Reference"
+msgstr "Riferimento"
+
+msgid "Reference A"
+msgstr "La di riferimento"
+
+msgid "Release"
+msgstr "Rilascio"
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Remove Clicks and Crackle"
+msgstr "Rimuovi clic e crepitii"
+
+msgid "Remove DC Offset"
+msgstr "Rimuovi componente continua"
+
+msgid "Remove Hum"
+msgstr "Rimuovi ronzio"
+
+msgid "Remove Marker"
+msgstr "Rimuovi marcatore"
+
+msgid "Remove Selection"
+msgstr "Rimuovi selezione"
+
+msgid "Rename"
+msgstr "Rinomina"
+
+msgid "Rename Track"
+msgstr "Rinomina traccia"
+
+msgid "Rename…"
+msgstr "Rinomina…"
+
+msgid "Render"
+msgstr "Applica definitivamente"
+
+msgid "Repair Clipping"
+msgstr "Ripara saturazione"
+
+msgid "Reset to Defaults"
+msgstr "Ripristina valori predefiniti"
+
+msgid "Resolution"
+msgstr "Risoluzione"
+
+msgid "Restoration"
+msgstr "Restauro"
+
+msgid "Restore"
+msgstr "Ripristina"
+
+msgid "Reverb"
+msgstr "Riverbero"
+
+msgid "Reverb Bus"
+msgstr "Bus di riverbero"
+
+msgid "Reverb Reduction"
+msgstr "Riduzione del riverbero"
+
+msgid "Reverb and Delay"
+msgstr "Riverbero e ritardo"
+
+msgid "Reverse"
+msgstr "Inverti"
+
+msgid "Role"
+msgstr "Ruolo"
+
+msgid "Room Size"
+msgstr "Dimensione stanza"
+
+msgid "Route Output"
+msgstr "Uscita di destinazione"
+
+msgid "S-Curve"
+msgstr "Curva a S"
+
+msgid "Same as Source"
+msgstr "Come l'originale"
+
+msgid "Sample Rate"
+msgstr "Frequenza di campionamento"
+
+msgid "Sample Type"
+msgstr "Tipo di campione"
+
+msgid "Saturation"
+msgstr "Saturazione"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save As…"
+msgstr "Salva come…"
+
+msgid "Save Audio"
+msgstr "Salva audio"
+
+msgid "Save Preset"
+msgstr "Salva preimpostazione"
+
+msgid "Save Preset…"
+msgstr "Salva preimpostazione…"
+
+msgid "Save Rack Preset"
+msgstr "Salva preimpostazione del rack"
+
+msgid "Save Rack Preset…"
+msgstr "Salva preimpostazione del rack…"
+
+msgid "Save Session"
+msgstr "Salva sessione"
+
+msgid "Save and Export"
+msgstr "Salva ed esporta"
+
+msgid "Save to Online Account…"
+msgstr "Salva in un account online…"
+
+msgid "Saved"
+msgstr "Salvato"
+
+#, c-format
+msgid "Saved to %s"
+msgstr "Salvato in %s"
+
+msgid "Scale"
+msgstr "Scala"
+
+msgid "Select All"
+msgstr "Seleziona tutto"
+
+msgid "Select a Clip"
+msgstr "Seleziona una clip"
+
+msgid "Select a clip first, or double click it to edit it in the waveform editor"
+msgstr "Seleziona prima una clip, o fai doppio clic per modificarla nell'editor forma d'onda"
+
+msgid "Select a longer part to analyze"
+msgstr "Seleziona una parte più lunga da analizzare"
+
+msgid "Select a part with only noise and choose Capture Noise Print first"
+msgstr "Seleziona prima una parte con solo rumore e scegli Cattura impronta del rumore"
+
+msgid "Select a part with only noise first"
+msgstr "Seleziona prima una parte con solo rumore"
+
+msgid "Select a track or a clip to edit its effects."
+msgstr "Seleziona una traccia o una clip per modificarne gli effetti."
+
+#, c-format
+msgid "Selection %s to %s, %s"
+msgstr "Selezione da %s a %s, %s"
+
+msgid "Send"
+msgstr "Invia"
+
+msgid "Send Back to Montage"
+msgstr "Rimanda a Montage"
+
+msgid "Send level"
+msgstr "Livello di mandata"
+
+#, c-format
+msgid "Send to %s"
+msgstr "Manda a %s"
+
+msgid "Sends"
+msgstr "Mandate"
+
+msgid "Sensitivity"
+msgstr "Sensibilità"
+
+msgid "Separate Voice"
+msgstr "Separa voce"
+
+msgid "Separate Voice…"
+msgstr "Separa voce…"
+
+msgid "Session"
+msgstr "Sessione"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Shape"
+msgstr "Forma"
+
+msgid "Short Term Maximum"
+msgstr "Massimo a breve termine"
+
+msgid "Show Automation"
+msgstr "Mostra automazione"
+
+msgid "Show Plugin Window"
+msgstr "Mostra finestra del plugin"
+
+msgid "Silence"
+msgstr "Silenzio"
+
+msgid "Silent"
+msgstr "Silenzioso"
+
+msgid "Small Room"
+msgstr "Stanza piccola"
+
+msgid "Smooth"
+msgstr "Uniforma"
+
+msgid "Smoothing"
+msgstr "Levigatura"
+
+msgid "Snap to Beats"
+msgstr "Aggancia ai battiti"
+
+msgid "Soft"
+msgstr "Morbido"
+
+msgid "Solo"
+msgstr "Solo"
+
+msgid "Sound Effects"
+msgstr "Effetti sonori"
+
+msgid "Space"
+msgstr "Spazio"
+
+msgid "Spectral"
+msgstr "Spettrale"
+
+msgid "Spectral Attenuate"
+msgstr "Attenuazione spettrale"
+
+msgid "Spectral Boost"
+msgstr "Rafforzamento spettrale"
+
+msgid "Spectral Display"
+msgstr "Vista spettrale"
+
+msgid "Spectral Repair"
+msgstr "Riparazione spettrale"
+
+msgid "Spectral Selection"
+msgstr "Selezione spettrale"
+
+msgid "Speech is turned into text on this computer with the desktop dictation engine. Click words to strike them out, then cut them from the audio."
+msgstr "Il parlato diventa testo su questo computer con il motore di dettatura del desktop. Fai clic sulle parole per barrarle, poi tagliale dall'audio."
+
+msgid "Speech to Text"
+msgstr "Da voce a testo"
+
+msgid "Split"
+msgstr "Dividi"
+
+msgid "Split File at Markers"
+msgstr "Dividi file ai marcatori"
+
+msgid "Split at Markers"
+msgstr "Dividi ai marcatori"
+
+msgid "Split at Playhead"
+msgstr "Dividi al cursore di riproduzione"
+
+msgid "Spot Healing"
+msgstr "Correzione puntuale"
+
+msgid "Spot Healing in Time Selection"
+msgstr "Correzione puntuale nella selezione temporale"
+
+msgid "Start a new session: session, podcast or surround"
+msgstr "Inizia una nuova sessione: session, podcast o surround"
+
+msgid "Steps"
+msgstr "Passaggi"
+
+msgid "Stereo"
+msgstr "Stereo"
+
+msgid "Stereo Track"
+msgstr "Traccia stereo"
+
+msgid "Stereo Width"
+msgstr "Ampiezza stereo"
+
+msgid "Stereo vectorscope and phase correlation"
+msgstr "Vettorscopio stereo e correlazione di fase"
+
+msgid "Stop"
+msgstr "Ferma"
+
+msgid "Stop recording before moving Wave"
+msgstr "Ferma la registrazione prima di spostare Wave"
+
+msgid "Stored in the bext chunk of BWF files"
+msgstr "Salvato nel blocco bext dei file BWF"
+
+msgid "Strength"
+msgstr "Intensità"
+
+msgid "Stretch"
+msgstr "Allunga"
+
+msgid "Stretch Clip"
+msgstr "Allunga clip"
+
+msgid "Stretch and Pitch"
+msgstr "Durata e intonazione"
+
+msgid "Stretch and Pitch…"
+msgstr "Durata e intonazione…"
+
+msgid "Studio"
+msgstr "Studio"
+
+msgid "Subtitles"
+msgstr "Sottotitoli"
+
+msgid "Subtitles exported"
+msgstr "Sottotitoli esportati"
+
+msgid "Sum to Mono"
+msgstr "Somma in mono"
+
+msgid "Surround Pan"
+msgstr "Pan surround"
+
+msgid "Surround panner"
+msgstr "Panner surround"
+
+msgid "Swap Left and Right"
+msgstr "Scambia sinistra e destra"
+
+msgid "System Default"
+msgstr "Predefinito di sistema"
+
+msgid "Tag the audio to get simple controls for it"
+msgstr "Segna l'audio per avere controlli semplici adatti"
+
+msgid "Tags"
+msgstr "Etichette"
+
+#, c-format
+msgid "Take %d"
+msgstr "Ripresa %d"
+
+msgid "Take 1"
+msgstr "Ripresa 1"
+
+msgid "Takes"
+msgstr "Riprese"
+
+msgid "Target"
+msgstr "Destinazione"
+
+#, c-format
+msgid "Target %.0f"
+msgstr "Obiettivo %.0f"
+
+msgid "Telephone"
+msgstr "Telefono"
+
+msgid "Tempo"
+msgstr "Tempo"
+
+msgid "Tempo and Meter"
+msgstr "Tempo e metro"
+
+msgid "Test Input"
+msgstr "Prova ingresso"
+
+msgid "Test Input (Mono)"
+msgstr "Ingresso di prova (mono)"
+
+msgid "The audio of this recording is missing"
+msgstr "L'audio di questa registrazione manca"
+
+msgid "The copied audio has a different format"
+msgstr "L'audio copiato ha un formato diverso"
+
+msgid "The encoder did not finish"
+msgstr "Il codificatore non ha finito"
+
+msgid "The mix is back in Montage"
+msgstr "Il mix è tornato in Montage"
+
+msgid "The send ignores the track volume"
+msgstr "La mandata ignora il volume della traccia"
+
+msgid "The speech engine stopped unexpectedly"
+msgstr "Il motore vocale si è fermato in modo imprevisto"
+
+#, c-format
+msgid "The voice separation command did not write %s"
+msgstr "Il comando di separazione della voce non ha scritto %s"
+
+msgid "This effect is not available"
+msgstr "Questo effetto non è disponibile"
+
+msgid "This file has no audio"
+msgstr "Questo file non ha audio"
+
+msgid "This is not a Wave session"
+msgstr "Questa non è una sessione di Wave"
+
+#, c-format
+msgid "This runs a local model that your distribution can provide, configured in the [%s] section of singularity/wave.conf with %%i for the input and %%o for the output file. Until then the built-in processing is used."
+msgstr "Usa un modello locale che la tua distribuzione può fornire, configurato nella sezione [%s] di singularity/wave.conf con %%i per il file d'ingresso e %%o per quello d'uscita. Fino ad allora si usa l'elaborazione integrata."
+
+msgid "Threshold"
+msgstr "Soglia"
+
+msgid "Time"
+msgstr "Ora"
+
+msgid "Time Selection"
+msgstr "Selezione temporale"
+
+msgid "Time and Pitch"
+msgstr "Tempo e intonazione"
+
+msgid "Timeline exported"
+msgstr "Timeline esportata"
+
+msgid "Title"
+msgstr "Titolo"
+
+msgid "Tone"
+msgstr "Tono"
+
+msgid "Touch"
+msgstr "Touch"
+
+msgid "Track"
+msgstr "Traccia"
+
+#, c-format
+msgid "Track %d"
+msgstr "Traccia %d"
+
+msgid "Track 1"
+msgstr "Traccia 1"
+
+msgid "Track Channels"
+msgstr "Canali della traccia"
+
+msgid "Track Role"
+msgstr "Ruolo della traccia"
+
+msgid "Track Sheet"
+msgstr "Foglio tracce"
+
+msgid "Track and clip settings are available in multitrack sessions."
+msgstr "Le impostazioni di traccia e clip sono disponibili nelle sessioni multitraccia."
+
+msgid "Track or Episode"
+msgstr "Traccia o episodio"
+
+#, c-format
+msgid "Track: %s"
+msgstr "Traccia: %s"
+
+msgid "Tracks"
+msgstr "Tracce"
+
+msgid "Tracks, clips, crossfades, buses, automation and a mixer"
+msgstr "Tracce, clip, dissolvenze incrociate, bus, automazione e un mixer"
+
+msgid "Transcribe"
+msgstr "Trascrivi"
+
+msgid "Transcribe the audio first"
+msgstr "Trascrivi prima l'audio"
+
+#, c-format
+msgid "Transcribing, %.0f%%"
+msgstr "Trascrizione, %.0f%%"
+
+msgid "Transcript"
+msgstr "Trascrizione"
+
+msgid "Transfer curve and gain reduction"
+msgstr "Curva di trasferimento e riduzione del guadagno"
+
+msgid "Transport"
+msgstr "Trasporto"
+
+msgid "Trim Clip"
+msgstr "Accorcia clip"
+
+msgid "True Peak"
+msgstr "Picco reale"
+
+msgid "True Peak Ceiling"
+msgstr "Tetto del picco reale"
+
+msgid "Tube"
+msgstr "Valvola"
+
+msgid "Undo"
+msgstr "Annulla"
+
+msgid "Unmute Clip"
+msgstr "Riattiva audio della clip"
+
+msgid "Unsaved changes will be lost."
+msgstr "Le modifiche non salvate andranno perse."
+
+msgid "Untitled"
+msgstr "Senza titolo"
+
+msgid "Untitled Session"
+msgstr "Sessione senza titolo"
+
+msgid "Use"
+msgstr "Usa"
+
+#, c-format
+msgid "Use %s"
+msgstr "Usa %s"
+
+msgid "Utility"
+msgstr "Utilità"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Video Reference"
+msgstr "Video di riferimento"
+
+msgid "Video Reference…"
+msgstr "Video di riferimento…"
+
+msgid "Video Sound"
+msgstr "Audio del video"
+
+msgid "Video files"
+msgstr "File video"
+
+msgid "Video playback is not available on this system"
+msgstr "La riproduzione video non è disponibile su questo sistema"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "Voice Clarity"
+msgstr "Voce chiara"
+
+msgid "Volume"
+msgstr "Volume"
+
+msgid "WAV, BWF, AIFF, CAF and FLAC"
+msgstr "WAV, BWF, AIFF, CAF e FLAC"
+
+msgid "WAV, BWF, FLAC, MP3, Ogg, Opus, AIFF, M4A, video files, Wave and Audition sessions"
+msgstr "WAV, BWF, FLAC, MP3, Ogg, Opus, AIFF, M4A, file video, sessioni di Wave e Audition"
+
+msgid "Wave"
+msgstr "Wave"
+
+msgid "Wave Mix"
+msgstr "Mix di Wave"
+
+msgid "Wave Session"
+msgstr "Sessione di Wave"
+
+msgid "Wave session"
+msgstr "Sessione di Wave"
+
+msgid "Waveform"
+msgstr "Forma d'onda"
+
+msgid "Waveform Editor"
+msgstr "Editor forma d'onda"
+
+msgid "Waveform editor"
+msgstr "Editor forma d'onda"
+
+msgid "Wet"
+msgstr "Effetto"
+
+msgid "What is printed next to the overview"
+msgstr "Che cosa si stampa accanto alla panoramica"
+
+msgid "Width"
+msgstr "Larghezza"
+
+msgid "Words"
+msgstr "Parole"
+
+msgid "Write"
+msgstr "Scrivi"
+
+msgid "Writes the rack into the audio"
+msgstr "Scrive il rack nell'audio"
+
+msgid "Writes volume automation now"
+msgstr "Scrive subito l'automazione del volume"
+
+msgid "Written as ID3, Vorbis comments, RIFF INFO and MP4 tags"
+msgstr "Scritti come ID3, commenti Vorbis, RIFF INFO e tag MP4"
+
+msgid "Year"
+msgstr "Anno"
+
+msgid "You have unsaved changes."
+msgstr "Hai modifiche non salvate."
+
+msgid "Zoom In"
+msgstr "Ingrandisci"
+
+msgid "Zoom Out"
+msgstr "Riduci"
+
+msgid "Zoom to Fit"
+msgstr "Adatta alla finestra"
+
+msgid "Zoom to the selection, or to fit"
+msgstr "Zoom sulla selezione, o adatta"
+
+msgid "channels"
+msgstr "canali"
+
+msgid "post"
+msgstr "post"
+
+msgid "pre"
+msgstr "pre"
+
+msgid "st"
+msgstr "st"
+
+#, c-format
+msgid "take %d of %d"
+msgstr "ripresa %d di %d"

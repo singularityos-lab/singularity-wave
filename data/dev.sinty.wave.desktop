@@ -1,7 +1,11 @@
 [Desktop Entry]
 Name=Wave
 GenericName=Audio Editor
+GenericName[es]=Editor de audio
+GenericName[it]=Editor audio
 Comment=Record, edit, restore and mix audio
+Comment[es]=Graba, edita, restaura y mezcla audio
+Comment[it]=Registra, modifica, restaura e mixa audio
 Exec=singularity-wave %U
 Icon=dev.sinty.wave
 Terminal=false
@@ -10,16 +14,22 @@ Categories=AudioVideo;Audio;AudioVideoEditing;Recorder;
 X-Sinty-FormFactors=desktop;tablet;phone
 MimeType=application/x-wave-session;audio/x-wav;audio/wav;audio/flac;audio/x-flac;audio/mpeg;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/aac;audio/mp4;audio/x-m4a;audio/x-aiff;audio/x-caf;application/x-cue;
 Keywords=audio;sound;wave;waveform;podcast;record;mix;multitrack;noise;restore;loudness;spectral;
+Keywords[es]=audio;sonido;wave;forma de onda;pódcast;grabar;mezcla;multipista;ruido;restaurar;sonoridad;espectral;
+Keywords[it]=audio;suono;wave;forma d'onda;podcast;registrare;mix;multitraccia;rumore;restauro;loudness;spettrale;
 StartupWMClass=dev.sinty.wave
 X-Singularity-Dock-Recent=true
 Actions=new-session;new-podcast;
 
 [Desktop Action new-session]
 Name=New Multitrack Session
+Name[es]=Nueva sesión multipista
+Name[it]=Nuova sessione multitraccia
 Icon=document-new-symbolic
 Exec=singularity-wave --new session
 
 [Desktop Action new-podcast]
 Name=New Podcast
+Name[es]=Nuevo pódcast
+Name[it]=Nuovo podcast
 Icon=document-new-symbolic
 Exec=singularity-wave --new podcast
