@@ -63,7 +63,7 @@ struct WaveApp {
     }
 
     /// Keeps a sound for the windows rebuilt after a move.
-    fn Carry(self, s wave.PcmSource) void { cells.Read(self.cell, fn(data waveAppData) void capture(s) { data.carried.Set(s.Path(), s.Clone()) }) }
+    fn Carry(self, s wave.PcmSource) void { self.cell.With(fn(data waveAppData) void capture(s) { data.carried.Set(s.Path(), s.Clone()) }) }
 
     fn ReopenSource(self, path String, rate i32, channels i32, temporary bool) Result<wave.PcmSource, values.Fault> {
         const kept = cells.Read(self.cell, fn(data waveAppData) Option<wave.PcmSource> capture(path) { data.carried.Get(path) })
@@ -229,7 +229,7 @@ struct waveState implements sinty.AppState<waveState> {
     }
 
     fn PrepareMove(&self) Result<void, sinty.MigrationError> {
-        cells.Read(self.app.cell, fn(data waveAppData) void { data.carried.Clear() })
+        self.app.cell.With(fn(data waveAppData) void { data.carried.Clear() })
         var problem Option<values.Fault> = .None
         eachWaveWindow(self.app.host, fn(w WaveWindow) void capture(&problem) {
             match w.PrepareMove() {
