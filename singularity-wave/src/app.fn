@@ -365,6 +365,7 @@ fn runBatch(asked texts.List) i32 {
 }
 
 fn main(args [String]) i32 {
+    i18n.SetLocale("singularity-wave", i18n.ProgramLocaleDirectory())
     cells.UseThreads()
     match waveOptions().Settle(args) {
         Some(status): { return status }
